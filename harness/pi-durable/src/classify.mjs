@@ -83,9 +83,11 @@ export function gateFromClassify(result) {
   const situationConf =
     situationAnswer?.type === "choice" ? situationAnswer.confidence ?? 0 : 0;
 
-  const highlight = highlightP >= 0.68 && situation !== "flow";
-  const speak = speakP >= 0.72 && situation !== "flow";
-  return {
+  // Dogfood-friendly thresholds (SHE-20): still prefer silence on clear flow,
+  // but speak sooner on exploring / stuck / focus_change so smoke isn't all Skip.
+  const highlight = highlightP >= 0.55 && situation !== "flow";
+  const speak = speakP >= 0.55 && situation !== "flow";
+  const gate = {
     speak,
     highlight,
     situation,
@@ -94,6 +96,11 @@ export function gateFromClassify(result) {
       ? null
       : `worth_commenting=${speakP.toFixed(2)} worth_highlighting=${highlightP.toFixed(2)} situation=${situation}`,
   };
+  console.log(
+    `sherpa-pi-durable: gateFromClassify speak=${speak} highlight=${highlight} ` +
+      `situation=${situation} speakP=${speakP.toFixed(2)} highlightP=${highlightP.toFixed(2)}`,
+  );
+  return gate;
 }
 
 export function resolveLuna(models) {

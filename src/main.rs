@@ -12,6 +12,7 @@ mod openai;
 mod overlay;
 mod portrait;
 mod secrets;
+mod settings;
 mod smoke_fake;
 mod speech;
 mod tray;
@@ -19,16 +20,13 @@ mod ui;
 
 use std::sync::{Arc, Mutex};
 
-use rune::{App, AppSpec, WindowHandle, WindowOptions};
+use rune::{App, AppSpec, Chrome, Titlebar, WindowHandle, WindowOptions};
 
 use crate::coach::ControlFlags;
 use crate::overlay::AttentionOverlay;
+use crate::settings::SettingsBridge;
 use crate::tray::StatusTray;
 use crate::ui::{PrivacyStatus, State, view};
-
-fn blank_secure_draft() -> rune::TextEdit {
-    rune::TextEdit::new("").secure()
-}
 
 fn placeholder_state() -> State {
     State {
@@ -38,13 +36,11 @@ fn placeholder_state() -> State {
         comment: ui::PLACEHOLDER_COMMENT.to_string(),
         api_key_present: false,
         api_key_source: None,
-        api_key_draft: blank_secure_draft(),
-        api_key_panel_open: false,
-        api_key_status: String::new(),
         last_frontmost: None,
         window: Arc::new(Mutex::new(None)),
         flags: Arc::new(ControlFlags::default()),
         tray: StatusTray::new(),
+        settings: SettingsBridge::new(),
     }
 }
 
@@ -79,17 +75,12 @@ fn main() {
         comment: ui::PLACEHOLDER_COMMENT.to_string(),
         api_key_present,
         api_key_source,
-        api_key_draft: blank_secure_draft(),
-        api_key_panel_open: !api_key_present,
-        api_key_status: if api_key_present {
-            String::new()
-        } else {
-            "Paste an OpenAI API key and Save to Keychain.".into()
-        },
         last_frontmost: None,
         window: Arc::clone(&window),
         flags: flags_for_init,
         tray: tray_for_init,
+        // Replaced after settings::attach binds the real bridge into state.
+        settings: SettingsBridge::new(),
     })
     .window_options(WindowOptions {
         always_on_top: false,
@@ -97,6 +88,14 @@ fn main() {
         min_size: Some(ui::PORTRAIT_MIN),
         max_size: Some(ui::PORTRAIT_MAX),
         ..Default::default()
+    })
+    // Clean macOS titlebar: full-size content + traffic lights in a dedicated band
+    // so portrait chrome never clips under the native caption controls.
+    .titlebar(Titlebar::new(ui::TITLEBAR_H).traffic_lights(14.0, 12.0))
+    .chrome(Chrome {
+        full_size_content: true,
+        traffic_lights: Some((14.0, 12.0)),
+        drag_regions: true,
     })
     // Tray keeps the process alive when the portrait is hidden or closed.
     .keep_running()
@@ -109,9 +108,27 @@ fn main() {
         }
     });
 
+    let (_settings_handle, settings_bridge) = settings::attach(&mut app);
+    let settings_for_state = settings_bridge.clone();
+    let settings_for_coach = settings_bridge.clone();
+    let settings_for_tray = settings_bridge;
+    // Ensure portrait state holds the live bridge (init ran with a placeholder).
+    app.handle().update(move |s, _| {
+        s.settings = settings_for_state;
+        // Missing key → open Settings on first launch so dogfood isn't stuck Idle.
+        if !s.api_key_present {
+            s.settings.open();
+        }
+    });
+
     let attention = AttentionOverlay::attach(&mut app);
     let app_handle = app.handle();
-    tray::attach(Arc::clone(&status_tray), app_handle.clone(), Arc::clone(&flags));
-    coach::spawn(app_handle, flags, attention);
+    tray::attach(
+        Arc::clone(&status_tray),
+        app_handle.clone(),
+        Arc::clone(&flags),
+        settings_for_tray,
+    );
+    coach::spawn(app_handle, flags, attention, settings_for_coach);
     app.run();
 }

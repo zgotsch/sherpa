@@ -8,6 +8,7 @@ use std::sync::{Arc, Mutex};
 use rune::{AppHandle, Tray, TrayEvent, TrayIcon, TrayItem, TraySpec};
 
 use crate::coach::ControlFlags;
+use crate::settings::SettingsBridge;
 use crate::speech;
 use crate::ui::{PrivacyStatus, State};
 
@@ -48,10 +49,12 @@ pub fn attach(
     status: Arc<StatusTray>,
     app: AppHandle<State>,
     flags: Arc<ControlFlags>,
+    settings: SettingsBridge,
 ) {
     let status_for_cb = Arc::clone(&status);
     let app_for_cb = app.clone();
     let flags_for_cb = Arc::clone(&flags);
+    let settings_for_cb = settings;
     let tray_slot = Arc::clone(&status);
 
     let spec = TraySpec::new(TRAY_ID, "Sherpa", icon())
@@ -59,7 +62,13 @@ pub fn attach(
         .menu(menu_items(true, false));
 
     match Tray::new(spec, move |event| {
-        handle_event(&status_for_cb, &app_for_cb, &flags_for_cb, event);
+        handle_event(
+            &status_for_cb,
+            &app_for_cb,
+            &flags_for_cb,
+            &settings_for_cb,
+            event,
+        );
     }) {
         Ok(tray) => {
             if let Ok(mut slot) = tray_slot.tray.lock() {
@@ -76,6 +85,7 @@ fn handle_event(
     status: &StatusTray,
     app: &AppHandle<State>,
     flags: &ControlFlags,
+    settings: &SettingsBridge,
     event: TrayEvent,
 ) {
     match event {
@@ -88,6 +98,25 @@ fn handle_event(
         TrayEvent::Menu(id) => match id.as_str() {
             "show" => show_portrait(status, app, flags),
             "hide" => hide_portrait(status, app, flags),
+            "comment" => {
+                if flags.paused() {
+                    app.update(|s, _| {
+                        s.comment =
+                            "Unpause first — Comment now needs capture + network.".into();
+                    });
+                    show_portrait(status, app, flags);
+                    return;
+                }
+                flags.request_force_speak();
+                app.update(|s, _| {
+                    s.comment =
+                        "Comment now queued — focus an allowlisted editor if needed…".into();
+                });
+                show_portrait(status, app, flags);
+            }
+            "settings" => {
+                settings.open();
+            }
             "pause" => {
                 let next = !flags.paused();
                 flags.paused.store(next, Ordering::Relaxed);
@@ -129,7 +158,7 @@ fn sync_privacy(s: &mut State) {
     };
 }
 
-/// Flat menu: show or hide portrait, pause check, quit.
+/// Flat menu: show/hide, Comment now, Settings, pause, quit.
 pub fn menu_items(portrait_visible: bool, paused: bool) -> Vec<TrayItem> {
     let show_hide = if portrait_visible {
         TrayItem::action("hide", "Hide Portrait")
@@ -138,6 +167,8 @@ pub fn menu_items(portrait_visible: bool, paused: bool) -> Vec<TrayItem> {
     };
     vec![
         show_hide,
+        TrayItem::action("comment", "Comment now"),
+        TrayItem::action("settings", "Settings…"),
         TrayItem::Separator,
         TrayItem::check("pause", "Pause", paused),
         TrayItem::Separator,
@@ -220,6 +251,18 @@ mod tests {
                 .iter()
                 .any(|i| matches!(i, TrayItem::Action { id, .. } if id == "quit")),
             "quit present"
+        );
+        assert!(
+            shown
+                .iter()
+                .any(|i| matches!(i, TrayItem::Action { id, .. } if id == "comment")),
+            "Comment now present"
+        );
+        assert!(
+            shown
+                .iter()
+                .any(|i| matches!(i, TrayItem::Action { id, .. } if id == "settings")),
+            "Settings present"
         );
     }
 

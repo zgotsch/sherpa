@@ -66,7 +66,7 @@ export const CoachTurn = defineTask({
   initial: () => ({ phase: "decide" }),
   phases: {
     decide: async (task, runtime, context) => {
-      const { image_data_url, app_label, window_title } = task.input;
+      const { image_data_url, app_label, window_title, force_speak } = task.input;
       const image = parseDataUrl(image_data_url);
       const luna = resolveLuna(runtime.models);
       const classifyContext = speakGateContext(
@@ -81,7 +81,20 @@ export const CoachTurn = defineTask({
           ? {}
           : { signal: context.abortSignal }),
       });
-      const gate = gateFromClassify(classify);
+      let gate = gateFromClassify(classify);
+      if (force_speak && !gate.speak) {
+        console.log(
+          `sherpa-pi-durable: force_speak in task overriding Skip (${gate.reason || gate.situation})`,
+        );
+        gate = {
+          ...gate,
+          speak: true,
+          situation:
+            gate.situation === "flow" ? "focus_change" : gate.situation,
+          reason: null,
+          forced: true,
+        };
+      }
 
       await runtime.commit(async (tx) => {
         await tx.appendEntry(runtime.conversationId, {
@@ -95,6 +108,7 @@ export const CoachTurn = defineTask({
             highlight: gate.highlight,
             situation: gate.situation,
             reason: gate.reason,
+            forced: Boolean(gate.forced),
           },
         });
         if (!gate.speak && !gate.highlight) {

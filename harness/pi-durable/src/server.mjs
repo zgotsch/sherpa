@@ -75,16 +75,22 @@ async function coachTurn(body) {
   const image = body.image_data_url;
   const app = body.app_label || "editor";
   const title = body.window_title || null;
+  const forceSpeak = Boolean(body.force_speak);
   if (!image) throw new Error("missing image_data_url");
 
   if (!process.env.OPENAI_API_KEY) {
     process.env.OPENAI_API_KEY = apiKey;
   }
 
+  console.log(
+    `sherpa-pi-durable: coach/turn app=${app} title=${title ?? "-"} force_speak=${forceSpeak}`,
+  );
+
   const input = {
     image_data_url: image,
     app_label: app,
     openai_api_key: apiKey,
+    force_speak: forceSpeak,
     ...(title ? { window_title: title } : {}),
   };
 
@@ -106,7 +112,35 @@ async function coachTurn(body) {
     );
   }
 
-  const { gate, commentary } = outcome.result;
+  let { gate, commentary } = outcome.result;
+  if (forceSpeak && gate && !gate.speak) {
+    console.log(
+      `sherpa-pi-durable: force_speak overriding Skip (${gate.reason || gate.situation})`,
+    );
+    gate = {
+      ...gate,
+      speak: true,
+      situation: gate.situation === "flow" ? "focus_change" : gate.situation,
+      reason: null,
+      forced: true,
+    };
+    // Need commentary if classify skipped the comment phase.
+    if (!commentary) {
+      const { runCommentaryResponses } = await import("./openai.mjs");
+      commentary = await runCommentaryResponses(
+        apiKey,
+        image,
+        app,
+        gate.situation,
+        true,
+        Boolean(gate.highlight),
+      );
+    }
+  }
+  console.log(
+    `sherpa-pi-durable: result speak=${gate?.speak} situation=${gate?.situation} ` +
+      `commentary=${commentary ? "yes" : "no"}`,
+  );
   return { gate, commentary };
 }
 

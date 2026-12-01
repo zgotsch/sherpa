@@ -17,6 +17,7 @@ pub trait CoachBrain: Send {
         image_data_url: &str,
         app_label: &str,
         window_title: Option<&str>,
+        force_speak: bool,
     ) -> Result<(SpeakDecision, Option<CoachReply>), String>;
 }
 

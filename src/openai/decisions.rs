@@ -108,8 +108,9 @@ mod tests {
             }
         }
 
-        let highlight = highlight_p >= 0.68 && situation != "flow";
-        if speak_p >= 0.72 && situation != "flow" {
+        // Keep in sync with harness/pi-durable/src/classify.mjs gateFromClassify.
+        let highlight = highlight_p >= 0.55 && situation != "flow";
+        if speak_p >= 0.55 && situation != "flow" {
             SpeakDecision::Speak {
                 situation,
                 confidence: situation_conf.max(speak_p),

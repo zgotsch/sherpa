@@ -28,16 +28,31 @@ impl CoachBrain for PiDurableBrain {
         image_data_url: &str,
         app_label: &str,
         window_title: Option<&str>,
+        force_speak: bool,
     ) -> Result<(SpeakDecision, Option<CoachReply>), String> {
         sidecar::supervisor().ensure_running(Some(&self.api_key))?;
+
+        // Health ping once per turn for dogfood logs (cheap local GET).
+        let health_url = format!("{}/health", self.base_url);
+        match ureq::get(&health_url).call() {
+            Ok(mut resp) => {
+                let body: serde_json::Value = resp.body_mut().read_json().unwrap_or_default();
+                eprintln!("sherpa: sidecar /health ok force_speak={force_speak} body={body}");
+            }
+            Err(err) => eprintln!("sherpa: sidecar /health failed: {err}"),
+        }
 
         let body = serde_json::json!({
             "image_data_url": image_data_url,
             "app_label": app_label,
             "window_title": window_title,
             "openai_api_key": self.api_key,
+            "force_speak": force_speak,
         });
         let url = format!("{}/v1/coach/turn", self.base_url);
+        eprintln!(
+            "sherpa: POST {url} app={app_label:?} title={window_title:?} force_speak={force_speak}"
+        );
         let mut response = ureq::post(&url)
             .header("Content-Type", "application/json")
             .send_json(&body)
@@ -59,6 +74,7 @@ impl CoachBrain for PiDurableBrain {
         let gate = value
             .get("gate")
             .ok_or_else(|| format!("pi-durable response missing gate: {value}"))?;
+        eprintln!("sherpa: classify gate={gate}");
         let decision = SpeakDecision::from_gate_json(gate)?;
         if !decision.wants_comment() && !decision.wants_highlight() {
             return Ok((decision, None));
@@ -73,6 +89,13 @@ impl CoachBrain for PiDurableBrain {
                 }
                 r
             });
+        if decision.wants_comment() {
+            let preview = reply
+                .as_ref()
+                .map(|r| r.comment.chars().take(80).collect::<String>())
+                .unwrap_or_default();
+            eprintln!("sherpa: commentary path ok preview={preview:?}");
+        }
         Ok((decision, reply))
     }
 }

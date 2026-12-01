@@ -17,15 +17,18 @@ use crate::openai::SpeakDecision;
 use crate::overlay::AttentionOverlay;
 use crate::portrait;
 use crate::secrets;
+use crate::settings::SettingsBridge;
 use crate::speech;
-use crate::ui::{self, PrivacyStatus, State};
+use crate::ui::{PrivacyStatus, State};
 
-/// Shared pause flag toggled by the UI / tray, read by the coach thread.
+/// Shared pause / dogfood force-speak flags toggled by the UI / tray.
 ///
 /// While paused: no capture, no network, stop speech, no new comments (SHE-18).
+/// `force_speak` (SHE-20): next allowlisted turn Speaks even if Decisions Skip.
 #[derive(Default)]
 pub struct ControlFlags {
     pub paused: AtomicBool,
+    pub force_speak: AtomicBool,
 }
 
 impl ControlFlags {
@@ -37,6 +40,14 @@ impl ControlFlags {
     pub fn blocks_outbound(&self) -> bool {
         self.paused()
     }
+
+    pub fn request_force_speak(&self) {
+        self.force_speak.store(true, Ordering::Relaxed);
+    }
+
+    pub fn take_force_speak(&self) -> bool {
+        self.force_speak.swap(false, Ordering::Relaxed)
+    }
 }
 
 const POLL_EVERY: Duration = Duration::from_secs(2);
@@ -47,10 +58,11 @@ pub fn spawn(
     handle: AppHandle<State>,
     flags: Arc<ControlFlags>,
     attention: AttentionOverlay,
+    settings: SettingsBridge,
 ) {
     std::thread::Builder::new()
         .name("sherpa-coach".into())
-        .spawn(move || run_loop(handle, flags, attention))
+        .spawn(move || run_loop(handle, flags, attention, settings))
         .ok();
 }
 
@@ -58,6 +70,7 @@ fn run_loop(
     handle: AppHandle<State>,
     flags: Arc<ControlFlags>,
     attention: AttentionOverlay,
+    settings: SettingsBridge,
 ) {
     let mut cadence = Cadence::default();
     let mut cooldown_until: Option<Instant> = None;
@@ -152,32 +165,38 @@ fn run_loop(
             Some(allowed.display_name),
         );
 
-        if cooldown_until.is_some_and(|t| now < t) {
+        // Comment now bypasses the rate-limit wait (still needs allowlisted focus).
+        let force_speak = flags.take_force_speak();
+        if !force_speak && cooldown_until.is_some_and(|t| now < t) {
             continue;
         }
 
-        let snap = FocusSnapshot {
-            bundle_id: front.bundle_id.clone(),
-            window_title: front.window_title.clone(),
+        let trigger = if force_speak {
+            eprintln!("sherpa: Comment now / force-speak requested");
+            Some(crate::cadence::Trigger::FocusEnteredAllowlist)
+        } else {
+            let snap = FocusSnapshot {
+                bundle_id: front.bundle_id.clone(),
+                window_title: front.window_title.clone(),
+            };
+            cadence.observe(now, snap)
         };
-        let Some(trigger) = cadence.observe(now, snap) else {
+        let Some(trigger) = trigger else {
             continue;
         };
-        eprintln!("sherpa: cadence trigger={trigger:?}");
+        eprintln!("sherpa: cadence trigger={trigger:?} force_speak={force_speak}");
 
         let Some(api_key) = secrets::resolve_api_key() else {
             // Visible failure: Watching + idle Lead looked "broken" when the key was
-            // missing (stale .app / .env not loaded). Surface it in Lead + open the panel.
+            // missing (stale .app / .env not loaded). Surface it in Lead + open Settings.
             eprintln!("sherpa: cadence fired but no API key (Keychain or .env)");
+            settings.open();
             handle.update(|s, _| {
                 s.api_key_source = secrets::api_key_source();
                 s.api_key_present = s.api_key_source.is_some();
-                s.api_key_panel_open = true;
-                s.api_key_status =
-                    "Missing API key — Save to Keychain or put OPENAI_API_KEY in .env".into();
                 s.comment =
                     "I can see the editor, but I need an OpenAI API key before I can coach. \
-                     Paste one below → Save to Keychain (or use a gitignored .env)."
+                     Open Settings → Save to Keychain (or keep a gitignored .env)."
                         .into();
             });
             cadence.note_decide_attempted(now);
@@ -194,11 +213,17 @@ fn run_loop(
         let frame = match backend.capture_allowlisted_frontmost() {
             Ok(frame) => frame,
             Err(CaptureError::NotAllowlisted) | Err(CaptureError::Halted) => {
+                if force_speak {
+                    flags.request_force_speak();
+                }
                 cadence.reset_focus();
                 set_status(&handle, &mut last_status_key, PrivacyStatus::Idle, None);
                 continue;
             }
             Err(CaptureError::PermissionDenied) => {
+                if force_speak {
+                    flags.request_force_speak();
+                }
                 attention.clear();
                 cadence.reset_focus();
                 set_status(
@@ -214,6 +239,9 @@ fn run_loop(
                 continue;
             }
             Err(err) => {
+                if force_speak {
+                    flags.request_force_speak();
+                }
                 eprintln!("sherpa: capture failed: {err}");
                 set_status(
                     &handle,
@@ -226,6 +254,9 @@ fn run_loop(
         };
 
         let Some(frame) = frame else {
+            if force_speak {
+                flags.request_force_speak();
+            }
             set_status(
                 &handle,
                 &mut last_status_key,
@@ -241,6 +272,7 @@ fn run_loop(
             &data_url,
             frame.app.display_name,
             frame.window_title.as_deref(),
+            force_speak,
         ) {
             Ok((decision, reply)) => {
                 if let Some(reply) = reply.as_ref()
@@ -268,23 +300,22 @@ fn run_loop(
                             s.privacy = PrivacyStatus::Watching;
                             s.last_frontmost = Some(label);
                             s.comment = spoken;
+                            s.api_key_source = secrets::api_key_source();
+                            s.api_key_present = s.api_key_source.is_some();
                         });
                         eprintln!("sherpa: spoke ({situation:?}): {text}");
                     }
                     SpeakDecision::Skip { reason, .. } => {
                         let reason = reason.clone();
                         eprintln!("sherpa: decisions skip ({reason})");
+                        // Always refresh Lead so Skip isn't mistaken for a dead loop.
                         handle.update(move |s, _| {
-                            // Replace idle boilerplate so Watching + silent Lead isn't mistaken
-                            // for a dead coach loop.
-                            if s.comment.trim() == ui::PLACEHOLDER_COMMENT.trim()
-                                || s.comment.starts_with("Idle until")
-                                || s.comment.starts_with("I can see the editor, but I need")
-                            {
-                                s.comment = format!(
-                                    "Watching — staying quiet ({reason}). I'll speak when Decisions says it's worth it."
-                                );
-                            }
+                            s.comment = format!(
+                                "Watching — staying quiet ({reason}). \
+                                 Tap Comment now to force a Speak, or wait for a stuck/explore moment."
+                            );
+                            s.api_key_source = secrets::api_key_source();
+                            s.api_key_present = s.api_key_source.is_some();
                         });
                         set_status(
                             &handle,
