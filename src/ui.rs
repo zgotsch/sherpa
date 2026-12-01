@@ -1,4 +1,8 @@
 //! Portrait companion UI: mute / pause / always-on-top + live commentary + API key.
+//!
+//! Features: F1 (launch), F2 (status), F4 (API key panel), F10/F11 (mute/pause).
+//! SHE-15: all multi-line copy uses `w_full().wrap()` so it stays inside the
+//! portrait width (Lead card, API key help, footer meta lines).
 
 use std::sync::{Arc, Mutex};
 
@@ -10,6 +14,7 @@ use rune::{
 use crate::capture;
 use crate::coach::ControlFlags;
 use crate::secrets::{self, ApiKeySource};
+use crate::tray::StatusTray;
 
 pub const PORTRAIT_SIZE: (f32, f32) = (300.0, 640.0);
 pub const PORTRAIT_MIN: (f32, f32) = (260.0, 480.0);
@@ -18,6 +23,23 @@ pub const PORTRAIT_MAX: (f32, f32) = (360.0, 900.0);
 pub const PLACEHOLDER_COMMENT: &str =
     "Idle until an allowlisted editor is frontmost. I'll stay quiet in flow \
      and only speak when Decisions says it's worth it.";
+
+/// Body / meta copy constrained to the portrait column width.
+fn wrapped(content: impl Into<String>, font: rune::TextStyle, color: Color) -> El {
+    text(content)
+        .font(font)
+        .color(color)
+        .w_full()
+        .wrap()
+}
+
+fn meta_line(content: impl Into<String>, color: Color) -> El {
+    wrapped(content, type_::LABEL, color)
+}
+
+fn body_copy(content: impl Into<String>, color: Color) -> El {
+    wrapped(content, type_::BODY, color)
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PrivacyStatus {
@@ -72,6 +94,7 @@ pub struct State {
     pub last_frontmost: Option<String>,
     pub window: Arc<Mutex<Option<WindowHandle>>>,
     pub flags: Arc<ControlFlags>,
+    pub tray: Arc<StatusTray>,
 }
 
 fn refresh_api_key_presence(s: &mut State) {
@@ -127,11 +150,19 @@ fn status_pill(s: &State) -> El {
     let t = tok::theme(true);
     let label = s.privacy.label(s.last_frontmost.as_deref());
     el()
+        .w_full()
         .px(10.0)
         .py(6.0)
         .radius(999.0)
         .fill(s.privacy.color(&t).alpha(0.16))
-        .child(text(label).font(type_::LABEL).color(s.privacy.color(&t)))
+        .child(
+            text(label)
+                .font(type_::LABEL)
+                .color(s.privacy.color(&t))
+                .w_full()
+                .wrap()
+                .max_lines(2),
+        )
 }
 
 fn sync_privacy_from_toggles(s: &mut State) {
@@ -152,6 +183,7 @@ fn sync_privacy_from_toggles(s: &mut State) {
     } else {
         PrivacyStatus::Idle
     };
+    s.tray.refresh_menu(s.muted, s.paused);
 }
 
 fn key_hint(s: &State) -> String {
@@ -187,17 +219,17 @@ pub fn view(s: &State, _: &mut Cx<State>) -> El {
                 .w_full()
                 .gap(4.0)
                 .child(text("Sherpa").font(type_::TITLE).color(t.text))
-                .child(
-                    text("Pair coach · allowlisted editors only")
-                        .font(type_::LABEL)
-                        .color(t.text_secondary),
-                ),
+                .child(meta_line(
+                    "Pair coach · allowlisted editors only",
+                    t.text_secondary,
+                )),
         )
         .child(status_pill(s))
         .child(
             row()
                 .w_full()
                 .gap(8.0)
+                .flex_wrap()
                 .child(toggle_chip("Mute", s.muted, |s| {
                     s.muted = !s.muted;
                     sync_privacy_from_toggles(s);
@@ -266,6 +298,7 @@ pub fn view(s: &State, _: &mut Cx<State>) -> El {
                 .grow(1.0)
                 .padding(14.0)
                 .radius(12.0)
+                .clip_rounded(12.0)
                 .fill(t.card)
                 .border(1.0, t.card_border)
                 .child(
@@ -277,7 +310,9 @@ pub fn view(s: &State, _: &mut Cx<State>) -> El {
                                 .font(type_::LABEL)
                                 .color(tok::accent(2, true)),
                         )
-                        .child(text(s.comment.as_str()).font(type_::BODY).color(t.text)),
+                        .child(
+                            body_copy(s.comment.as_str(), t.text).max_lines(18),
+                        ),
                 ),
         );
 
@@ -289,6 +324,7 @@ pub fn view(s: &State, _: &mut Cx<State>) -> El {
                 .gap(8.0)
                 .padding(12.0)
                 .radius(10.0)
+                .clip_rounded(10.0)
                 .fill(t.card)
                 .border(1.0, t.card_border)
                 .child(
@@ -296,11 +332,10 @@ pub fn view(s: &State, _: &mut Cx<State>) -> El {
                         .font(type_::LABEL)
                         .color(tok::accent(2, true)),
                 )
-                .child(
-                    text("Paste once · saved to Keychain for Sherpa.app relaunches. Never logged.")
-                        .font(type_::LABEL)
-                        .color(faint),
-                )
+                .child(meta_line(
+                    "Paste once · saved to Keychain for Sherpa.app relaunches. Never logged.",
+                    faint,
+                ))
                 .child(
                     text_input(&s.api_key_draft, type_::BODY)
                         .key("api-key")
@@ -319,6 +354,7 @@ pub fn view(s: &State, _: &mut Cx<State>) -> El {
                     row()
                         .w_full()
                         .gap(8.0)
+                        .flex_wrap()
                         .child(action_chip("Save to Keychain", |s| {
                             let draft = s.api_key_draft.text.trim().to_string();
                             // Clear the field before any fallible work so a paint never keeps it.
@@ -348,11 +384,7 @@ pub fn view(s: &State, _: &mut Cx<State>) -> El {
                             }
                         })),
                 )
-                .child(
-                    text(s.api_key_status.as_str())
-                        .font(type_::LABEL)
-                        .color(t.text_secondary),
-                ),
+                .child(meta_line(s.api_key_status.as_str(), t.text_secondary)),
         );
     }
 
@@ -360,12 +392,46 @@ pub fn view(s: &State, _: &mut Cx<State>) -> El {
         col()
             .w_full()
             .gap(4.0)
-            .child(text(key_hint(s)).font(type_::LABEL).color(t.text_secondary))
-            .child(
-                text(format!("Allowlist: {allowlist}"))
-                    .font(type_::LABEL)
-                    .color(t.text_secondary),
-            )
-            .child(text(loop_hint).font(type_::LABEL).color(t.text_secondary)),
+            .child(meta_line(key_hint(s), t.text_secondary))
+            .child(meta_line(
+                format!("Allowlist: {allowlist}"),
+                t.text_secondary,
+            ))
+            .child(meta_line(loop_hint, t.text_secondary)),
     )
+}
+
+#[cfg(test)]
+mod tests {
+    //! Features: F1/F4 portrait chrome; SHE-15 overflow copy stays wrappable.
+    use super::*;
+
+    #[test]
+    fn she15_portrait_copy_is_long_enough_to_need_wrap() {
+        // Regression guard: if these shrink to short labels, the overflow bug
+        // can return unnoticed. Layout uses wrap(); these strings must stay wide.
+        assert!(PLACEHOLDER_COMMENT.len() > 80);
+        let allowlist = capture::allowlist_labels().join(" · ");
+        assert!(
+            format!("Allowlist: {allowlist}").len() > 60,
+            "allowlist footer should exceed a single narrow line"
+        );
+        let missing = key_hint(&State {
+            muted: false,
+            paused: false,
+            always_on_top: false,
+            privacy: PrivacyStatus::Idle,
+            comment: PLACEHOLDER_COMMENT.into(),
+            api_key_present: false,
+            api_key_source: None,
+            api_key_draft: blank_secure_draft(),
+            api_key_panel_open: true,
+            api_key_status: String::new(),
+            last_frontmost: None,
+            window: Arc::new(Mutex::new(None)),
+            flags: Arc::new(ControlFlags::default()),
+            tray: StatusTray::new(),
+        });
+        assert!(missing.len() > 40);
+    }
 }

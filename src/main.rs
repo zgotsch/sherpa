@@ -10,9 +10,11 @@ mod coach;
 mod harness;
 mod openai;
 mod overlay;
+mod portrait;
 mod secrets;
 mod smoke_fake;
 mod speech;
+mod tray;
 mod ui;
 
 use std::sync::{Arc, Mutex};
@@ -21,6 +23,7 @@ use rune::{App, AppSpec, WindowHandle, WindowOptions};
 
 use crate::coach::ControlFlags;
 use crate::overlay::AttentionOverlay;
+use crate::tray::StatusTray;
 use crate::ui::{PrivacyStatus, State, view};
 
 fn blank_secure_draft() -> rune::TextEdit {
@@ -42,6 +45,7 @@ fn placeholder_state() -> State {
         last_frontmost: None,
         window: Arc::new(Mutex::new(None)),
         flags: Arc::new(ControlFlags::default()),
+        tray: StatusTray::new(),
     }
 }
 
@@ -55,6 +59,8 @@ fn main() {
     let window_for_ready = Arc::clone(&window);
     let flags = Arc::new(ControlFlags::default());
     let flags_for_init = Arc::clone(&flags);
+    let status_tray = StatusTray::new();
+    let tray_for_init = Arc::clone(&status_tray);
     let api_key_source = secrets::api_key_source();
     let api_key_present = api_key_source.is_some();
 
@@ -82,6 +88,7 @@ fn main() {
         last_frontmost: None,
         window: Arc::clone(&window),
         flags: flags_for_init,
+        tray: tray_for_init,
     })
     .window_options(WindowOptions {
         always_on_top: false,
@@ -89,6 +96,12 @@ fn main() {
         min_size: Some(ui::PORTRAIT_MIN),
         max_size: Some(ui::PORTRAIT_MAX),
         ..Default::default()
+    })
+    // Tray keeps the process alive when the portrait is hidden or closed.
+    .keep_running()
+    .on_close(|s, _| {
+        s.tray
+            .set_portrait_visible(false, s.muted, s.paused);
     })
     .on_ready(move |handle| {
         if let Ok(mut slot) = window_for_ready.lock() {
@@ -98,6 +111,7 @@ fn main() {
 
     let attention = AttentionOverlay::attach(&mut app);
     let app_handle = app.handle();
+    tray::attach(Arc::clone(&status_tray), app_handle.clone(), Arc::clone(&flags));
     coach::spawn(app_handle, flags, attention);
     app.run();
 }

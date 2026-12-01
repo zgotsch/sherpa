@@ -15,6 +15,7 @@ use crate::capture::{
 use crate::harness;
 use crate::openai::SpeakDecision;
 use crate::overlay::AttentionOverlay;
+use crate::portrait;
 use crate::secrets;
 use crate::speech;
 use crate::ui::{PrivacyStatus, State};
@@ -66,6 +67,8 @@ fn run_loop(
     let mut last_status_key = String::new();
     let mut permission_prompted = false;
     let mut permission_notice_sent = false;
+    // Bundle id we last raised the portrait for (allowlisted frontmost transition).
+    let mut last_raised_bundle: Option<String> = None;
 
     // Always Pi Durable — warm the sidecar while the user focuses an editor.
     harness::warm_sidecar(secrets::resolve_api_key().as_deref());
@@ -78,6 +81,7 @@ fn run_loop(
             attention.clear();
             speech::speaker().stop();
             cadence.reset_focus();
+            last_raised_bundle = None;
             set_status(&handle, &mut last_status_key, PrivacyStatus::Muted, None);
             continue;
         }
@@ -85,6 +89,7 @@ fn run_loop(
             attention.clear();
             speech::speaker().stop();
             cadence.reset_focus();
+            last_raised_bundle = None;
             set_status(&handle, &mut last_status_key, PrivacyStatus::Paused, None);
             continue;
         }
@@ -96,6 +101,7 @@ fn run_loop(
             Err(err) => {
                 eprintln!("sherpa: frontmost probe failed: {err}");
                 cadence.reset_focus();
+                last_raised_bundle = None;
                 set_status(&handle, &mut last_status_key, PrivacyStatus::Idle, None);
                 continue;
             }
@@ -103,15 +109,24 @@ fn run_loop(
 
         let Some(front) = front else {
             cadence.reset_focus();
+            last_raised_bundle = None;
             set_status(&handle, &mut last_status_key, PrivacyStatus::Idle, None);
             continue;
         };
 
         let Some(allowed) = is_allowed(&front.bundle_id) else {
             cadence.reset_focus();
+            last_raised_bundle = None;
             set_status(&handle, &mut last_status_key, PrivacyStatus::Idle, None);
             continue;
         };
+
+        // Allowlisted editor just became (or switched to) frontmost → raise portrait
+        // without stealing key focus from the editor (orderFrontRegardless).
+        if last_raised_bundle.as_deref() != Some(allowed.bundle_id) {
+            last_raised_bundle = Some(allowed.bundle_id.to_string());
+            portrait::raise_without_focus(&handle);
+        }
 
         // Soft-fail Screen Recording before any capture/network work.
         if !capture::screen_recording_granted() {

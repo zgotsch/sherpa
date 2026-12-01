@@ -24,7 +24,14 @@ core-graphics = "0.23"
 foreign-types = "0.5"
 objc2 = "0.6"
 objc2-foundation = { version = "0.3", features = ["NSString", "NSArray", "NSError"] }
-objc2-app-kit = { version = "0.3", features = ["NSWorkspace", "NSRunningApplication", "libc"] }
+objc2-app-kit = { version = "0.3", features = [
+    "NSWorkspace",
+    "NSRunningApplication",
+    "NSResponder",
+    "NSView",
+    "NSWindow",
+    "libc",
+] }
 objc2-core-foundation = { version = "0.3", default-features = false, features = ["objc2"] }
 objc2-core-graphics = { version = "0.3", default-features = false, features = ["CGImage", "CGWindow", "objc2"] }
 # Prefer ScreenCaptureKit via objc2 bindings (no Swift/Metal bridge crate).
