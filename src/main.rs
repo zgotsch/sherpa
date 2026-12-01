@@ -4,6 +4,7 @@
 //! speak/skip (+ optional highlight) → commentary / transient attention overlay.
 
 mod attention;
+mod cadence;
 mod capture;
 mod coach;
 mod openai;

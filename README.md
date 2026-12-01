@@ -18,7 +18,7 @@ Built with **[Rune](https://github.com/anomalyco/rune)** (Rust GPU UI). Not Swif
 | Commentary when speak | Works (`POST /v1/responses`, JSON + optional region) |
 | Attention highlight overlay | Works (transient click-through ring over normalized region) |
 | Screen Recording / TCC UX | Works (preflight + prompt, Needs Permission pill, Open Settings / Retry) |
-| Rate limit | ~45s between decide attempts; longer backoff on permission / API errors |
+| Comment cadence | Event triggers (focus / title / error-idle / 3m heartbeat) + ≥25s hard rate limit |
 | API key | Keychain (`com.zgotsch.sherpa`) preferred; `OPENAI_API_KEY` env fallback |
 | App bundle | `mise run app` → `dist/Sherpa.app` (`com.zgotsch.sherpa`, ad-hoc signed) |
 | ScreenCaptureKit crate | Not used yet (crate needs newer Metal SDK than macOS 15.5) |
@@ -78,7 +78,8 @@ mise run app
 ```
 src/main.rs                 Rune entry + coach thread spawn
 src/ui.rs                   Portrait chrome + privacy pill
-src/coach.rs                Poll → capture → Decisions → comment
+src/coach.rs                Poll → event cadence → capture → Decisions
+src/cadence.rs              Focus/title/error-idle/heartbeat triggers + rate limit
 src/capture/                Allowlist, NSWorkspace, CGWindowList, TCC helpers
 src/attention.rs / overlay  Normalized region + transient ring
 src/openai/                 Decisions + Responses HTTP clients

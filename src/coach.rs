@@ -1,4 +1,4 @@
-//! Background coach loop: allowlist gate → capture → Decisions → optional commentary / highlight.
+//! Background coach loop: allowlist gate → event cadence → capture → Decisions.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
@@ -6,6 +6,7 @@ use std::time::{Duration, Instant};
 
 use rune::AppHandle;
 
+use crate::cadence::{Cadence, FocusSnapshot};
 use crate::capture::{
     self, CaptureBackend, CaptureError, PlatformCaptureBackend, is_allowed,
 };
@@ -32,7 +33,6 @@ impl ControlFlags {
 }
 
 const POLL_EVERY: Duration = Duration::from_secs(2);
-const DECIDE_EVERY: Duration = Duration::from_secs(45);
 const PERMISSION_BACKOFF: Duration = Duration::from_secs(90);
 const TRANSIENT_ERROR_BACKOFF: Duration = Duration::from_secs(60);
 
@@ -52,22 +52,25 @@ fn run_loop(
     flags: Arc<ControlFlags>,
     attention: AttentionOverlay,
 ) {
-    // Eligible immediately on first allowlisted focus.
-    let mut next_decide_at = Instant::now();
+    let mut cadence = Cadence::default();
+    let mut cooldown_until: Option<Instant> = None;
     let mut last_status_key = String::new();
     let mut permission_prompted = false;
     let mut permission_notice_sent = false;
 
     loop {
         std::thread::sleep(POLL_EVERY);
+        let now = Instant::now();
 
         if flags.muted() {
             attention.clear();
+            cadence.reset_focus();
             set_status(&handle, &mut last_status_key, PrivacyStatus::Muted, None);
             continue;
         }
         if flags.paused() {
             attention.clear();
+            cadence.reset_focus();
             set_status(&handle, &mut last_status_key, PrivacyStatus::Paused, None);
             continue;
         }
@@ -78,17 +81,20 @@ fn run_loop(
             Ok(v) => v,
             Err(err) => {
                 eprintln!("sherpa: frontmost probe failed: {err}");
+                cadence.reset_focus();
                 set_status(&handle, &mut last_status_key, PrivacyStatus::Idle, None);
                 continue;
             }
         };
 
         let Some(front) = front else {
+            cadence.reset_focus();
             set_status(&handle, &mut last_status_key, PrivacyStatus::Idle, None);
             continue;
         };
 
         let Some(allowed) = is_allowed(&front.bundle_id) else {
+            cadence.reset_focus();
             set_status(&handle, &mut last_status_key, PrivacyStatus::Idle, None);
             continue;
         };
@@ -101,6 +107,7 @@ fn run_loop(
             }
             if !capture::screen_recording_granted() {
                 attention.clear();
+                cadence.reset_focus();
                 set_status(
                     &handle,
                     &mut last_status_key,
@@ -113,8 +120,7 @@ fn run_loop(
                         s.comment = capture::PERMISSION_HINT.into();
                     });
                 }
-                // Stay off the network; check again after a longer quiet period.
-                next_decide_at = Instant::now() + PERMISSION_BACKOFF;
+                cooldown_until = Some(now + PERMISSION_BACKOFF);
                 continue;
             }
             permission_notice_sent = false;
@@ -129,12 +135,23 @@ fn run_loop(
             Some(allowed.display_name),
         );
 
-        if Instant::now() < next_decide_at {
+        if cooldown_until.is_some_and(|t| now < t) {
             continue;
         }
 
+        let snap = FocusSnapshot {
+            bundle_id: front.bundle_id.clone(),
+            window_title: front.window_title.clone(),
+        };
+        let Some(trigger) = cadence.observe(now, snap) else {
+            continue;
+        };
+        eprintln!("sherpa: cadence trigger={trigger:?}");
+
         let Some(api_key) = secrets::resolve_api_key() else {
-            // Stay watching; UI already shows missing-key hint.
+            // Stay watching; UI already shows missing-key hint. Don't burn the event forever —
+            // note the attempt so we wait for the next meaningful change / heartbeat.
+            cadence.note_decide_attempted(now);
             continue;
         };
 
@@ -148,11 +165,13 @@ fn run_loop(
         let frame = match backend.capture_allowlisted_frontmost() {
             Ok(frame) => frame,
             Err(CaptureError::NotAllowlisted) | Err(CaptureError::Halted) => {
+                cadence.reset_focus();
                 set_status(&handle, &mut last_status_key, PrivacyStatus::Idle, None);
                 continue;
             }
             Err(CaptureError::PermissionDenied) => {
                 attention.clear();
+                cadence.reset_focus();
                 set_status(
                     &handle,
                     &mut last_status_key,
@@ -165,7 +184,7 @@ fn run_loop(
                         s.comment = capture::PERMISSION_HINT.into();
                     });
                 }
-                next_decide_at = Instant::now() + PERMISSION_BACKOFF;
+                cooldown_until = Some(now + PERMISSION_BACKOFF);
                 continue;
             }
             Err(err) => {
@@ -176,7 +195,7 @@ fn run_loop(
                     PrivacyStatus::Watching,
                     Some(allowed.display_name),
                 );
-                next_decide_at = Instant::now() + TRANSIENT_ERROR_BACKOFF;
+                cooldown_until = Some(now + TRANSIENT_ERROR_BACKOFF);
                 continue;
             }
         };
@@ -191,7 +210,6 @@ fn run_loop(
             continue;
         };
 
-        next_decide_at = Instant::now() + DECIDE_EVERY;
         let client = OpenAiClient::new(api_key);
         let data_url = frame.data_url();
         match decide_and_maybe_comment(
@@ -242,7 +260,7 @@ fn run_loop(
                     s.comment = msg;
                 });
                 last_status_key.clear();
-                next_decide_at = Instant::now() + TRANSIENT_ERROR_BACKOFF;
+                cooldown_until = Some(Instant::now() + TRANSIENT_ERROR_BACKOFF);
             }
         }
     }

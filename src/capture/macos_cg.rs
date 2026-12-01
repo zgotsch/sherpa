@@ -39,7 +39,14 @@ impl MacCaptureBackend {
     }
 
     pub fn probe_frontmost(&self) -> Result<Option<FrontmostApp>, CaptureError> {
-        frontmost::frontmost_app()
+        let mut front = frontmost::frontmost_app()?;
+        // Cheap CGWindowList title peek (no bitmap) so cadence can see file changes.
+        if let Some(app) = front.as_mut()
+            && let Some(pid) = app.pid.filter(|p| *p > 0)
+        {
+            app.window_title = window_title_for_pid(pid).or(app.window_title.take());
+        }
+        Ok(front)
     }
 
     pub fn capture_frame(&self) -> Result<Option<CaptureFrame>, CaptureError> {
@@ -93,6 +100,13 @@ impl MacCaptureBackend {
             window_bounds,
         }))
     }
+}
+
+/// On-screen window title for a PID without capturing pixels.
+pub fn window_title_for_pid(pid: i32) -> Option<String> {
+    pick_window_for_pid(pid)
+        .and_then(|(_, title, _)| title)
+        .filter(|t| !t.trim().is_empty())
 }
 
 fn pick_window_for_pid(pid: i32) -> Option<(CGWindowID, Option<String>, Option<ScreenRect>)> {
