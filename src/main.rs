@@ -11,6 +11,7 @@ mod harness;
 mod openai;
 mod overlay;
 mod secrets;
+mod speech;
 mod ui;
 
 use std::sync::{Arc, Mutex};

@@ -19,6 +19,7 @@ Built with **[Rune](https://github.com/anomalyco/rune)** (Rust GPU UI). Not Swif
 | Attention highlight overlay | Works (transient click-through ring over normalized region) |
 | Screen Recording / TCC UX | Works (preflight + prompt, Needs Permission pill, Open Settings / Retry) |
 | Comment cadence | Event triggers (focus / title / error-idle / 3m heartbeat) + ≥25s hard rate limit |
+| Spoken audio | macOS `say` when commentary is shown; Mute stops speech |
 | Agent harness | **Always Pi Durable** (auto-spawned Node sidecar, SQLite) |
 | API key | Keychain (`com.zgotsch.sherpa`) preferred; `OPENAI_API_KEY` env fallback |
 | App bundle | `mise run app` → `dist/Sherpa.app` (`com.zgotsch.sherpa`, ad-hoc signed) |
@@ -81,7 +82,8 @@ src/cadence.rs              Focus/title/error-idle/heartbeat triggers + rate lim
 src/harness/                Always Pi Durable client + sidecar supervisor
 src/capture/                Allowlist, NSWorkspace, CGWindowList, TCC helpers
 src/attention.rs / overlay  Normalized region + transient ring
-src/openai/                 Types + commentary parse (Direct loop removed)
+src/openai/                 Types + commentary parse
+src/speech.rs               macOS system speech (`say`) for spoken comments
 src/secrets.rs              Keychain + OPENAI_API_KEY resolution
 harness/pi-durable/         Node sidecar: Durable + Codemode + models.classify
 macos/Info.plist            .app identity (com.zgotsch.sherpa)

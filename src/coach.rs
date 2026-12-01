@@ -14,6 +14,7 @@ use crate::harness;
 use crate::openai::SpeakDecision;
 use crate::overlay::AttentionOverlay;
 use crate::secrets;
+use crate::speech;
 use crate::ui::{PrivacyStatus, State};
 
 /// Shared mute/pause flags toggled by the UI, read by the coach thread.
@@ -68,12 +69,14 @@ fn run_loop(
 
         if flags.muted() {
             attention.clear();
+            speech::speaker().stop();
             cadence.reset_focus();
             set_status(&handle, &mut last_status_key, PrivacyStatus::Muted, None);
             continue;
         }
         if flags.paused() {
             attention.clear();
+            speech::speaker().stop();
             cadence.reset_focus();
             set_status(&handle, &mut last_status_key, PrivacyStatus::Paused, None);
             continue;
@@ -236,10 +239,17 @@ fn run_loop(
                             .map(|r| r.comment)
                             .filter(|c| !c.is_empty())
                             .unwrap_or_else(|| "(no comment text)".into());
+                        // Speak only when unmuted and we have real commentary.
+                        if !flags.muted() {
+                            speech::speaker().speak(&text);
+                        } else {
+                            speech::speaker().stop();
+                        }
+                        let spoken = text.clone();
                         handle.update(move |s, _| {
                             s.privacy = PrivacyStatus::Watching;
                             s.last_frontmost = Some(label);
-                            s.comment = text;
+                            s.comment = spoken;
                             let _ = situation;
                         });
                         last_status_key.clear();

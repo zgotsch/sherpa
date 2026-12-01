@@ -201,10 +201,16 @@ pub fn view(s: &State, _: &mut Cx<State>) -> El {
                 .child(toggle_chip("Mute", s.muted, |s| {
                     s.muted = !s.muted;
                     sync_privacy_from_toggles(s);
+                    if s.muted {
+                        crate::speech::speaker().stop();
+                    }
                 }))
                 .child(toggle_chip("Pause", s.paused, |s| {
                     s.paused = !s.paused;
                     sync_privacy_from_toggles(s);
+                    if s.paused {
+                        crate::speech::speaker().stop();
+                    }
                 }))
                 .child(toggle_chip("On top", s.always_on_top, |s| {
                     s.always_on_top = !s.always_on_top;
