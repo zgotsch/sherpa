@@ -19,6 +19,10 @@ use crate::coach::ControlFlags;
 use crate::overlay::AttentionOverlay;
 use crate::ui::{PrivacyStatus, State, view};
 
+fn blank_secure_draft() -> rune::TextEdit {
+    rune::TextEdit::new("").secure()
+}
+
 fn placeholder_state() -> State {
     State {
         muted: false,
@@ -27,6 +31,10 @@ fn placeholder_state() -> State {
         privacy: PrivacyStatus::Idle,
         comment: ui::PLACEHOLDER_COMMENT.to_string(),
         api_key_present: false,
+        api_key_source: None,
+        api_key_draft: blank_secure_draft(),
+        api_key_panel_open: false,
+        api_key_status: String::new(),
         last_frontmost: None,
         window: Arc::new(Mutex::new(None)),
         flags: Arc::new(ControlFlags::default()),
@@ -38,7 +46,8 @@ fn main() {
     let window_for_ready = Arc::clone(&window);
     let flags = Arc::new(ControlFlags::default());
     let flags_for_init = Arc::clone(&flags);
-    let api_key_present = secrets::resolve_api_key().is_some();
+    let api_key_source = secrets::api_key_source();
+    let api_key_present = api_key_source.is_some();
 
     let mut app = App::new(AppSpec::new(
         "Sherpa",
@@ -53,6 +62,14 @@ fn main() {
         privacy: PrivacyStatus::Idle,
         comment: ui::PLACEHOLDER_COMMENT.to_string(),
         api_key_present,
+        api_key_source,
+        api_key_draft: blank_secure_draft(),
+        api_key_panel_open: !api_key_present,
+        api_key_status: if api_key_present {
+            String::new()
+        } else {
+            "Paste an OpenAI API key and Save to Keychain.".into()
+        },
         last_frontmost: None,
         window: Arc::clone(&window),
         flags: flags_for_init,

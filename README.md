@@ -19,7 +19,7 @@ Built with **[Rune](https://github.com/anomalyco/rune)** (Rust GPU UI). Not Swif
 | Attention highlight overlay | Works (transient click-through ring over normalized region) |
 | Screen Recording / TCC UX | Works (preflight + prompt, Needs Permission pill, Open Settings / Retry) |
 | Rate limit | ~45s between decide attempts; longer backoff on permission / API errors |
-| API key | `OPENAI_API_KEY` env (Keychain later) |
+| API key | Keychain (`com.zgotsch.sherpa`) preferred; `OPENAI_API_KEY` env fallback |
 | App bundle | `mise run app` → `dist/Sherpa.app` (`com.zgotsch.sherpa`, ad-hoc signed) |
 | ScreenCaptureKit crate | Not used yet (crate needs newer Metal SDK than macOS 15.5) |
 
@@ -30,7 +30,7 @@ Outside the allowlist: **no capture, no network**. Permission denied fails soft 
 - macOS 15+ (tested on 15.5)
 - Screen Recording permission for **Sherpa** when using `dist/Sherpa.app` (`com.zgotsch.sherpa`). `cargo run` / `mise run dev` still inherit the launching Terminal/IDE’s TCC identity.
 - [mise](https://mise.jdx.dev) or Rust **1.99.1+**
-- `OPENAI_API_KEY` for live commentary
+- OpenAI API key in Keychain (portrait **API key** panel) or `OPENAI_API_KEY` env fallback
 
 ## Run
 
@@ -53,7 +53,9 @@ mise run app                 # or: bash scripts/package-app.sh
 open dist/Sherpa.app
 ```
 
-Grant **Screen Recording** to **Sherpa** in System Settings, then relaunch. Export `OPENAI_API_KEY` in your login environment (or launch from a shell: `open dist/Sherpa.app` after `export`).
+Grant **Screen Recording** to **Sherpa** in System Settings, then relaunch.
+
+**API key (Keychain):** open the portrait **API key** panel → paste once → **Save to Keychain** → relaunch anytime without shell env. Clear with **Clear Keychain**. `OPENAI_API_KEY` still works as fallback.
 
 Headless / CI helpers:
 
@@ -80,7 +82,7 @@ src/coach.rs                Poll → capture → Decisions → comment
 src/capture/                Allowlist, NSWorkspace, CGWindowList, TCC helpers
 src/attention.rs / overlay  Normalized region + transient ring
 src/openai/                 Decisions + Responses HTTP clients
-src/secrets.rs              OPENAI_API_KEY resolution
+src/secrets.rs              Keychain + OPENAI_API_KEY resolution
 macos/Info.plist            Future .app identity (com.zgotsch.sherpa)
 macos/Sherpa.entitlements   Unsandboxed; Screen Recording is TCC
 ```
