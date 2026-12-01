@@ -6,7 +6,7 @@
 //! - idle-after-error heuristic (error-ish title stable briefly)
 //! - slow heartbeat so silence isn't forever
 //!
-//! Mute/pause and allowlist exits are handled by the coach (no observe calls).
+//! Pause and allowlist exits are handled by the coach (no observe calls).
 
 use std::time::{Duration, Instant};
 

@@ -1,6 +1,6 @@
 //! Speak/skip gate types. Live gating is sidecar `models.classify` (`gateFromClassify`).
 //!
-//! Features: F7 (tech-lead comment), F9 (attention when highlight), F10/F11 (mute/pause
+//! Features: F7 (tech-lead comment), F9 (attention when highlight), F11 (pause —
 //! consume this gate only when outbound I/O is allowed).
 
 #[derive(Debug, Clone, PartialEq)]

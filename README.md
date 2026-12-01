@@ -2,7 +2,7 @@
 
 macOS pair-coach companion for Project sherpa. A tall portrait window that watches
 **allowlisted coding apps only** (VS Code, Zed, Cursor/Grok Build) and comments like a calm
-tech lead — sparse by default, mute/pause from day one.
+tech lead — sparse by default, pause from day one.
 
 Built with **[Rune](https://github.com/anomalyco/rune)** (Rust GPU UI). Not SwiftUI.
 
@@ -11,7 +11,7 @@ Built with **[Rune](https://github.com/anomalyco/rune)** (Rust GPU UI). Not Swif
 | Area | State |
 |---|---|
 | Portrait companion window | Works |
-| Mute / pause / always-on-top | Works (hard-stops capture + network) |
+| Pause / always-on-top | Pause hard-stops capture, network, speech, comments |
 | Frontmost allowlist gate | Works (NSWorkspace bundle IDs) |
 | Window image capture | ScreenCaptureKit preferred; CGWindowList fallback (allowlisted PID only) |
 | Decisions speak/skip | **Pi Durable** `models.classify` (GPT-6 Luna / openai-decisions) |
@@ -19,13 +19,13 @@ Built with **[Rune](https://github.com/anomalyco/rune)** (Rust GPU UI). Not Swif
 | Attention highlight overlay | Works (transient click-through ring over normalized region) |
 | Screen Recording / TCC UX | Works (preflight + prompt, Needs Permission pill, Open Settings / Retry) |
 | Comment cadence | Event triggers (focus / title / error-idle / 3m heartbeat) + ≥25s hard rate limit |
-| Spoken audio | macOS `say` when commentary is shown; Mute stops speech |
+| Spoken audio | macOS `say` when commentary is shown; Pause stops speech |
 | Agent harness | **Always Pi Durable** (auto-spawned Node sidecar, SQLite) |
 | API key | Keychain (`com.zgotsch.sherpa`) preferred; `OPENAI_API_KEY` env fallback |
 | App bundle | `mise run app` → `dist/Sherpa.app` (`com.zgotsch.sherpa`, ad-hoc signed) |
 | ScreenCaptureKit | Preferred via `objc2-screen-capture-kit`; sticky CG fallback on TCC/API hard fail |
 | CI | GitHub Actions on `macos-latest`: `cargo test` + `clippy -D warnings` + `smoke-fake` |
-| Feature map / tests | Tier A cargo tags (F5/F7/F10/F11) + `mise run smoke-fake` (no live OpenAI) |
+| Feature map / tests | Tier A cargo tags (F5/F7/F11) + `mise run smoke-fake` (no live OpenAI) |
 
 Outside the allowlist: **no capture, no network**. Permission denied fails soft (no image upload).
 
@@ -101,5 +101,5 @@ macos/Sherpa.entitlements   Unsandboxed; Screen Recording is TCC
 ## Privacy
 
 - Images only from allowlisted editor windows — **not** full desktop.
-- Pause / mute = hard stop on capture + network.
-- Status pill: Idle / Watching `{app}` / Sending / Needs Screen Recording / Muted / Paused.
+- Pause = hard stop on capture, network, speech, and new comments (SHE-18; no separate Mute).
+- Status pill: Idle / Watching `{app}` / Sending / Needs Screen Recording / Paused.

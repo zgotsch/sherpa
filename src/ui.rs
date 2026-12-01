@@ -1,8 +1,9 @@
-//! Portrait companion UI: mute / pause / always-on-top + live commentary + API key.
+//! Portrait companion UI: pause / always-on-top + live commentary + API key.
 //!
-//! Features: F1 (launch), F2 (status), F4 (API key panel), F10/F11 (mute/pause).
+//! Features: F1 (launch), F2 (status), F4 (API key panel), F11 (pause).
 //! SHE-15: all multi-line copy uses `w_full().wrap()` so it stays inside the
 //! portrait width (Lead card, API key help, footer meta lines).
+//! SHE-18: single Pause control (no separate Mute).
 
 use std::sync::{Arc, Mutex};
 
@@ -47,7 +48,6 @@ pub enum PrivacyStatus {
     Watching,
     Sending,
     NeedsPermission,
-    Muted,
     Paused,
 }
 
@@ -64,7 +64,6 @@ impl PrivacyStatus {
                 None => "Sending".into(),
             },
             Self::NeedsPermission => "Needs Screen Recording".into(),
-            Self::Muted => "Muted".into(),
             Self::Paused => "Paused".into(),
         }
     }
@@ -75,13 +74,12 @@ impl PrivacyStatus {
             Self::Watching => tok::accent(2, true),
             Self::Sending => tok::accent(0, true),
             Self::NeedsPermission => tok::accent(1, true),
-            Self::Muted | Self::Paused => t.text_secondary,
+            Self::Paused => t.text_secondary,
         }
     }
 }
 
 pub struct State {
-    pub muted: bool,
     pub paused: bool,
     pub always_on_top: bool,
     pub privacy: PrivacyStatus,
@@ -167,14 +165,9 @@ fn status_pill(s: &State) -> El {
 
 fn sync_privacy_from_toggles(s: &mut State) {
     s.flags
-        .muted
-        .store(s.muted, std::sync::atomic::Ordering::Relaxed);
-    s.flags
         .paused
         .store(s.paused, std::sync::atomic::Ordering::Relaxed);
-    s.privacy = if s.muted {
-        PrivacyStatus::Muted
-    } else if s.paused {
+    s.privacy = if s.paused {
         PrivacyStatus::Paused
     } else if matches!(s.privacy, PrivacyStatus::NeedsPermission) {
         PrivacyStatus::NeedsPermission
@@ -183,7 +176,7 @@ fn sync_privacy_from_toggles(s: &mut State) {
     } else {
         PrivacyStatus::Idle
     };
-    s.tray.refresh_menu(s.muted, s.paused);
+    s.tray.refresh_menu(s.paused);
 }
 
 fn key_hint(s: &State) -> String {
@@ -204,7 +197,7 @@ pub fn view(s: &State, _: &mut Cx<State>) -> El {
         PrivacyStatus::NeedsPermission => {
             "Capture blocked by TCC · no images leave until Screen Recording is on"
         }
-        PrivacyStatus::Muted | PrivacyStatus::Paused => "Capture + network hard-stopped",
+        PrivacyStatus::Paused => "Paused · no capture, network, speech, or comments",
         PrivacyStatus::Idle => "Outside allowlist · no capture, no network",
     };
 
@@ -230,13 +223,6 @@ pub fn view(s: &State, _: &mut Cx<State>) -> El {
                 .w_full()
                 .gap(8.0)
                 .flex_wrap()
-                .child(toggle_chip("Mute", s.muted, |s| {
-                    s.muted = !s.muted;
-                    sync_privacy_from_toggles(s);
-                    if s.muted {
-                        crate::speech::speaker().stop();
-                    }
-                }))
                 .child(toggle_chip("Pause", s.paused, |s| {
                     s.paused = !s.paused;
                     sync_privacy_from_toggles(s);
@@ -417,7 +403,6 @@ mod tests {
             "allowlist footer should exceed a single narrow line"
         );
         let missing = key_hint(&State {
-            muted: false,
             paused: false,
             always_on_top: false,
             privacy: PrivacyStatus::Idle,

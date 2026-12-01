@@ -32,7 +32,6 @@ fn blank_secure_draft() -> rune::TextEdit {
 
 fn placeholder_state() -> State {
     State {
-        muted: false,
         paused: false,
         always_on_top: false,
         privacy: PrivacyStatus::Idle,
@@ -55,6 +54,9 @@ fn main() {
         std::process::exit(smoke_fake::run());
     }
 
+    // Local dogfood: load gitignored `.env` (never logged). Keychain still preferred.
+    secrets::load_dotenv();
+
     let window: Arc<Mutex<Option<WindowHandle>>> = Arc::new(Mutex::new(None));
     let window_for_ready = Arc::clone(&window);
     let flags = Arc::new(ControlFlags::default());
@@ -71,7 +73,6 @@ fn main() {
         view,
     ))
     .init(move || State {
-        muted: false,
         paused: false,
         always_on_top: false,
         privacy: PrivacyStatus::Idle,
@@ -100,8 +101,7 @@ fn main() {
     // Tray keeps the process alive when the portrait is hidden or closed.
     .keep_running()
     .on_close(|s, _| {
-        s.tray
-            .set_portrait_visible(false, s.muted, s.paused);
+        s.tray.set_portrait_visible(false, s.paused);
     })
     .on_ready(move |handle| {
         if let Ok(mut slot) = window_for_ready.lock() {

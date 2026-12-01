@@ -2,7 +2,7 @@
 //!
 //! Privacy invariant: never capture the full desktop by default. Only the frontmost
 //! allowlisted coding app (VS Code, Zed, Cursor/Grok) may be snapshotted, and only
-//! when the companion is not muted/paused.
+//! when the companion is not paused.
 
 pub mod allowlist;
 pub mod backend;

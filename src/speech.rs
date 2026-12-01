@@ -1,6 +1,6 @@
 //! Week-one spoken commentary via macOS `say` (system speech).
 //!
-//! Speaks only when the coach shows a real comment. Mute stops any in-flight
+//! Speaks only when the coach shows a real comment. Pause stops any in-flight
 //! utterance and blocks new ones.
 
 use std::io::Write;
@@ -60,7 +60,7 @@ impl Speaker {
         }
     }
 
-    /// Stop any in-flight utterance (mute / new comment / shutdown).
+    /// Stop any in-flight utterance (pause / new comment / shutdown).
     pub fn stop(&self) {
         let Ok(mut slot) = self.child.lock() else {
             return;

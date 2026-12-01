@@ -20,8 +20,7 @@ pub fn raise_without_focus(handle: &AppHandle<State>) {
     handle.show();
     handle.update(|s, _| {
         raise_window_handle(&s.window);
-        s.tray
-            .set_portrait_visible(true, s.muted, s.paused);
+        s.tray.set_portrait_visible(true, s.paused);
     });
 }
 

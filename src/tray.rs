@@ -1,6 +1,6 @@
 //! macOS menu-bar status item (Rune `Tray` → `NSStatusItem`).
 //!
-//! Features: F1 (always reachable while running), F10/F11 (mute/pause from tray).
+//! Features: F1 (always reachable while running), F11 (pause from tray).
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -27,19 +27,19 @@ impl StatusTray {
         })
     }
 
-    pub fn refresh_menu(&self, muted: bool, paused: bool) {
+    pub fn refresh_menu(&self, paused: bool) {
         let visible = self.portrait_visible.load(Ordering::Relaxed);
         if let Ok(guard) = self.tray.lock()
             && let Some(tray) = guard.as_ref()
         {
-            tray.set_menu(menu_items(visible, muted, paused));
-            tray.set_tooltip(tooltip(muted, paused));
+            tray.set_menu(menu_items(visible, paused));
+            tray.set_tooltip(tooltip(paused));
         }
     }
 
-    pub fn set_portrait_visible(&self, visible: bool, muted: bool, paused: bool) {
+    pub fn set_portrait_visible(&self, visible: bool, paused: bool) {
         self.portrait_visible.store(visible, Ordering::Relaxed);
-        self.refresh_menu(muted, paused);
+        self.refresh_menu(paused);
     }
 }
 
@@ -55,8 +55,8 @@ pub fn attach(
     let tray_slot = Arc::clone(&status);
 
     let spec = TraySpec::new(TRAY_ID, "Sherpa", icon())
-        .tooltip(tooltip(false, false))
-        .menu(menu_items(true, false, false));
+        .tooltip(tooltip(false))
+        .menu(menu_items(true, false));
 
     match Tray::new(spec, move |event| {
         handle_event(&status_for_cb, &app_for_cb, &flags_for_cb, event);
@@ -88,27 +88,13 @@ fn handle_event(
         TrayEvent::Menu(id) => match id.as_str() {
             "show" => show_portrait(status, app, flags),
             "hide" => hide_portrait(status, app, flags),
-            "mute" => {
-                let next = !flags.muted();
-                flags.muted.store(next, Ordering::Relaxed);
-                if next {
-                    speech::speaker().stop();
-                }
-                let paused = flags.paused();
-                status.refresh_menu(next, paused);
-                app.update(move |s, _| {
-                    s.muted = next;
-                    sync_privacy(s);
-                });
-            }
             "pause" => {
                 let next = !flags.paused();
                 flags.paused.store(next, Ordering::Relaxed);
                 if next {
                     speech::speaker().stop();
                 }
-                let muted = flags.muted();
-                status.refresh_menu(muted, next);
+                status.refresh_menu(next);
                 app.update(move |s, _| {
                     s.paused = next;
                     sync_privacy(s);
@@ -123,18 +109,16 @@ fn handle_event(
 
 fn show_portrait(status: &StatusTray, app: &AppHandle<State>, flags: &ControlFlags) {
     app.open();
-    status.set_portrait_visible(true, flags.muted(), flags.paused());
+    status.set_portrait_visible(true, flags.paused());
 }
 
 fn hide_portrait(status: &StatusTray, app: &AppHandle<State>, flags: &ControlFlags) {
     app.hide();
-    status.set_portrait_visible(false, flags.muted(), flags.paused());
+    status.set_portrait_visible(false, flags.paused());
 }
 
 fn sync_privacy(s: &mut State) {
-    s.privacy = if s.muted {
-        PrivacyStatus::Muted
-    } else if s.paused {
+    s.privacy = if s.paused {
         PrivacyStatus::Paused
     } else if matches!(s.privacy, PrivacyStatus::NeedsPermission) {
         PrivacyStatus::NeedsPermission
@@ -145,8 +129,8 @@ fn sync_privacy(s: &mut State) {
     };
 }
 
-/// Flat menu: show or hide portrait, mute/pause checks, quit.
-pub fn menu_items(portrait_visible: bool, muted: bool, paused: bool) -> Vec<TrayItem> {
+/// Flat menu: show or hide portrait, pause check, quit.
+pub fn menu_items(portrait_visible: bool, paused: bool) -> Vec<TrayItem> {
     let show_hide = if portrait_visible {
         TrayItem::action("hide", "Hide Portrait")
     } else {
@@ -155,18 +139,17 @@ pub fn menu_items(portrait_visible: bool, muted: bool, paused: bool) -> Vec<Tray
     vec![
         show_hide,
         TrayItem::Separator,
-        TrayItem::check("mute", "Mute", muted),
-        TrayItem::check("pause", "Pause capture", paused),
+        TrayItem::check("pause", "Pause", paused),
         TrayItem::Separator,
         TrayItem::action("quit", "Quit Sherpa"),
     ]
 }
 
-fn tooltip(muted: bool, paused: bool) -> String {
-    match (muted, paused) {
-        (true, _) => "Sherpa — muted".into(),
-        (false, true) => "Sherpa — paused".into(),
-        (false, false) => "Sherpa — pair coach".into(),
+fn tooltip(paused: bool) -> String {
+    if paused {
+        "Sherpa — paused".into()
+    } else {
+        "Sherpa — pair coach".into()
     }
 }
 
@@ -193,12 +176,12 @@ fn icon() -> TrayIcon {
 
 #[cfg(test)]
 mod tests {
-    //! Features: F1 tray menu shape; F10/F11 check items.
+    //! Features: F1 tray menu shape; F11 pause check.
     use super::*;
 
     #[test]
-    fn tray_menu_toggles_show_hide_and_checks() {
-        let shown = menu_items(true, true, false);
+    fn tray_menu_toggles_show_hide_and_pause() {
+        let shown = menu_items(true, true);
         assert!(
             shown
                 .iter()
@@ -213,31 +196,24 @@ mod tests {
                         id,
                         checked: true,
                         ..
-                    } if id == "mute"
+                    } if id == "pause"
                 )
             }),
-            "mute checked"
+            "pause checked"
+        );
+        assert!(
+            !shown
+                .iter()
+                .any(|i| matches!(i, TrayItem::Check { id, .. } if id == "mute")),
+            "mute must not appear (SHE-18)"
         );
 
-        let hidden = menu_items(false, false, true);
+        let hidden = menu_items(false, false);
         assert!(
             hidden
                 .iter()
                 .any(|i| matches!(i, TrayItem::Action { id, .. } if id == "show")),
             "hidden portrait → Show action"
-        );
-        assert!(
-            hidden.iter().any(|i| {
-                matches!(
-                    i,
-                    TrayItem::Check {
-                        id,
-                        checked: true,
-                        ..
-                    } if id == "pause"
-                )
-            }),
-            "pause checked"
         );
         assert!(
             hidden
@@ -250,7 +226,6 @@ mod tests {
     #[test]
     fn tray_icon_byte_length_matches_rgba() {
         let icon = icon();
-        // validate via TraySpec construction path used at runtime
         let _ = TraySpec::new(TRAY_ID, "Sherpa", icon);
     }
 }

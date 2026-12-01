@@ -1,6 +1,6 @@
 //! Capture backend trait + macOS platform backend (SCK preferred, CG fallback).
 //!
-//! Features: F5 (allowlist), F10/F11 (mute/pause ⇒ Halted).
+//! Features: F5 (allowlist), F11 (pause ⇒ Halted).
 
 use thiserror::Error;
 
@@ -41,7 +41,7 @@ pub enum CaptureError {
     PermissionDenied,
     #[error("frontmost app is outside the allowlist")]
     NotAllowlisted,
-    #[error("capture paused or muted")]
+    #[error("capture paused")]
     Halted,
     #[error("backend unavailable: {0}")]
     Unavailable(String),
@@ -62,7 +62,6 @@ pub type PlatformCaptureBackend = super::macos_cg::MacCaptureBackend;
 #[cfg(not(target_os = "macos"))]
 #[derive(Debug, Default)]
 pub struct PlatformCaptureBackend {
-    pub muted: bool,
     pub paused: bool,
 }
 
@@ -84,7 +83,7 @@ impl CaptureBackend for PlatformCaptureBackend {
     }
 
     fn capture_allowlisted_frontmost(&self) -> Result<Option<CaptureFrame>, CaptureError> {
-        if self.muted || self.paused {
+        if self.paused {
             return Err(CaptureError::Halted);
         }
         Err(CaptureError::Unavailable(
@@ -95,33 +94,26 @@ impl CaptureBackend for PlatformCaptureBackend {
 
 #[cfg(test)]
 mod tests {
+    //! Features: F11 (pause halt).
     use super::*;
 
     #[test]
-    fn f10_f11_halt_flags_short_circuit() {
-        for (muted, paused) in [(true, false), (false, true), (true, true)] {
-            #[cfg(target_os = "macos")]
-            let backend = PlatformCaptureBackend::with_halt_flags(muted, paused);
-            #[cfg(not(target_os = "macos"))]
-            let backend = PlatformCaptureBackend { muted, paused };
-            assert!(
-                matches!(
-                    CaptureBackend::capture_allowlisted_frontmost(&backend),
-                    Err(CaptureError::Halted)
-                ),
-                "muted={muted} paused={paused}"
-            );
-        }
+    fn f11_pause_halt_flags_short_circuit() {
+        #[cfg(target_os = "macos")]
+        let backend = PlatformCaptureBackend::with_halt_flags(true);
+        #[cfg(not(target_os = "macos"))]
+        let backend = PlatformCaptureBackend { paused: true };
+        assert!(matches!(
+            CaptureBackend::capture_allowlisted_frontmost(&backend),
+            Err(CaptureError::Halted)
+        ));
     }
 
     #[test]
-    fn f10_unmuted_unpaused_is_not_halt_short_circuit_on_stub() {
+    fn f11_unpaused_is_not_halt_short_circuit_on_stub() {
         #[cfg(not(target_os = "macos"))]
         {
-            let backend = PlatformCaptureBackend {
-                muted: false,
-                paused: false,
-            };
+            let backend = PlatformCaptureBackend { paused: false };
             assert!(matches!(
                 CaptureBackend::capture_allowlisted_frontmost(&backend),
                 Err(CaptureError::Unavailable(_))
@@ -130,8 +122,8 @@ mod tests {
         #[cfg(target_os = "macos")]
         {
             // On macOS the path continues past halt into permission/frontmost — just
-            // assert constructing unmuted flags does not panic.
-            let _ = PlatformCaptureBackend::with_halt_flags(false, false);
+            // assert constructing unpaused flags does not panic.
+            let _ = PlatformCaptureBackend::with_halt_flags(false);
         }
     }
 }

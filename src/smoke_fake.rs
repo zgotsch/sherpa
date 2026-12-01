@@ -1,6 +1,6 @@
 //! Deterministic fake-backend smoke driver (Tier B).
 //!
-//! Features: F2, F5, F7, F10, F11 — no live OpenAI, no Screen Recording required.
+//! Features: F2, F5, F7, F11 — no live OpenAI, no Screen Recording required.
 //!
 //! Run: `cargo run -- --smoke-fake` or `mise run smoke-fake`.
 
@@ -18,7 +18,6 @@ use crate::ui::PrivacyStatus;
 
 #[derive(Debug, Clone)]
 struct FakeCapture {
-    muted: bool,
     paused: bool,
     front: Option<FrontmostApp>,
     /// When allowlisted + not halted, return this frame (else Unavailable).
@@ -31,7 +30,7 @@ impl CaptureBackend for FakeCapture {
     }
 
     fn capture_allowlisted_frontmost(&self) -> Result<Option<CaptureFrame>, CaptureError> {
-        if self.muted || self.paused {
+        if self.paused {
             return Err(CaptureError::Halted);
         }
         let Some(front) = &self.front else {
@@ -135,7 +134,6 @@ pub fn run() -> i32 {
     let frame = tiny_png_frame(*allowed, "main.rs — sherpa");
 
     let watching = FakeCapture {
-        muted: false,
         paused: false,
         front: Some(zed_front()),
         frame: Some(frame.clone()),
@@ -154,7 +152,6 @@ pub fn run() -> i32 {
     }
 
     let off_list = FakeCapture {
-        muted: false,
         paused: false,
         front: Some(safari_front()),
         frame: Some(frame.clone()),
@@ -168,18 +165,10 @@ pub fn run() -> i32 {
         },
     );
 
-    // F2 — status never claims Watching when muted/paused
-    checks.push(status_invariant(
-        "F2",
-        PrivacyStatus::Muted,
-        true,
-        false,
-        "muted status",
-    ));
+    // F2 — status never claims Watching when paused
     checks.push(status_invariant(
         "F2",
         PrivacyStatus::Paused,
-        false,
         true,
         "paused status",
     ));
@@ -187,30 +176,11 @@ pub fn run() -> i32 {
         "F2",
         PrivacyStatus::Watching,
         false,
-        false,
         "watching only when live",
     ));
 
-    // F10 / F11 — mute/pause halt capture
+    // F11 — pause halts capture / outbound
     let flags = ControlFlags::default();
-    flags.muted.store(true, Ordering::Relaxed);
-    checks.push(if flags.blocks_outbound() {
-        Check::pass("F10", "mute_blocks_outbound", "blocks_outbound")
-    } else {
-        Check::fail("F10", "mute_blocks_outbound", "mute did not block")
-    });
-    let muted_cap = FakeCapture {
-        muted: true,
-        paused: false,
-        front: Some(zed_front()),
-        frame: Some(frame.clone()),
-    };
-    checks.push(match muted_cap.capture_allowlisted_frontmost() {
-        Err(CaptureError::Halted) => Check::pass("F10", "mute_halts_capture", "Halted"),
-        other => Check::fail("F10", "mute_halts_capture", format!("{other:?}")),
-    });
-
-    flags.muted.store(false, Ordering::Relaxed);
     flags.paused.store(true, Ordering::Relaxed);
     checks.push(if flags.blocks_outbound() {
         Check::pass("F11", "pause_blocks_outbound", "blocks_outbound")
@@ -218,7 +188,6 @@ pub fn run() -> i32 {
         Check::fail("F11", "pause_blocks_outbound", "pause did not block")
     });
     let paused_cap = FakeCapture {
-        muted: false,
         paused: true,
         front: Some(zed_front()),
         frame: Some(frame),
@@ -301,30 +270,20 @@ fn write_report(checks: &[Check]) -> Result<i32, String> {
 fn status_invariant(
     feature: &'static str,
     status: PrivacyStatus,
-    muted: bool,
     paused: bool,
     name: &'static str,
 ) -> Check {
     let watching_claimed = matches!(status, PrivacyStatus::Watching | PrivacyStatus::Sending);
-    let blocked = muted || paused;
-    if blocked && watching_claimed {
+    if paused && watching_claimed {
         Check::fail(
             feature,
             name,
-            format!("{status:?} claimed while muted={muted} paused={paused}"),
+            format!("{status:?} claimed while paused"),
         )
-    } else if !blocked && matches!(status, PrivacyStatus::Muted | PrivacyStatus::Paused) {
-        Check::fail(
-            feature,
-            name,
-            format!("{status:?} while unmuted/unpaused"),
-        )
+    } else if !paused && matches!(status, PrivacyStatus::Paused) {
+        Check::fail(feature, name, format!("{status:?} while unpaused"))
     } else {
-        Check::pass(
-            feature,
-            name,
-            format!("{status:?} muted={muted} paused={paused}"),
-        )
+        Check::pass(feature, name, format!("{status:?} paused={paused}"))
     }
 }
 

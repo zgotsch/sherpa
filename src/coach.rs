@@ -1,6 +1,6 @@
 //! Background coach loop: allowlist gate → event cadence → capture → Decisions.
 //!
-//! Features: F5 (allowlist), F6 (cadence), F7 (comment), F8 (speech), F10/F11 (mute/pause).
+//! Features: F5 (allowlist), F6 (cadence), F7 (comment), F8 (speech), F11 (pause).
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
@@ -20,25 +20,22 @@ use crate::secrets;
 use crate::speech;
 use crate::ui::{PrivacyStatus, State};
 
-/// Shared mute/pause flags toggled by the UI, read by the coach thread.
+/// Shared pause flag toggled by the UI / tray, read by the coach thread.
+///
+/// While paused: no capture, no network, stop speech, no new comments (SHE-18).
 #[derive(Default)]
 pub struct ControlFlags {
-    pub muted: AtomicBool,
     pub paused: AtomicBool,
 }
 
 impl ControlFlags {
-    pub fn muted(&self) -> bool {
-        self.muted.load(Ordering::Relaxed)
-    }
-
     pub fn paused(&self) -> bool {
         self.paused.load(Ordering::Relaxed)
     }
 
-    /// Outbound capture/network must not run while muted or paused.
+    /// Outbound capture/network must not run while paused.
     pub fn blocks_outbound(&self) -> bool {
-        self.muted() || self.paused()
+        self.paused()
     }
 }
 
@@ -77,14 +74,6 @@ fn run_loop(
         std::thread::sleep(POLL_EVERY);
         let now = Instant::now();
 
-        if flags.muted() {
-            attention.clear();
-            speech::speaker().stop();
-            cadence.reset_focus();
-            last_raised_bundle = None;
-            set_status(&handle, &mut last_status_key, PrivacyStatus::Muted, None);
-            continue;
-        }
         if flags.paused() {
             attention.clear();
             speech::speaker().stop();
@@ -94,8 +83,7 @@ fn run_loop(
             continue;
         }
 
-        let backend =
-            PlatformCaptureBackend::with_halt_flags(flags.muted(), flags.paused());
+        let backend = PlatformCaptureBackend::with_halt_flags(flags.paused());
         let front = match backend.frontmost_app() {
             Ok(v) => v,
             Err(err) => {
@@ -207,12 +195,9 @@ fn run_loop(
                     PrivacyStatus::NeedsPermission,
                     Some(allowed.display_name),
                 );
-                if !permission_notice_sent {
-                    permission_notice_sent = true;
-                    handle.update(|s, _| {
-                        s.comment = capture::PERMISSION_HINT.into();
-                    });
-                }
+                handle.update(|s, _| {
+                    s.comment = capture::PERMISSION_HINT.into();
+                });
                 cooldown_until = Some(now + PERMISSION_BACKOFF);
                 continue;
             }
@@ -224,7 +209,6 @@ fn run_loop(
                     PrivacyStatus::Watching,
                     Some(allowed.display_name),
                 );
-                cooldown_until = Some(now + TRANSIENT_ERROR_BACKOFF);
                 continue;
             }
         };
@@ -261,8 +245,8 @@ fn run_loop(
                             .map(|r| r.comment)
                             .filter(|c| !c.is_empty())
                             .unwrap_or_else(|| "(no comment text)".into());
-                        // Speak only when unmuted and we have real commentary.
-                        if !flags.muted() {
+                        // Speak only when not paused and we have real commentary.
+                        if !flags.paused() {
                             speech::speaker().speak(&text);
                         } else {
                             speech::speaker().stop();
@@ -272,12 +256,10 @@ fn run_loop(
                             s.privacy = PrivacyStatus::Watching;
                             s.last_frontmost = Some(label);
                             s.comment = spoken;
-                            let _ = situation;
                         });
-                        last_status_key.clear();
+                        eprintln!("sherpa: spoke ({situation:?}): {text}");
                     }
-                    SpeakDecision::Skip { reason, highlight } => {
-                        eprintln!("sherpa: skip ({reason}, highlight={highlight})");
+                    SpeakDecision::Skip { .. } => {
                         set_status(
                             &handle,
                             &mut last_status_key,
@@ -286,10 +268,11 @@ fn run_loop(
                         );
                     }
                 }
+                cadence.note_decide_attempted(now);
             }
             Err(err) => {
-                eprintln!("sherpa: openai failed: {err}");
-                let msg = format!("OpenAI error (will retry): {err}");
+                eprintln!("sherpa: coach turn failed: {err}");
+                let msg = format!("Coach error: {err}");
                 handle.update(move |s, _| {
                     s.privacy = PrivacyStatus::Watching;
                     s.comment = msg;
@@ -314,11 +297,6 @@ fn set_status(
     *last_key = key;
     let app_owned = app.map(str::to_string);
     handle.update(move |s, _| {
-        if s.muted {
-            s.privacy = PrivacyStatus::Muted;
-            s.last_frontmost = None;
-            return;
-        }
         if s.paused {
             s.privacy = PrivacyStatus::Paused;
             s.last_frontmost = None;
@@ -335,20 +313,19 @@ fn set_status(
 
 #[cfg(test)]
 mod tests {
+    //! Features: F11 (pause blocks outbound).
     use super::*;
 
     #[test]
-    fn f10_f11_control_flags_block_outbound() {
+    fn f11_pause_blocks_outbound() {
         let flags = ControlFlags::default();
         assert!(!flags.blocks_outbound());
 
-        flags.muted.store(true, Ordering::Relaxed);
-        assert!(flags.blocks_outbound());
-        assert!(flags.muted());
-
-        flags.muted.store(false, Ordering::Relaxed);
         flags.paused.store(true, Ordering::Relaxed);
         assert!(flags.blocks_outbound());
         assert!(flags.paused());
+
+        flags.paused.store(false, Ordering::Relaxed);
+        assert!(!flags.blocks_outbound());
     }
 }

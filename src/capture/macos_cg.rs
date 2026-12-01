@@ -33,13 +33,12 @@ static SCK_DISABLED: AtomicBool = AtomicBool::new(false);
 
 #[derive(Default)]
 pub struct MacCaptureBackend {
-    pub muted: bool,
     pub paused: bool,
 }
 
 impl MacCaptureBackend {
-    pub fn with_halt_flags(muted: bool, paused: bool) -> Self {
-        Self { muted, paused }
+    pub fn with_halt_flags(paused: bool) -> Self {
+        Self { paused }
     }
 
     pub fn probe_frontmost(&self) -> Result<Option<FrontmostApp>, CaptureError> {
@@ -54,7 +53,7 @@ impl MacCaptureBackend {
     }
 
     pub fn capture_frame(&self) -> Result<Option<CaptureFrame>, CaptureError> {
-        if self.muted || self.paused {
+        if self.paused {
             return Err(CaptureError::Halted);
         }
         if !super::permission::screen_recording_granted() {
