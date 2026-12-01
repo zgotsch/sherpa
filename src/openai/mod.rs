@@ -1,11 +1,9 @@
-//! OpenAI client stubs: Decisions API as control plane, thin commentary when speaking.
-
-#![allow(dead_code)] // scaffold API surface for phases 4–5
+//! OpenAI clients: Decisions API as control plane, thin commentary when speaking.
 
 pub mod commentary;
 pub mod decisions;
+pub mod http;
 pub mod types;
 
-pub use commentary::{CommentaryClient, CommentaryRequest, StubCommentaryClient};
-pub use decisions::{DecisionsClient, SpeakDecision, StubDecisionsClient};
-pub use types::DecisionsRequest;
+pub use decisions::SpeakDecision;
+pub use http::{OpenAiClient, decide_and_maybe_comment};

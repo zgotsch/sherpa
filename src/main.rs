@@ -1,12 +1,13 @@
-//! Sherpa — macOS pair-coach companion (MVP scaffold).
+//! Sherpa — macOS pair-coach companion.
 //!
-//! Portrait window chrome is live. Capture and OpenAI paths are stubbed behind
-//! traits so the next milestones can fill them without reshaping the UI shell.
+//! Allowlisted editors only → window capture → OpenAI Decisions
+//! speak/skip (+ optional highlight) → commentary / transient attention overlay.
 
-#![forbid(unsafe_code)]
-
+mod attention;
 mod capture;
+mod coach;
 mod openai;
+mod overlay;
 mod secrets;
 mod ui;
 
@@ -14,11 +15,8 @@ use std::sync::{Arc, Mutex};
 
 use rune::{App, AppSpec, WindowHandle, WindowOptions};
 
-use crate::capture::{CaptureBackend, StubCaptureBackend};
-use crate::openai::{
-    CommentaryClient, CommentaryRequest, DecisionsClient, DecisionsRequest, SpeakDecision,
-    StubCommentaryClient, StubDecisionsClient,
-};
+use crate::coach::ControlFlags;
+use crate::overlay::AttentionOverlay;
 use crate::ui::{PrivacyStatus, State, view};
 
 fn placeholder_state() -> State {
@@ -31,34 +29,18 @@ fn placeholder_state() -> State {
         api_key_present: false,
         last_frontmost: None,
         window: Arc::new(Mutex::new(None)),
+        flags: Arc::new(ControlFlags::default()),
     }
-}
-
-/// Keeps stub modules linked and documents the intended control-plane call order.
-fn scaffold_loop_touchpoints() {
-    let backend = StubCaptureBackend::default();
-    let _ = CaptureBackend::frontmost_app(&backend);
-    let decisions = StubDecisionsClient;
-    let commentary = StubCommentaryClient;
-    let req = DecisionsRequest::speak_gate("data:image/png;base64,", "Zed", Some("main.rs"));
-    let _ = DecisionsClient::decide(&decisions, &req);
-    let speak = SpeakDecision::Speak {
-        situation: "exploring".into(),
-        confidence: 0.8,
-    };
-    let c_req = CommentaryRequest::tech_lead_blurb("data:image/png;base64,", "Zed", &speak);
-    let _ = CommentaryClient::generate(&commentary, &c_req);
 }
 
 fn main() {
     let window: Arc<Mutex<Option<WindowHandle>>> = Arc::new(Mutex::new(None));
     let window_for_ready = Arc::clone(&window);
+    let flags = Arc::new(ControlFlags::default());
+    let flags_for_init = Arc::clone(&flags);
     let api_key_present = secrets::resolve_api_key().is_some();
 
-    // Touch stubs so `cargo check` keeps the scaffolding honest without network I/O.
-    scaffold_loop_touchpoints();
-
-    App::new(AppSpec::new(
+    let mut app = App::new(AppSpec::new(
         "Sherpa",
         ui::PORTRAIT_SIZE,
         placeholder_state,
@@ -73,6 +55,7 @@ fn main() {
         api_key_present,
         last_frontmost: None,
         window: Arc::clone(&window),
+        flags: flags_for_init,
     })
     .window_options(WindowOptions {
         always_on_top: false,
@@ -85,6 +68,10 @@ fn main() {
         if let Ok(mut slot) = window_for_ready.lock() {
             *slot = Some(handle.clone());
         }
-    })
-    .run();
+    });
+
+    let attention = AttentionOverlay::attach(&mut app);
+    let app_handle = app.handle();
+    coach::spawn(app_handle, flags, attention);
+    app.run();
 }

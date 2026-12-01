@@ -1,80 +1,75 @@
 # Sherpa
 
 macOS pair-coach companion for Project sherpa. A tall portrait window that watches
-**allowlisted coding apps only** (VS Code, Zed, Cursor/Grok) and comments like a calm
+**allowlisted coding apps only** (VS Code, Zed, Cursor/Grok Build) and comments like a calm
 tech lead — sparse by default, mute/pause from day one.
 
 Built with **[Rune](https://github.com/anomalyco/rune)** (Rust GPU UI). Not SwiftUI.
 
-## Status (scaffold)
+## Status (MVP path)
 
 | Area | State |
 |---|---|
 | Portrait companion window | Works |
-| Mute / pause / always-on-top chrome | Works (UI + window level) |
-| Placeholder commentary | Works |
-| Frontmost-app allowlist | Stub (bundle ID placeholders) |
-| ScreenCaptureKit window capture | Stub behind `CaptureBackend` |
-| OpenAI Decisions API speak/skip | Request shape + interpret stub |
-| Commentary generation | Request shape stub |
-| API key | `OPENAI_API_KEY` env; Keychain stub |
+| Mute / pause / always-on-top | Works (hard-stops capture + network) |
+| Frontmost allowlist gate | Works (NSWorkspace bundle IDs) |
+| Window image capture | Works via CGWindowList (allowlisted PID only) |
+| OpenAI Decisions speak/skip | Works (`POST /v1/decisions`, + `worth_highlighting`) |
+| Commentary when speak | Works (`POST /v1/responses`, JSON + optional region) |
+| Attention highlight overlay | Works (transient click-through ring over normalized region) |
+| Rate limit | ~45s between decide attempts |
+| API key | `OPENAI_API_KEY` env (Keychain later) |
+| ScreenCaptureKit crate | Not used yet (crate needs newer Metal SDK than macOS 15.5) |
 
-No frames leave the machine yet. Silence outside the allowlist is intentional.
+Outside the allowlist: **no capture, no network**.
 
 ## Requirements
 
-- macOS (primary)
-- [mise](https://mise.jdx.dev) (installs pinned Rust **1.99.1** + optional compile cache)
-- Or any Rust **1.99.1+** toolchain via `rustup` / `rust-toolchain.toml`
+- macOS 15+ (tested on 15.5)
+- Screen Recording permission for the terminal/IDE that launches Sherpa
+- [mise](https://mise.jdx.dev) or Rust **1.99.1+**
+- `OPENAI_API_KEY` for live commentary
 
 ## Run
 
 ```sh
 cd ~/projects/sherpa
-mise install          # Rust 1.99.1 + clippy/rustfmt (+ mr-boxington cache)
-mise run dev          # open the portrait window
-# or without mise:
-cargo run
+mise install
+export OPENAI_API_KEY=sk-...   # never commit this
+mise run dev                   # or: cargo run
 ```
 
-Headless smoke (no window server needed for tooling flags Rune supports):
+Focus VS Code / Zed Preview / Grok Build. Status should move Idle → Watching → Sending.
+Mute/Pause stop capture immediately.
+
+Headless / CI helpers:
 
 ```sh
-mise run snap         # writes sherpa.png
 cargo test
 cargo clippy --all-targets -- -D warnings
+mise run snap
 ```
 
-Optional API key for later live calls (never commit secrets):
+## Allowlist (bundle IDs)
 
-```sh
-export OPENAI_API_KEY=sk-...
-# see .env.example
-```
+- `com.microsoft.VSCode` / `com.microsoft.VSCodeInsiders`
+- `dev.zed.Zed` / `dev.zed.Zed-Preview`
+- `com.todesktop.230313mzl4w4u92` (Cursor / Grok Build on this Mac)
+- `com.anysphere.cursor` (newer Cursor builds)
 
 ## Layout
 
 ```
-src/main.rs              Rune app entry (portrait WindowOptions)
-src/ui.rs                Mute / pause / on-top + status + comment card
-src/capture/             Allowlist + CaptureBackend trait + stub
-src/openai/              Decisions + commentary request shapes / stubs
-src/secrets.rs           Env + Keychain stub for OPENAI_API_KEY
+src/main.rs                 Rune entry + coach thread spawn
+src/ui.rs                   Portrait chrome + privacy pill
+src/coach.rs                Poll → capture → Decisions → comment
+src/capture/                Allowlist, NSWorkspace, CGWindowList capture
+src/openai/                 Decisions + Responses HTTP clients
+src/secrets.rs              OPENAI_API_KEY resolution
 ```
 
-Rune is pinned to a `dev` git rev in `Cargo.toml`. Cargo does not inherit Rune's
-`[patch.crates-io]`, so this repo repeats those patches at the same rev. To bump:
-change every `rev`, compare with Rune's root `Cargo.toml`, then `cargo update -p rune`.
+## Privacy
 
-## Privacy (locked)
-
-- Images only from allowlisted editor windows — **not** full desktop by default.
-- Pause / mute = hard stop on capture + network (once wired).
+- Images only from allowlisted editor windows — **not** full desktop.
+- Pause / mute = hard stop on capture + network.
 - Status pill: Idle / Watching `{app}` / Sending / Muted / Paused.
-
-## Next milestones
-
-1. Wire NSWorkspace frontmost detection + confirm bundle IDs on-device.
-2. ScreenCaptureKit window-scoped capture behind `CaptureBackend`.
-3. Live `POST /v1/decisions` + thin commentary when speak wins.
-4. First-run Screen Recording disclosure + Keychain-backed key UX.

@@ -1,21 +1,20 @@
-//! Portrait companion UI stubs: mute / pause / always-on-top + placeholder commentary.
-
-#![allow(dead_code)] // Watching/Sending status values land with the capture loop
+//! Portrait companion UI: mute / pause / always-on-top + live commentary.
 
 use std::sync::{Arc, Mutex};
 
 use rune::tok::{self, type_};
 use rune::{Color, Cx, El, WindowHandle, col, el, row, text};
 
-use crate::capture::{self, AllowedApp};
+use crate::capture;
+use crate::coach::ControlFlags;
 
 pub const PORTRAIT_SIZE: (f32, f32) = (300.0, 640.0);
 pub const PORTRAIT_MIN: (f32, f32) = (260.0, 480.0);
 pub const PORTRAIT_MAX: (f32, f32) = (360.0, 900.0);
 
 pub const PLACEHOLDER_COMMENT: &str =
-    "You're in the auth middleware — tokens get validated before the handler. \
-     When you're ready, I'll notice the next meaningful focus change.";
+    "Idle until an allowlisted editor is frontmost. I'll stay quiet in flow \
+     and only speak when Decisions says it's worth it.";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PrivacyStatus {
@@ -34,7 +33,10 @@ impl PrivacyStatus {
                 Some(name) => format!("Watching {name}"),
                 None => "Watching".into(),
             },
-            Self::Sending => "Sending".into(),
+            Self::Sending => match app {
+                Some(name) => format!("Sending · {name}"),
+                None => "Sending".into(),
+            },
             Self::Muted => "Muted".into(),
             Self::Paused => "Paused".into(),
         }
@@ -59,6 +61,7 @@ pub struct State {
     pub api_key_present: bool,
     pub last_frontmost: Option<String>,
     pub window: Arc<Mutex<Option<WindowHandle>>>,
+    pub flags: Arc<ControlFlags>,
 }
 
 fn toggle_chip(label: &str, on: bool, on_press: impl Fn(&mut State) + 'static) -> El {
@@ -97,11 +100,19 @@ fn status_pill(s: &State) -> El {
         .child(text(label).font(type_::LABEL).color(s.privacy.color(&t)))
 }
 
-fn recompute_privacy(s: &mut State) {
+fn sync_privacy_from_toggles(s: &mut State) {
+    s.flags
+        .muted
+        .store(s.muted, std::sync::atomic::Ordering::Relaxed);
+    s.flags
+        .paused
+        .store(s.paused, std::sync::atomic::Ordering::Relaxed);
     s.privacy = if s.muted {
         PrivacyStatus::Muted
     } else if s.paused {
         PrivacyStatus::Paused
+    } else if s.last_frontmost.is_some() {
+        PrivacyStatus::Watching
     } else {
         PrivacyStatus::Idle
     };
@@ -109,16 +120,19 @@ fn recompute_privacy(s: &mut State) {
 
 pub fn view(s: &State, _: &mut Cx<State>) -> El {
     let t = tok::theme(true);
-    let allowlist = capture::default_allowlist()
-        .iter()
-        .map(|a: &AllowedApp| a.display_name)
-        .collect::<Vec<_>>()
-        .join(" · ");
+    let allowlist = capture::allowlist_labels().join(" · ");
 
     let key_hint = if s.api_key_present {
-        "API key: found (env/Keychain stub)"
+        "API key: found (OPENAI_API_KEY)"
     } else {
-        "API key: missing — set OPENAI_API_KEY"
+        "API key: missing — export OPENAI_API_KEY"
+    };
+
+    let loop_hint = match s.privacy {
+        PrivacyStatus::Sending => "Image leaving machine → Decisions / commentary",
+        PrivacyStatus::Watching => "Allowlisted editor focused · capture armed",
+        PrivacyStatus::Muted | PrivacyStatus::Paused => "Capture + network hard-stopped",
+        PrivacyStatus::Idle => "Outside allowlist · no capture, no network",
     };
 
     col()
@@ -145,11 +159,11 @@ pub fn view(s: &State, _: &mut Cx<State>) -> El {
                 .gap(8.0)
                 .child(toggle_chip("Mute", s.muted, |s| {
                     s.muted = !s.muted;
-                    recompute_privacy(s);
+                    sync_privacy_from_toggles(s);
                 }))
                 .child(toggle_chip("Pause", s.paused, |s| {
                     s.paused = !s.paused;
-                    recompute_privacy(s);
+                    sync_privacy_from_toggles(s);
                 }))
                 .child(toggle_chip("On top", s.always_on_top, |s| {
                     s.always_on_top = !s.always_on_top;
@@ -190,10 +204,6 @@ pub fn view(s: &State, _: &mut Cx<State>) -> El {
                         .font(type_::LABEL)
                         .color(t.text_secondary),
                 )
-                .child(
-                    text("Capture + Decisions API: stubs (no frames leave yet)")
-                        .font(type_::LABEL)
-                        .color(t.text_secondary),
-                ),
+                .child(text(loop_hint).font(type_::LABEL).color(t.text_secondary)),
         )
 }

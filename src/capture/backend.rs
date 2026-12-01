@@ -1,24 +1,36 @@
-//! Capture backend trait + stub. Real macOS path will use ScreenCaptureKit
-//! (window-scoped SCContentFilter) or CGWindowList as a fallback — never full desktop.
+//! Capture backend trait + macOS ScreenCaptureKit implementation.
 
 use thiserror::Error;
 
-use super::allowlist::{AllowedApp, is_allowed};
+use crate::attention::ScreenRect;
+
+use super::allowlist::AllowedApp;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FrontmostApp {
     pub bundle_id: String,
     pub name: String,
     pub window_title: Option<String>,
+    pub pid: Option<i32>,
 }
 
 #[derive(Debug, Clone)]
 pub struct CaptureFrame {
     pub app: AllowedApp,
     pub window_title: Option<String>,
-    /// PNG or JPEG bytes once a real backend exists. Stub returns empty.
     pub image_bytes: Vec<u8>,
     pub mime: &'static str,
+    /// Captured window bounds in global desktop points (top-left origin), when known.
+    /// Used to map [`crate::attention::AttentionRegion`] onto the screen overlay.
+    pub window_bounds: Option<ScreenRect>,
+}
+
+impl CaptureFrame {
+    pub fn data_url(&self) -> String {
+        use base64::Engine as _;
+        let b64 = base64::engine::general_purpose::STANDARD.encode(&self.image_bytes);
+        format!("data:{};base64,{b64}", self.mime)
+    }
 }
 
 #[derive(Debug, Error)]
@@ -42,16 +54,30 @@ pub trait CaptureBackend {
     fn capture_allowlisted_frontmost(&self) -> Result<Option<CaptureFrame>, CaptureError>;
 }
 
-/// Compile-time stand-in used by the scaffold. No ScreenCaptureKit calls yet.
+#[cfg(target_os = "macos")]
+pub type PlatformCaptureBackend = super::macos_cg::MacCaptureBackend;
+
+#[cfg(not(target_os = "macos"))]
 #[derive(Debug, Default)]
-pub struct StubCaptureBackend {
-    pub paused: bool,
+pub struct PlatformCaptureBackend {
     pub muted: bool,
+    pub paused: bool,
 }
 
-impl CaptureBackend for StubCaptureBackend {
+#[cfg(target_os = "macos")]
+impl CaptureBackend for super::macos_cg::MacCaptureBackend {
     fn frontmost_app(&self) -> Result<Option<FrontmostApp>, CaptureError> {
-        // Phase 2: NSWorkspace.frontmostApplication + optional Accessibility title.
+        self.probe_frontmost()
+    }
+
+    fn capture_allowlisted_frontmost(&self) -> Result<Option<CaptureFrame>, CaptureError> {
+        self.capture_frame()
+    }
+}
+
+#[cfg(not(target_os = "macos"))]
+impl CaptureBackend for PlatformCaptureBackend {
+    fn frontmost_app(&self) -> Result<Option<FrontmostApp>, CaptureError> {
         Ok(None)
     }
 
@@ -59,16 +85,8 @@ impl CaptureBackend for StubCaptureBackend {
         if self.muted || self.paused {
             return Err(CaptureError::Halted);
         }
-        let Some(front) = self.frontmost_app()? else {
-            return Ok(None);
-        };
-        let Some(app) = is_allowed(&front.bundle_id) else {
-            return Err(CaptureError::NotAllowlisted);
-        };
-        // Phase 2: ScreenCaptureKit window filter for `app` only — no full-desktop capture.
-        let _ = app;
         Err(CaptureError::Unavailable(
-            "ScreenCaptureKit backend not wired in scaffold".into(),
+            "capture is only implemented on macOS".into(),
         ))
     }
 }
@@ -78,20 +96,16 @@ mod tests {
     use super::*;
 
     #[test]
-    fn stub_is_idle_without_frontmost() {
-        let backend = StubCaptureBackend::default();
-        assert!(matches!(backend.frontmost_app(), Ok(None)));
-        assert!(matches!(backend.capture_allowlisted_frontmost(), Ok(None)));
-    }
-
-    #[test]
     fn halt_flags_short_circuit() {
-        let backend = StubCaptureBackend {
+        #[cfg(target_os = "macos")]
+        let backend = PlatformCaptureBackend::with_halt_flags(false, true);
+        #[cfg(not(target_os = "macos"))]
+        let backend = PlatformCaptureBackend {
             paused: true,
             muted: false,
         };
         assert!(matches!(
-            backend.capture_allowlisted_frontmost(),
+            CaptureBackend::capture_allowlisted_frontmost(&backend),
             Err(CaptureError::Halted)
         ));
     }
