@@ -7,6 +7,7 @@ mod attention;
 mod cadence;
 mod capture;
 mod coach;
+mod harness;
 mod openai;
 mod overlay;
 mod secrets;

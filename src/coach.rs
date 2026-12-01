@@ -10,7 +10,8 @@ use crate::cadence::{Cadence, FocusSnapshot};
 use crate::capture::{
     self, CaptureBackend, CaptureError, PlatformCaptureBackend, is_allowed,
 };
-use crate::openai::{OpenAiClient, SpeakDecision, decide_and_maybe_comment};
+use crate::harness;
+use crate::openai::SpeakDecision;
 use crate::overlay::AttentionOverlay;
 use crate::secrets;
 use crate::ui::{PrivacyStatus, State};
@@ -210,10 +211,9 @@ fn run_loop(
             continue;
         };
 
-        let client = OpenAiClient::new(api_key);
+        let brain = harness::brain_from_env(api_key);
         let data_url = frame.data_url();
-        match decide_and_maybe_comment(
-            &client,
+        match brain.decide_and_maybe_comment(
             &data_url,
             frame.app.display_name,
             frame.window_title.as_deref(),

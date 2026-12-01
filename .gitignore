@@ -9,3 +9,5 @@
 !docs/**/*.png
 .idea/
 .vscode/
+harness/pi-durable/node_modules/
+harness/pi-durable/data/
