@@ -1,0 +1,35 @@
+[tools]
+mr-boxington = "1.29.2"
+rust = { version = "1.99.1", components = "clippy,rustfmt", profile = "minimal", mr_boxington = true }
+
+[tasks.dev]
+description = "Open the portrait companion window"
+run = "cargo run"
+
+[tasks.snap]
+description = "Render headless to a PNG"
+usage = 'arg "[out]" default="sherpa.png"'
+run = 'cargo run -- --snap ${usage_out}'
+
+[tasks.fmt]
+description = "Format the code"
+run = "cargo fmt"
+
+[tasks.lint]
+description = "Check formatting and clippy"
+run = [
+  "cargo fmt --check",
+  "cargo clippy --all-targets -- -D warnings",
+]
+
+[tasks.build]
+description = "Build the release executable"
+run = "cargo build --release"
+
+[tasks.check]
+description = "Typecheck without opening a window"
+run = "cargo check"
+
+[tasks.ci]
+description = "Everything CI would run locally"
+depends = ["lint", "build"]

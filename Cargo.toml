@@ -1,0 +1,40 @@
+[package]
+name = "sherpa"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+publish = false
+description = "macOS pair-coach companion (Project sherpa)"
+
+[dependencies]
+rune = { git = "https://github.com/anomalyco/rune.git", rev = "5aeff50b6f12fa250a6658939ac82fab9c7cfb10" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"
+base64 = "0.22"
+
+[patch.crates-io]
+wgpu-hal = { git = "https://github.com/anomalyco/rune.git", rev = "5aeff50b6f12fa250a6658939ac82fab9c7cfb10" }
+naga = { git = "https://github.com/anomalyco/rune.git", rev = "5aeff50b6f12fa250a6658939ac82fab9c7cfb10" }
+winit = { git = "https://github.com/anomalyco/rune.git", rev = "5aeff50b6f12fa250a6658939ac82fab9c7cfb10" }
+sctk-adwaita = { git = "https://github.com/anomalyco/rune.git", rev = "5aeff50b6f12fa250a6658939ac82fab9c7cfb10" }
+parley_engine = { git = "https://github.com/anomalyco/rune.git", rev = "5aeff50b6f12fa250a6658939ac82fab9c7cfb10" }
+accesskit_windows = { git = "https://github.com/anomalyco/rune.git", rev = "5aeff50b6f12fa250a6658939ac82fab9c7cfb10" }
+accesskit_atspi_common = { git = "https://github.com/anomalyco/rune.git", rev = "5aeff50b6f12fa250a6658939ac82fab9c7cfb10" }
+accesskit_unix = { git = "https://github.com/anomalyco/rune.git", rev = "5aeff50b6f12fa250a6658939ac82fab9c7cfb10" }
+accesskit_macos = { git = "https://github.com/anomalyco/rune.git", rev = "5aeff50b6f12fa250a6658939ac82fab9c7cfb10" }
+
+[profile.release]
+strip = true
+
+[lints.rust]
+unsafe_op_in_unsafe_fn = "deny"
+unused_must_use = "deny"
+
+[lints.clippy]
+await_holding_lock = "deny"
+await_holding_refcell_ref = "deny"
+dbg_macro = "deny"
+todo = "warn"
+unwrap_used = "warn"
+expect_used = "warn"
