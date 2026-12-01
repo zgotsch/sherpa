@@ -46,6 +46,9 @@ impl MacCaptureBackend {
         if self.muted || self.paused {
             return Err(CaptureError::Halted);
         }
+        if !super::permission::screen_recording_granted() {
+            return Err(CaptureError::PermissionDenied);
+        }
         let Some(front) = self.probe_frontmost()? else {
             return Ok(None);
         };

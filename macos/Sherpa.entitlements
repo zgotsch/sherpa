@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<!--
+	  Keep Sherpa unsandboxed for week-one. Screen Recording is granted via TCC
+	  (System Settings → Privacy & Security → Screen Recording), not an entitlement.
+	  App Sandbox would require a different capture path and more TCC plumbing.
+	-->
+	<key>com.apple.security.app-sandbox</key>
+	<false/>
+</dict>
+</plist>

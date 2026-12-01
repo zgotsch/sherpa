@@ -7,9 +7,14 @@
 pub mod allowlist;
 pub mod backend;
 pub mod frontmost;
+pub mod permission;
 
 #[cfg(target_os = "macos")]
 pub mod macos_cg;
 
 pub use allowlist::{allowlist_labels, is_allowed};
 pub use backend::{CaptureBackend, CaptureError, PlatformCaptureBackend};
+pub use permission::{
+    PERMISSION_HINT, open_screen_recording_settings, request_screen_recording,
+    screen_recording_granted,
+};

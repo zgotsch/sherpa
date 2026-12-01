@@ -17,16 +17,18 @@ Built with **[Rune](https://github.com/anomalyco/rune)** (Rust GPU UI). Not Swif
 | OpenAI Decisions speak/skip | Works (`POST /v1/decisions`, + `worth_highlighting`) |
 | Commentary when speak | Works (`POST /v1/responses`, JSON + optional region) |
 | Attention highlight overlay | Works (transient click-through ring over normalized region) |
-| Rate limit | ~45s between decide attempts |
+| Screen Recording / TCC UX | Works (preflight + prompt, Needs Permission pill, Open Settings / Retry) |
+| Rate limit | ~45s between decide attempts; longer backoff on permission / API errors |
 | API key | `OPENAI_API_KEY` env (Keychain later) |
+| App bundle Info.plist / entitlements | Stub under `macos/` for a future `.app` |
 | ScreenCaptureKit crate | Not used yet (crate needs newer Metal SDK than macOS 15.5) |
 
-Outside the allowlist: **no capture, no network**.
+Outside the allowlist: **no capture, no network**. Permission denied fails soft (no image upload).
 
 ## Requirements
 
 - macOS 15+ (tested on 15.5)
-- Screen Recording permission for the terminal/IDE that launches Sherpa
+- Screen Recording permission for the **terminal/IDE that launches Sherpa** (`cargo run` inherits that process’s TCC identity). Packaged `Sherpa.app` will use `com.zgotsch.sherpa` from `macos/Info.plist`.
 - [mise](https://mise.jdx.dev) or Rust **1.99.1+**
 - `OPENAI_API_KEY` for live commentary
 
@@ -63,13 +65,16 @@ mise run snap
 src/main.rs                 Rune entry + coach thread spawn
 src/ui.rs                   Portrait chrome + privacy pill
 src/coach.rs                Poll → capture → Decisions → comment
-src/capture/                Allowlist, NSWorkspace, CGWindowList capture
+src/capture/                Allowlist, NSWorkspace, CGWindowList, TCC helpers
+src/attention.rs / overlay  Normalized region + transient ring
 src/openai/                 Decisions + Responses HTTP clients
 src/secrets.rs              OPENAI_API_KEY resolution
+macos/Info.plist            Future .app identity (com.zgotsch.sherpa)
+macos/Sherpa.entitlements   Unsandboxed; Screen Recording is TCC
 ```
 
 ## Privacy
 
 - Images only from allowlisted editor windows — **not** full desktop.
 - Pause / mute = hard stop on capture + network.
-- Status pill: Idle / Watching `{app}` / Sending / Muted / Paused.
+- Status pill: Idle / Watching `{app}` / Sending / Needs Screen Recording / Muted / Paused.

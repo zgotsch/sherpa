@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 use rune::AppHandle;
 
 use crate::capture::{
-    CaptureBackend, CaptureError, PlatformCaptureBackend, is_allowed,
+    self, CaptureBackend, CaptureError, PlatformCaptureBackend, is_allowed,
 };
 use crate::openai::{OpenAiClient, SpeakDecision, decide_and_maybe_comment};
 use crate::overlay::AttentionOverlay;
@@ -33,6 +33,8 @@ impl ControlFlags {
 
 const POLL_EVERY: Duration = Duration::from_secs(2);
 const DECIDE_EVERY: Duration = Duration::from_secs(45);
+const PERMISSION_BACKOFF: Duration = Duration::from_secs(90);
+const TRANSIENT_ERROR_BACKOFF: Duration = Duration::from_secs(60);
 
 pub fn spawn(
     handle: AppHandle<State>,
@@ -50,10 +52,11 @@ fn run_loop(
     flags: Arc<ControlFlags>,
     attention: AttentionOverlay,
 ) {
-    let mut last_decide = Instant::now()
-        .checked_sub(DECIDE_EVERY)
-        .unwrap_or_else(Instant::now);
+    // Eligible immediately on first allowlisted focus.
+    let mut next_decide_at = Instant::now();
     let mut last_status_key = String::new();
+    let mut permission_prompted = false;
+    let mut permission_notice_sent = false;
 
     loop {
         std::thread::sleep(POLL_EVERY);
@@ -69,7 +72,8 @@ fn run_loop(
             continue;
         }
 
-        let backend = PlatformCaptureBackend::with_halt_flags(false, false);
+        let backend =
+            PlatformCaptureBackend::with_halt_flags(flags.muted(), flags.paused());
         let front = match backend.frontmost_app() {
             Ok(v) => v,
             Err(err) => {
@@ -89,6 +93,35 @@ fn run_loop(
             continue;
         };
 
+        // Soft-fail Screen Recording before any capture/network work.
+        if !capture::screen_recording_granted() {
+            if !permission_prompted {
+                permission_prompted = true;
+                let _ = capture::request_screen_recording();
+            }
+            if !capture::screen_recording_granted() {
+                attention.clear();
+                set_status(
+                    &handle,
+                    &mut last_status_key,
+                    PrivacyStatus::NeedsPermission,
+                    Some(allowed.display_name),
+                );
+                if !permission_notice_sent {
+                    permission_notice_sent = true;
+                    handle.update(|s, _| {
+                        s.comment = capture::PERMISSION_HINT.into();
+                    });
+                }
+                // Stay off the network; check again after a longer quiet period.
+                next_decide_at = Instant::now() + PERMISSION_BACKOFF;
+                continue;
+            }
+            permission_notice_sent = false;
+        } else if permission_notice_sent {
+            permission_notice_sent = false;
+        }
+
         set_status(
             &handle,
             &mut last_status_key,
@@ -96,7 +129,7 @@ fn run_loop(
             Some(allowed.display_name),
         );
 
-        if last_decide.elapsed() < DECIDE_EVERY {
+        if Instant::now() < next_decide_at {
             continue;
         }
 
@@ -119,14 +152,20 @@ fn run_loop(
                 continue;
             }
             Err(CaptureError::PermissionDenied) => {
-                handle.update(|s, _| {
-                    s.privacy = PrivacyStatus::Idle;
-                    s.comment = "Screen Recording permission is required \
-                        (System Settings → Privacy & Security → Screen Recording)."
-                        .into();
-                });
-                last_status_key.clear();
-                last_decide = Instant::now();
+                attention.clear();
+                set_status(
+                    &handle,
+                    &mut last_status_key,
+                    PrivacyStatus::NeedsPermission,
+                    Some(allowed.display_name),
+                );
+                if !permission_notice_sent {
+                    permission_notice_sent = true;
+                    handle.update(|s, _| {
+                        s.comment = capture::PERMISSION_HINT.into();
+                    });
+                }
+                next_decide_at = Instant::now() + PERMISSION_BACKOFF;
                 continue;
             }
             Err(err) => {
@@ -137,7 +176,7 @@ fn run_loop(
                     PrivacyStatus::Watching,
                     Some(allowed.display_name),
                 );
-                last_decide = Instant::now();
+                next_decide_at = Instant::now() + TRANSIENT_ERROR_BACKOFF;
                 continue;
             }
         };
@@ -152,7 +191,7 @@ fn run_loop(
             continue;
         };
 
-        last_decide = Instant::now();
+        next_decide_at = Instant::now() + DECIDE_EVERY;
         let client = OpenAiClient::new(api_key);
         let data_url = frame.data_url();
         match decide_and_maybe_comment(
@@ -197,12 +236,13 @@ fn run_loop(
             }
             Err(err) => {
                 eprintln!("sherpa: openai failed: {err}");
-                let msg = format!("OpenAI error: {err}");
+                let msg = format!("OpenAI error (will retry): {err}");
                 handle.update(move |s, _| {
                     s.privacy = PrivacyStatus::Watching;
                     s.comment = msg;
                 });
                 last_status_key.clear();
+                next_decide_at = Instant::now() + TRANSIENT_ERROR_BACKOFF;
             }
         }
     }
@@ -232,6 +272,10 @@ fn set_status(
             return;
         }
         s.privacy = privacy;
-        s.last_frontmost = app_owned;
+        if let Some(name) = app_owned {
+            s.last_frontmost = Some(name);
+        } else if !matches!(privacy, PrivacyStatus::NeedsPermission) {
+            s.last_frontmost = None;
+        }
     });
 }

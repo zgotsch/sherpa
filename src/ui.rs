@@ -21,6 +21,7 @@ pub enum PrivacyStatus {
     Idle,
     Watching,
     Sending,
+    NeedsPermission,
     Muted,
     Paused,
 }
@@ -37,6 +38,7 @@ impl PrivacyStatus {
                 Some(name) => format!("Sending · {name}"),
                 None => "Sending".into(),
             },
+            Self::NeedsPermission => "Needs Screen Recording".into(),
             Self::Muted => "Muted".into(),
             Self::Paused => "Paused".into(),
         }
@@ -47,6 +49,7 @@ impl PrivacyStatus {
             Self::Idle => t.text_secondary,
             Self::Watching => tok::accent(2, true),
             Self::Sending => tok::accent(0, true),
+            Self::NeedsPermission => tok::accent(1, true),
             Self::Muted | Self::Paused => t.text_secondary,
         }
     }
@@ -89,6 +92,21 @@ fn toggle_chip(label: &str, on: bool, on_press: impl Fn(&mut State) + 'static) -
         .child(text(label).font(type_::LABEL).color(t.text))
 }
 
+fn action_chip(label: &str, on_press: impl Fn(&mut State) + 'static) -> El {
+    let t = tok::theme(true);
+    el()
+        .px(10.0)
+        .py(6.0)
+        .radius(8.0)
+        .fill(tok::accent(1, true).alpha(0.18))
+        .border(1.0, tok::accent(1, true))
+        .role("button")
+        .label(label)
+        .focusable(true)
+        .on_press(on_press)
+        .child(text(label).font(type_::LABEL).color(t.text))
+}
+
 fn status_pill(s: &State) -> El {
     let t = tok::theme(true);
     let label = s.privacy.label(s.last_frontmost.as_deref());
@@ -111,6 +129,8 @@ fn sync_privacy_from_toggles(s: &mut State) {
         PrivacyStatus::Muted
     } else if s.paused {
         PrivacyStatus::Paused
+    } else if matches!(s.privacy, PrivacyStatus::NeedsPermission) {
+        PrivacyStatus::NeedsPermission
     } else if s.last_frontmost.is_some() {
         PrivacyStatus::Watching
     } else {
@@ -131,11 +151,14 @@ pub fn view(s: &State, _: &mut Cx<State>) -> El {
     let loop_hint = match s.privacy {
         PrivacyStatus::Sending => "Image leaving machine → Decisions / commentary",
         PrivacyStatus::Watching => "Allowlisted editor focused · capture armed",
+        PrivacyStatus::NeedsPermission => {
+            "Capture blocked by TCC · no images leave until Screen Recording is on"
+        }
         PrivacyStatus::Muted | PrivacyStatus::Paused => "Capture + network hard-stopped",
         PrivacyStatus::Idle => "Outside allowlist · no capture, no network",
     };
 
-    col()
+    let mut root = col()
         .w_full()
         .h_full()
         .padding(16.0)
@@ -173,37 +196,64 @@ pub fn view(s: &State, _: &mut Cx<State>) -> El {
                         handle.set_always_on_top(s.always_on_top);
                     }
                 })),
-        )
-        .child(
-            el()
+        );
+
+    if s.privacy == PrivacyStatus::NeedsPermission {
+        root = root.child(
+            row()
                 .w_full()
-                .grow(1.0)
-                .padding(14.0)
-                .radius(12.0)
-                .fill(t.card)
-                .border(1.0, t.card_border)
-                .child(
-                    col()
-                        .w_full()
-                        .gap(10.0)
-                        .child(
-                            text("Lead")
-                                .font(type_::LABEL)
-                                .color(tok::accent(2, true)),
-                        )
-                        .child(text(s.comment.as_str()).font(type_::BODY).color(t.text)),
-                ),
-        )
-        .child(
-            col()
-                .w_full()
-                .gap(4.0)
-                .child(text(key_hint).font(type_::LABEL).color(t.text_secondary))
-                .child(
-                    text(format!("Allowlist: {allowlist}"))
-                        .font(type_::LABEL)
-                        .color(t.text_secondary),
-                )
-                .child(text(loop_hint).font(type_::LABEL).color(t.text_secondary)),
-        )
+                .gap(8.0)
+                .child(action_chip("Open Settings", |_| {
+                    capture::open_screen_recording_settings();
+                }))
+                .child(action_chip("Retry permission", |s| {
+                    let granted = capture::request_screen_recording();
+                    if granted {
+                        s.privacy = if s.last_frontmost.is_some() {
+                            PrivacyStatus::Watching
+                        } else {
+                            PrivacyStatus::Idle
+                        };
+                        s.comment = PLACEHOLDER_COMMENT.into();
+                    } else {
+                        s.privacy = PrivacyStatus::NeedsPermission;
+                        s.comment = capture::PERMISSION_HINT.into();
+                        capture::open_screen_recording_settings();
+                    }
+                })),
+        );
+    }
+
+    root.child(
+        el()
+            .w_full()
+            .grow(1.0)
+            .padding(14.0)
+            .radius(12.0)
+            .fill(t.card)
+            .border(1.0, t.card_border)
+            .child(
+                col()
+                    .w_full()
+                    .gap(10.0)
+                    .child(
+                        text("Lead")
+                            .font(type_::LABEL)
+                            .color(tok::accent(2, true)),
+                    )
+                    .child(text(s.comment.as_str()).font(type_::BODY).color(t.text)),
+            ),
+    )
+    .child(
+        col()
+            .w_full()
+            .gap(4.0)
+            .child(text(key_hint).font(type_::LABEL).color(t.text_secondary))
+            .child(
+                text(format!("Allowlist: {allowlist}"))
+                    .font(type_::LABEL)
+                    .color(t.text_secondary),
+            )
+            .child(text(loop_hint).font(type_::LABEL).color(t.text_secondary)),
+    )
 }
