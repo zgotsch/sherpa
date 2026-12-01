@@ -28,6 +28,31 @@ printf 'APPL????' > "$APP/Contents/PkgInfo"
 cp "$BIN" "$APP/Contents/MacOS/${EXEC_NAME}"
 chmod 755 "$APP/Contents/MacOS/${EXEC_NAME}"
 
+# Bundle the Pi Durable Node sidecar (default coach brain).
+SIDE_SRC="$ROOT/harness/pi-durable"
+SIDE_DST="$APP/Contents/Resources/pi-durable"
+if [[ ! -f "$SIDE_SRC/src/server.mjs" ]]; then
+  echo "error: missing pi-durable sidecar at $SIDE_SRC" >&2
+  exit 1
+fi
+if [[ ! -d "$SIDE_SRC/node_modules/@earendil-works/pi-durable" ]]; then
+  echo "→ npm install (harness/pi-durable)"
+  (cd "$SIDE_SRC" && npm install)
+fi
+echo "→ bundling pi-durable sidecar into Resources"
+rm -rf "$SIDE_DST"
+mkdir -p "$SIDE_DST"
+# Copy package without local SQLite data / junk.
+tar -C "$SIDE_SRC" \
+  --exclude='data' \
+  --exclude='.DS_Store' \
+  --exclude='smoke.mjs' \
+  -cf - . | tar -C "$SIDE_DST" -xf -
+if [[ ! -f "$SIDE_DST/src/server.mjs" ]]; then
+  echo "error: failed to bundle pi-durable into $SIDE_DST" >&2
+  exit 1
+fi
+
 if [[ -f "$ROOT/macos/Sherpa.entitlements" ]]; then
   echo "→ ad-hoc codesign (with entitlements)"
   codesign --force --deep --sign - \
@@ -52,3 +77,6 @@ echo
 echo "First launch: grant Screen Recording to Sherpa in"
 echo "  System Settings → Privacy & Security → Screen Recording"
 echo "Then relaunch (TCC attaches to $BUNDLE_ID, not Terminal)."
+echo
+echo "Coach brain is always Pi Durable (sidecar auto-spawned; needs Node >=22)."
+echo "Zero-config: Keychain API key + open this app (no SHERPA_HARNESS)."

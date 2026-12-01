@@ -1,8 +1,4 @@
-//! Decisions API client trait + speak/skip interpretation.
-
-use thiserror::Error;
-
-use super::types::{DecisionAnswer, DecisionsRequest, DecisionsResponse};
+//! Speak/skip gate types. Live gating is sidecar `models.classify` (`gateFromClassify`).
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum SpeakDecision {
@@ -31,78 +27,64 @@ impl SpeakDecision {
     }
 }
 
-#[derive(Debug, Error)]
-pub enum DecisionsError {
-    #[error("HTTP error: {0}")]
-    Http(String),
-    #[error("unexpected response: {0}")]
-    Unexpected(String),
-}
-
-pub trait DecisionsClient {
-    fn decide(&self, request: &DecisionsRequest) -> Result<DecisionsResponse, DecisionsError>;
-}
-
-/// Interpret Decisions answers into a speak/skip gate for the companion loop.
-pub fn interpret_speak_gate(response: &DecisionsResponse) -> SpeakDecision {
-    let mut speak_p = 0.0;
-    let mut highlight_p = 0.0;
-    let mut situation = "unknown".to_string();
-    let mut situation_conf = 0.0;
-
-    for answer in &response.answers {
-        match answer {
-            DecisionAnswer::Predicate { name, probability } => match name.as_deref() {
-                Some("worth_commenting") => speak_p = *probability,
-                Some("worth_highlighting") => highlight_p = *probability,
-                _ => {}
-            },
-            DecisionAnswer::Choice {
-                name,
-                choice,
-                confidence,
-            } => {
-                if name.as_deref() == Some("situation") {
-                    situation = match choice {
-                        serde_json::Value::String(s) => s.clone(),
-                        other => other.to_string(),
-                    };
-                    situation_conf = *confidence;
-                }
-            }
-            DecisionAnswer::Refusal { .. } => {
-                return SpeakDecision::Skip {
-                    reason: "decisions refused".into(),
-                    highlight: false,
-                };
-            }
-        }
-    }
-
-    let highlight = highlight_p >= 0.68 && situation != "flow";
-
-    // Prefer silence: require a clear signal before speaking.
-    if speak_p >= 0.72 && situation != "flow" {
-        SpeakDecision::Speak {
-            situation,
-            confidence: situation_conf.max(speak_p),
-            highlight,
-        }
-    } else {
-        SpeakDecision::Skip {
-            reason: format!(
-                "worth_commenting={speak_p:.2} worth_highlighting={highlight_p:.2} \
-                 situation={situation}"
-            ),
-            highlight,
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::openai::types::{DecisionAnswer, DecisionsResponse};
+    use crate::openai::types::{DecisionAnswer, DecisionsRequest, DecisionsResponse};
+
+    /// Threshold reference matching sidecar `gateFromClassify`.
+    fn interpret_speak_gate(response: &DecisionsResponse) -> SpeakDecision {
+        let mut speak_p = 0.0;
+        let mut highlight_p = 0.0;
+        let mut situation = "unknown".to_string();
+        let mut situation_conf = 0.0;
+
+        for answer in &response.answers {
+            match answer {
+                DecisionAnswer::Predicate { name, probability } => match name.as_deref() {
+                    Some("worth_commenting") => speak_p = *probability,
+                    Some("worth_highlighting") => highlight_p = *probability,
+                    _ => {}
+                },
+                DecisionAnswer::Choice {
+                    name,
+                    choice,
+                    confidence,
+                } => {
+                    if name.as_deref() == Some("situation") {
+                        situation = match choice {
+                            serde_json::Value::String(s) => s.clone(),
+                            other => other.to_string(),
+                        };
+                        situation_conf = *confidence;
+                    }
+                }
+                DecisionAnswer::Refusal { .. } => {
+                    return SpeakDecision::Skip {
+                        reason: "decisions refused".into(),
+                        highlight: false,
+                    };
+                }
+            }
+        }
+
+        let highlight = highlight_p >= 0.68 && situation != "flow";
+        if speak_p >= 0.72 && situation != "flow" {
+            SpeakDecision::Speak {
+                situation,
+                confidence: situation_conf.max(speak_p),
+                highlight,
+            }
+        } else {
+            SpeakDecision::Skip {
+                reason: format!(
+                    "worth_commenting={speak_p:.2} worth_highlighting={highlight_p:.2} \
+                     situation={situation}"
+                ),
+                highlight,
+            }
+        }
+    }
 
     #[test]
     fn speak_gate_json_shape_includes_image_and_questions() {

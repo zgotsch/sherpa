@@ -1,10 +1,13 @@
-//! OpenAI clients: Decisions API as control plane, thin commentary when speaking.
+//! OpenAI-facing types used by Sherpa.
+//!
+//! Live Decisions/commentary run in the Pi Durable sidecar (`models.classify` +
+//! GenerationTask). This module keeps speak/skip types and commentary parsing.
 
 pub mod commentary;
 pub mod decisions;
-pub mod http;
+
+#[cfg(test)]
 pub mod types;
 
 pub use commentary::CoachReply;
 pub use decisions::SpeakDecision;
-pub use http::{OpenAiClient, decide_and_maybe_comment};

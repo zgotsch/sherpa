@@ -1,10 +1,12 @@
 /**
  * Sherpa coach extension for Pi Durable.
  *
- * - Tools `sherpa_decisions` / `sherpa_commentary` own the OpenAI call sites
- *   (callable by Durable tasks; also available to GenerationTask later).
- * - Task `sherpa.coach-turn` is the real coach path: durable Decisions phase,
- *   then commentary via GenerationTask (vision model) when speak/highlight wins.
+ * Decisions: `runtime.models.classify()` (Pi classifier / OpenAI Decisions via
+ * openai-decisions) — the same API Codemode exposes as `models.classify()`.
+ * Commentary: GenerationTask when speak/highlight wins (Responses fallback).
+ *
+ * Codemode is installed on the harness so classify/image APIs stay on the
+ * harness side (Armin: not regular tools).
  */
 import { obj, str, bool, opt } from "@earendil-works/pi-schema";
 import {
@@ -14,20 +16,12 @@ import {
   section,
 } from "@earendil-works/pi-durable";
 
+import { gateFromClassify, resolveLuna, speakGateContext } from "./classify.mjs";
 import {
   assistantMessageText,
-  interpretSpeakGate,
   parseDataUrl,
   runCommentaryResponses,
-  runDecisions,
 } from "./openai.mjs";
-
-const DecisionsParams = obj({
-  image_data_url: str(),
-  app_label: str(),
-  window_title: opt(str()),
-  openai_api_key: str(),
-});
 
 const CommentaryParams = obj({
   image_data_url: str(),
@@ -36,48 +30,17 @@ const CommentaryParams = obj({
   want_comment: bool(),
   want_highlight: bool(),
   openai_api_key: str(),
-  /** Prefer Durable GenerationTask; Responses is the crash-fallback. */
-  via: opt(str()),
 });
 
-export const sherpaDecisions = defineTool({
-  name: "sherpa_decisions",
-  description:
-    "Call OpenAI Decisions to gate speak/highlight for an allowlisted editor screenshot.",
-  parameters: DecisionsParams,
-  callers: ["tools", "model"],
-  replay: "unsafe",
-  async execute(args) {
-    const decisions = await runDecisions(
-      args.openai_api_key,
-      args.image_data_url,
-      args.app_label,
-      args.window_title ?? null,
-    );
-    const gate = interpretSpeakGate(decisions);
-    return {
-      output: [
-        {
-          type: "text",
-          text: `speak=${gate.speak} highlight=${gate.highlight} situation=${gate.situation}`,
-        },
-      ],
-      structuredOutput: { decisions, gate },
-      details: { decisions, gate },
-    };
-  },
-});
-
+/** Fallback commentary tool (Responses). Prefer GenerationTask in CoachTurn. */
 export const sherpaCommentary = defineTool({
   name: "sherpa_commentary",
   description:
-    "Generate short tech-lead commentary JSON for a screenshot after Decisions.",
+    "Generate short tech-lead commentary JSON for a screenshot after classify.",
   parameters: CommentaryParams,
   callers: ["tools", "model"],
   replay: "unsafe",
   async execute(args) {
-    // Tool path uses Responses; CoachTurn prefers GenerationTask and only
-    // falls back here if generation is unavailable.
     const commentary = await runCommentaryResponses(
       args.openai_api_key,
       args.image_data_url,
@@ -95,37 +58,39 @@ export const sherpaCommentary = defineTool({
 });
 
 /**
- * Durable coach turn: Decisions → (optional) GenerationTask commentary.
- *
- * Result shape matches what the Rust PiDurableBrain expects over HTTP.
+ * Durable coach turn: models.classify (Decisions) → optional GenerationTask.
  */
 export const CoachTurn = defineTask({
   name: "sherpa.coach-turn",
-  version: 1,
+  version: 2,
   initial: () => ({ phase: "decide" }),
   phases: {
     decide: async (task, runtime, context) => {
-      const {
-        image_data_url,
-        app_label,
-        window_title,
-        openai_api_key,
-      } = task.input;
-
-      const decisions = await runDecisions(
-        openai_api_key,
-        image_data_url,
+      const { image_data_url, app_label, window_title } = task.input;
+      const image = parseDataUrl(image_data_url);
+      const luna = resolveLuna(runtime.models);
+      const classifyContext = speakGateContext(
         app_label,
         window_title ?? null,
+        { type: "image", mimeType: image.mimeType, data: image.data },
       );
-      const gate = interpretSpeakGate(decisions);
+
+      // Idiomatic Pi Decisions path (same as Codemode `models.classify`).
+      const classify = await runtime.models.classify(luna, classifyContext, {
+        ...(context.abortSignal === undefined
+          ? {}
+          : { signal: context.abortSignal }),
+      });
+      const gate = gateFromClassify(classify);
 
       await runtime.commit(async (tx) => {
         await tx.appendEntry(runtime.conversationId, {
-          kind: "sherpa.coach.decisions",
+          kind: "sherpa.coach.classify",
           data: {
             app: app_label,
             title: window_title ?? null,
+            model: `${classify.provider}/${classify.model}`,
+            stopReason: classify.stopReason,
             speak: gate.speak,
             highlight: gate.highlight,
             situation: gate.situation,
@@ -138,9 +103,9 @@ export const CoachTurn = defineTask({
             outcome: {
               status: "completed",
               result: {
-                decisions,
-                commentary: null,
                 gate,
+                commentary: null,
+                classify_stop: classify.stopReason,
               },
             },
           };
@@ -149,7 +114,6 @@ export const CoachTurn = defineTask({
           status: "running",
           checkpoint: {
             phase: "comment",
-            decisions,
             gate,
           },
         };
@@ -158,7 +122,7 @@ export const CoachTurn = defineTask({
 
     comment: async (task, runtime, context) => {
       const { image_data_url, app_label, openai_api_key } = task.input;
-      const { decisions, gate } = task.state.checkpoint;
+      const { gate } = task.state.checkpoint;
 
       let commentary = null;
       let commentarySource = "generation";
@@ -172,7 +136,10 @@ export const CoachTurn = defineTask({
           gate,
         );
       } catch (err) {
-        console.warn("sherpa-pi-durable: GenerationTask commentary failed, falling back to Responses:", err);
+        console.warn(
+          "sherpa-pi-durable: GenerationTask commentary failed, falling back to Responses:",
+          err,
+        );
         runtime.report(err);
         commentarySource = "responses_fallback";
         commentary = await runCommentaryResponses(
@@ -202,9 +169,8 @@ export const CoachTurn = defineTask({
           outcome: {
             status: "completed",
             result: {
-              decisions,
-              commentary,
               gate,
+              commentary,
               commentary_source: commentarySource,
             },
           },
@@ -233,7 +199,7 @@ async function generateCommentaryViaGeneration(
   const { mimeType, data } = parseDataUrl(imageDataUrl);
   const wantComment = gate.speak;
   const wantHighlight = gate.highlight;
-  const task =
+  const taskText =
     wantComment && wantHighlight
       ? "Write a short pair-coach comment AND name the on-screen region that deserves a brief highlight."
       : wantComment
@@ -250,7 +216,7 @@ async function generateCommentaryViaGeneration(
       content: [
         {
           type: "text",
-          text: `App: ${appLabel}. Situation class: ${gate.situation}. ${task}`,
+          text: `App: ${appLabel}. Situation class: ${gate.situation}. ${taskText}`,
         },
         { type: "image", mimeType, data },
       ],
@@ -271,14 +237,18 @@ async function generateCommentaryViaGeneration(
 
 export const SherpaCoach = defineExtension({
   name: "sherpa-coach",
+  namespace: {
+    name: "sherpa",
+    description: "Sherpa pair-coach helpers",
+  },
   sections: [
     section(
       "sherpa-preamble",
       () =>
-        "You are Sherpa's calm tech-lead pair coach. When asked for commentary, respond with ONLY compact JSON: {\"comment\":\"...\",\"attention\":null|{\"x\":0-1,\"y\":0-1,\"w\":0-1,\"h\":0-1}}. No markdown fences. Do not mention screenshots or that you are an AI.",
+        "You are Sherpa's calm tech-lead pair coach. When asked for commentary, respond with ONLY compact JSON: {\"comment\":\"...\",\"attention\":null|{\"x\":0-1,\"y\":0-1,\"w\":0-1,\"h\":0-1}}. No markdown fences. Do not mention screenshots or that you are an AI. Prefer Codemode `models.classify` for decision/classifier work — do not invent bespoke HTTP Decisions clients.",
       { tag: false },
     ),
   ],
-  tools: [sherpaDecisions, sherpaCommentary],
+  tools: [sherpaCommentary],
   tasks: [CoachTurn],
 });

@@ -1,66 +1,43 @@
 # Sherpa × Pi Durable sidecar
 
-Long-term coach harness for Sherpa. **Not** a bespoke forever-loop in `coach.rs`.
+**Always-on coach brain** for Sherpa. SQLite-backed Durable harness.
 
-Decisions + commentary run **inside** Durable:
+## Decisions (idiomatic Pi)
 
-1. Durable task `sherpa.coach-turn`
-2. OpenAI **Decisions** in the `decide` phase (same thresholds as Rust Direct)
-3. Commentary via **GenerationTask** when speak/highlight wins (Responses API fallback)
-4. Tools `sherpa_decisions` / `sherpa_commentary` share those call sites for model/tool callers
+Decisions use Pi’s classifier path — the same API Codemode exposes as
+`models.classify()` (Armin: classify/image APIs live on the harness side, not as
+regular tools):
 
-## Package
+- Extension: `@earendil-works/pi-durable/codemode` (`createCodemodeExtension`)
+- Model: OpenAI `gpt-6-luna` (`openai-decisions` → `POST /v1/decisions`)
+- Durable task `sherpa.coach-turn` calls `runtime.models.classify(...)` in its
+  `decide` phase, then optional GenerationTask commentary
 
-- **`@earendil-works/pi-durable`** — durable agent harness (conversations, tasks, resume)
-- Related: `@earendil-works/pi-ai`, `@earendil-works/chord`, `@earendil-works/pi-schema`
-- SQLite via `@earendil-works/pi-durable/storage/sqlite/node`
+There is **no** Direct OpenAI / `SHERPA_HARNESS` escape hatch in the Rune app.
 
-## Run
+## Run (usually automatic)
+
+Sherpa auto-spawns this sidecar. Manual:
 
 ```sh
 cd harness/pi-durable
 npm install
-npm start
-# listens on http://127.0.0.1:8787
+npm start   # http://127.0.0.1:8787
 ```
 
-Then in Sherpa:
+Needs **Node ≥22** on the machine (`brew install node` or `SHERPA_NODE=...`).
 
-```sh
-export SHERPA_HARNESS=pi-durable
-# optional: SHERPA_PI_DURABLE_URL=http://127.0.0.1:8787
-open ../../dist/Sherpa.app   # or cargo run
-```
+## Zero-config app path
 
-## Default vs opt-in (Rust shell)
+1. Save OpenAI API key in Sherpa’s Keychain panel (or `OPENAI_API_KEY` once).
+2. `mise run app` / `open dist/Sherpa.app` (bundles this package under Resources).
+3. Grant Screen Recording to **Sherpa**.
 
-| Brain | Env | Role |
-|---|---|---|
-| **Direct OpenAI** | `SHERPA_HARNESS=direct` or unset | **Default** — zero-config in-process brain (transitional) |
-| **Pi Durable** | `SHERPA_HARNESS=pi-durable` | **Opt-in / intended architecture** — real coach path once sidecar is up |
+No `SHERPA_HARNESS` env. Optional overrides: `SHERPA_PI_DURABLE_URL`,
+`SHERPA_PI_DURABLE_DIR`, `SHERPA_NODE`.
 
 ## API
 
-`GET /health` → `{ ok, harness, brain, tools }`
+`GET /health` → `{ ok, harness, brain, decisions: "models.classify", storage: "sqlite" }`
 
-`POST /v1/coach/turn`
-
-```json
-{
-  "image_data_url": "data:image/png;base64,…",
-  "app_label": "Zed",
-  "window_title": "main.rs — sherpa",
-  "openai_api_key": "…"
-}
-```
-
-Response:
-
-```json
-{
-  "decisions": { "model": "…", "answers": [ … ] },
-  "commentary": "{ \"comment\": \"…\", \"attention\": null }"
-}
-```
-
-Each turn is a Durable task with SQLite transcript entries (`sherpa.coach.decisions` / `sherpa.coach.commentary`) under `./data/sherpa-coach.sqlite`.
+`POST /v1/coach/turn` → `{ gate: { speak, highlight, situation, … }, commentary }`

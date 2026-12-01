@@ -14,12 +14,12 @@ Built with **[Rune](https://github.com/anomalyco/rune)** (Rust GPU UI). Not Swif
 | Mute / pause / always-on-top | Works (hard-stops capture + network) |
 | Frontmost allowlist gate | Works (NSWorkspace bundle IDs) |
 | Window image capture | Works via CGWindowList (allowlisted PID only) |
-| OpenAI Decisions speak/skip | Works (`POST /v1/decisions`, + `worth_highlighting`) |
-| Commentary when speak | Works (`POST /v1/responses`, JSON + optional region) |
+| Decisions speak/skip | **Pi Durable** `models.classify` (GPT-6 Luna / openai-decisions) |
+| Commentary when speak | GenerationTask inside Durable (Responses fallback) |
 | Attention highlight overlay | Works (transient click-through ring over normalized region) |
 | Screen Recording / TCC UX | Works (preflight + prompt, Needs Permission pill, Open Settings / Retry) |
 | Comment cadence | Event triggers (focus / title / error-idle / 3m heartbeat) + ≥25s hard rate limit |
-| Agent harness | Default **Direct** OpenAI (zero-config); opt-in **Pi Durable** (`SHERPA_HARNESS=pi-durable`) runs Decisions + GenerationTask commentary inside Durable |
+| Agent harness | **Always Pi Durable** (auto-spawned Node sidecar, SQLite) |
 | API key | Keychain (`com.zgotsch.sherpa`) preferred; `OPENAI_API_KEY` env fallback |
 | App bundle | `mise run app` → `dist/Sherpa.app` (`com.zgotsch.sherpa`, ad-hoc signed) |
 | ScreenCaptureKit crate | Not used yet (crate needs newer Metal SDK than macOS 15.5) |
@@ -29,48 +29,30 @@ Outside the allowlist: **no capture, no network**. Permission denied fails soft 
 ## Requirements
 
 - macOS 15+ (tested on 15.5)
+- **Node.js ≥22** (sidecar; Homebrew `node` is fine)
 - Screen Recording permission for **Sherpa** when using `dist/Sherpa.app` (`com.zgotsch.sherpa`). `cargo run` / `mise run dev` still inherit the launching Terminal/IDE’s TCC identity.
 - [mise](https://mise.jdx.dev) or Rust **1.99.1+**
 - OpenAI API key in Keychain (portrait **API key** panel) or `OPENAI_API_KEY` env fallback
 
-## Run
+## Run (zero extra env)
 
 ```sh
 cd ~/projects/sherpa
 mise install
-export OPENAI_API_KEY=sk-...   # never commit this
-mise run dev                   # or: cargo run
-```
-
-Focus VS Code / Zed Preview / Grok Build. Status should move Idle → Watching → Sending.
-Mute/Pause stop capture immediately.
-
-### Packaged app (recommended for Screen Recording)
-
-`cargo run` inherits TCC from Terminal/Cursor. For Sherpa’s own bundle id:
-
-```sh
-mise run app                 # or: bash scripts/package-app.sh
+# once: paste key in the portrait API key panel → Save to Keychain
+# (or export OPENAI_API_KEY=sk-... for a one-shot shell run)
+mise run app                 # packages + bundles pi-durable under Resources
 open dist/Sherpa.app
 ```
 
-Grant **Screen Recording** to **Sherpa** in System Settings, then relaunch.
+Grant **Screen Recording** to **Sherpa**, then relaunch. No `SHERPA_HARNESS`.
+Sherpa auto-spawns `harness/pi-durable` (or the copy inside the app bundle).
 
-**API key (Keychain):** open the portrait **API key** panel → paste once → **Save to Keychain** → relaunch anytime without shell env. Clear with **Clear Keychain**. `OPENAI_API_KEY` still works as fallback.
-
-### Pi Durable brain (opt-in / intended)
-
-| | Env | Notes |
-|---|---|---|
-| **Default** | unset / `SHERPA_HARNESS=direct` | In-process OpenAI Decisions + Responses (transitional, zero-config) |
-| **Intended** | `SHERPA_HARNESS=pi-durable` | Durable task `sherpa.coach-turn`: Decisions phase + GenerationTask commentary |
+Dev without packaging:
 
 ```sh
-cd harness/pi-durable && npm install && npm start   # :8787
-# other terminal:
-export SHERPA_HARNESS=pi-durable
-# optional: SHERPA_PI_DURABLE_URL=http://127.0.0.1:8787
-mise run app   # or cargo run
+cd harness/pi-durable && npm install   # once
+cargo run                              # auto-spawns sidecar from repo tree
 ```
 
 Headless / CI helpers:
@@ -96,13 +78,13 @@ src/main.rs                 Rune entry + coach thread spawn
 src/ui.rs                   Portrait chrome + privacy pill
 src/coach.rs                Poll → event cadence → capture → CoachBrain
 src/cadence.rs              Focus/title/error-idle/heartbeat triggers + rate limit
-src/harness/                CoachBrain trait; Direct + Pi Durable clients
+src/harness/                Always Pi Durable client + sidecar supervisor
 src/capture/                Allowlist, NSWorkspace, CGWindowList, TCC helpers
 src/attention.rs / overlay  Normalized region + transient ring
-src/openai/                 Decisions + Responses HTTP clients
+src/openai/                 Types + commentary parse (Direct loop removed)
 src/secrets.rs              Keychain + OPENAI_API_KEY resolution
-harness/pi-durable/         Node sidecar on @earendil-works/pi-durable (SQLite)
-macos/Info.plist            Future .app identity (com.zgotsch.sherpa)
+harness/pi-durable/         Node sidecar: Durable + Codemode + models.classify
+macos/Info.plist            .app identity (com.zgotsch.sherpa)
 macos/Sherpa.entitlements   Unsandboxed; Screen Recording is TCC
 ```
 

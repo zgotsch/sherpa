@@ -59,6 +59,9 @@ fn run_loop(
     let mut permission_prompted = false;
     let mut permission_notice_sent = false;
 
+    // Always Pi Durable — warm the sidecar while the user focuses an editor.
+    harness::warm_sidecar(secrets::resolve_api_key().as_deref());
+
     loop {
         std::thread::sleep(POLL_EVERY);
         let now = Instant::now();
@@ -211,7 +214,7 @@ fn run_loop(
             continue;
         };
 
-        let brain = harness::brain_from_env(api_key);
+        let brain = harness::brain(api_key);
         let data_url = frame.data_url();
         match brain.decide_and_maybe_comment(
             &data_url,

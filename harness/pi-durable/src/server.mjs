@@ -1,10 +1,11 @@
 /**
- * Sherpa coach sidecar — Pi Durable owns Decisions + commentary.
+ * Sherpa coach sidecar — always Pi Durable.
  *
- * `POST /v1/coach/turn` creates a durable `sherpa.coach-turn` task:
- *   1. Decisions tool path (OpenAI Decisions API)
- *   2. Commentary via GenerationTask when speak/highlight wins
- *      (Responses API fallback if generation fails)
+ * Decisions: `models.classify` (GPT-6 Luna / openai-decisions) inside durable
+ * task `sherpa.coach-turn`. Codemode is installed so classify stays a harness
+ * API (Armin) rather than a bespoke OpenAI HTTP shim.
+ *
+ * Storage: SQLite under ./data/sherpa-coach.sqlite
  */
 import http from "node:http";
 import fs from "node:fs";
@@ -15,6 +16,8 @@ import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import { createModels } from "@earendil-works/pi-ai/models";
 import { openaiProvider } from "@earendil-works/pi-ai/providers/openai";
 import { createRegistry, Harness } from "@earendil-works/pi-durable";
+import { createCodemodeExtension } from "@earendil-works/pi-durable/codemode";
+import { CodemodeSandbox } from "@earendil-works/pi-codemode";
 import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
 
 import { CoachTurn, SherpaCoach } from "./coach-extension.mjs";
@@ -33,6 +36,12 @@ const models = createModels();
 models.setProvider(openaiProvider());
 
 const registry = createRegistry();
+// Codemode exposes models.classify / generateImages on the harness side.
+registry.install(
+  createCodemodeExtension({
+    sandbox: new CodemodeSandbox({ memoryLimitBytes: 256 * 1024 * 1024 }),
+  }),
+);
 registry.install(SherpaCoach);
 
 const storage = await openNodeSqliteStorage(SQLITE);
@@ -53,7 +62,7 @@ const harness = await Harness.open(
 const root = await harness.root(context, {
   agent: {
     model: { provider: "openai", modelId: "gpt-4.1-mini" },
-    extensions: ["sherpa-coach"],
+    extensions: ["codemode", "sherpa-coach"],
   },
 });
 
@@ -67,7 +76,6 @@ async function coachTurn(body) {
   const title = body.window_title || null;
   if (!image) throw new Error("missing image_data_url");
 
-  // Ensure the process-wide provider can see a key for GenerationTask.
   if (!process.env.OPENAI_API_KEY) {
     process.env.OPENAI_API_KEY = apiKey;
   }
@@ -97,8 +105,8 @@ async function coachTurn(body) {
     );
   }
 
-  const { decisions, commentary } = outcome.result;
-  return { decisions, commentary };
+  const { gate, commentary } = outcome.result;
+  return { gate, commentary };
 }
 
 function readJson(req) {
@@ -125,7 +133,9 @@ const server = http.createServer(async (req, res) => {
           ok: true,
           harness: "pi-durable",
           brain: "sherpa.coach-turn",
-          tools: ["sherpa_decisions", "sherpa_commentary"],
+          decisions: "models.classify",
+          storage: "sqlite",
+          extensions: ["codemode", "sherpa-coach"],
         }),
       );
       return;

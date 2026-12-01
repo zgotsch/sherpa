@@ -1,59 +1,22 @@
 /**
- * OpenAI Decisions + Responses helpers used by Sherpa Durable tools/tasks.
- * Matches the Rust Direct brain thresholds and request shapes.
+ * Thin OpenAI Responses helper — GenerationTask fallback for commentary only.
+ * Decisions go through Pi `models.classify` (see classify.mjs / codemode).
  */
 
-export function speakGateBody(imageDataUrl, appLabel, windowTitle) {
-  const meta = windowTitle
-    ? `Frontmost allowlisted app: ${appLabel}. Window: ${windowTitle}.`
-    : `Frontmost allowlisted app: ${appLabel}.`;
-  return {
-    model: "gpt-6-luna",
-    input: [
-      {
-        role: "user",
-        content: [
-          { type: "input_text", text: meta },
-          {
-            type: "input_image",
-            image_url: imageDataUrl,
-            detail: "low",
-          },
-        ],
-      },
-    ],
-    questions: [
-      {
-        type: "predicate",
-        name: "worth_commenting",
-        instructions:
-          "A calm tech lead is pairing. Is this a moment worth a short spoken comment (new file/focus, stuck on an error, exploring unfamiliar code)? Prefer silence during rapid typing or flow.",
-      },
-      {
-        type: "predicate",
-        name: "worth_highlighting",
-        instructions:
-          "Should the companion briefly highlight a region of this window (error text, suspicious diff hunk, confusing control flow) to draw the engineer's eye? Prefer no highlight during flow or when nothing specific stands out.",
-      },
-      {
-        type: "choice",
-        name: "situation",
-        instructions: "Classify the user's current coding situation.",
-        choices: [
-          { value: "flow", description: "Rapid productive typing" },
-          {
-            value: "exploring",
-            description: "Reading / navigating unfamiliar code",
-          },
-          { value: "stuck", description: "Blocked on an error or failed edit" },
-          {
-            value: "focus_change",
-            description: "Meaningful new file/tab/context",
-          },
-        ],
-      },
-    ],
-  };
+export async function openaiJson(apiKey, pathname, body) {
+  const res = await fetch(`https://api.openai.com/v1${pathname}`, {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${apiKey}`,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify(body),
+  });
+  const json = await res.json();
+  if (!res.ok) {
+    throw new Error(`OpenAI ${pathname} ${res.status}: ${JSON.stringify(json)}`);
+  }
+  return json;
 }
 
 export function commentaryBody(imageDataUrl, appLabel, situation, wantComment, wantHighlight) {
@@ -89,71 +52,6 @@ export function commentaryBody(imageDataUrl, appLabel, situation, wantComment, w
         ],
       },
     ],
-  };
-}
-
-export async function openaiJson(apiKey, pathname, body) {
-  const res = await fetch(`https://api.openai.com/v1${pathname}`, {
-    method: "POST",
-    headers: {
-      Authorization: `Bearer ${apiKey}`,
-      "Content-Type": "application/json",
-    },
-    body: JSON.stringify(body),
-  });
-  const json = await res.json();
-  if (!res.ok) {
-    throw new Error(`OpenAI ${pathname} ${res.status}: ${JSON.stringify(json)}`);
-  }
-  return json;
-}
-
-export function situationFromDecisions(decisions) {
-  for (const a of decisions.answers ?? []) {
-    if (a?.type === "choice" && a.name === "situation") {
-      return typeof a.choice === "string" ? a.choice : JSON.stringify(a.choice);
-    }
-  }
-  return "unknown";
-}
-
-/** Same thresholds as Rust `interpret_speak_gate`. */
-export function interpretSpeakGate(decisions) {
-  let speakP = 0;
-  let highlightP = 0;
-  let situation = "unknown";
-  let situationConf = 0;
-
-  for (const a of decisions.answers ?? []) {
-    if (a?.type === "predicate" && a.name === "worth_commenting") {
-      speakP = a.probability ?? 0;
-    } else if (a?.type === "predicate" && a.name === "worth_highlighting") {
-      highlightP = a.probability ?? 0;
-    } else if (a?.type === "choice" && a.name === "situation") {
-      situation =
-        typeof a.choice === "string" ? a.choice : String(a.choice ?? "unknown");
-      situationConf = a.confidence ?? 0;
-    } else if (a?.type === "refusal") {
-      return {
-        speak: false,
-        highlight: false,
-        situation: "refused",
-        confidence: 0,
-        reason: "decisions refused",
-      };
-    }
-  }
-
-  const highlight = highlightP >= 0.68 && situation !== "flow";
-  const speak = speakP >= 0.72 && situation !== "flow";
-  return {
-    speak,
-    highlight,
-    situation,
-    confidence: Math.max(situationConf, speakP),
-    reason: speak
-      ? null
-      : `worth_commenting=${speakP.toFixed(2)} worth_highlighting=${highlightP.toFixed(2)} situation=${situation}`,
   };
 }
 
@@ -193,14 +91,6 @@ export function assistantMessageText(entry) {
   }
   const joined = chunks.join("\n").trim();
   return joined || null;
-}
-
-export async function runDecisions(apiKey, imageDataUrl, appLabel, windowTitle) {
-  return openaiJson(
-    apiKey,
-    "/decisions",
-    speakGateBody(imageDataUrl, appLabel, windowTitle),
-  );
 }
 
 export async function runCommentaryResponses(
