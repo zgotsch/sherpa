@@ -1,4 +1,4 @@
-//! Capture backend trait + macOS ScreenCaptureKit implementation.
+//! Capture backend trait + macOS platform backend (SCK preferred, CG fallback).
 
 use thiserror::Error;
 

@@ -11,6 +11,8 @@ pub mod permission;
 
 #[cfg(target_os = "macos")]
 pub mod macos_cg;
+#[cfg(target_os = "macos")]
+pub mod macos_sck;
 
 pub use allowlist::{allowlist_labels, is_allowed};
 pub use backend::{CaptureBackend, CaptureError, PlatformCaptureBackend};

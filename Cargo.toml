@@ -21,9 +21,25 @@ libc = "0.2"
 # Keep CF/CG on the same 0.9/0.23 pair Rune already pulls (avoids duplicate core-foundation).
 core-foundation = "0.9"
 core-graphics = "0.23"
+foreign-types = "0.5"
 objc2 = "0.6"
-objc2-foundation = { version = "0.3", features = ["NSString"] }
+objc2-foundation = { version = "0.3", features = ["NSString", "NSArray", "NSError"] }
 objc2-app-kit = { version = "0.3", features = ["NSWorkspace", "NSRunningApplication", "libc"] }
+objc2-core-foundation = { version = "0.3", default-features = false, features = ["objc2"] }
+objc2-core-graphics = { version = "0.3", default-features = false, features = ["CGImage", "CGWindow", "objc2"] }
+# Prefer ScreenCaptureKit via objc2 bindings (no Swift/Metal bridge crate).
+objc2-screen-capture-kit = { version = "0.3", default-features = false, features = [
+    "std",
+    "alloc",
+    "block2",
+    "libc",
+    "SCShareableContent",
+    "SCStream",
+    "SCScreenshotManager",
+    "objc2-core-foundation",
+    "objc2-core-graphics",
+] }
+block2 = "0.6"
 
 [patch.crates-io]
 wgpu-hal = { git = "https://github.com/anomalyco/rune.git", rev = "5aeff50b6f12fa250a6658939ac82fab9c7cfb10" }

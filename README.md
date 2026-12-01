@@ -13,7 +13,7 @@ Built with **[Rune](https://github.com/anomalyco/rune)** (Rust GPU UI). Not Swif
 | Portrait companion window | Works |
 | Mute / pause / always-on-top | Works (hard-stops capture + network) |
 | Frontmost allowlist gate | Works (NSWorkspace bundle IDs) |
-| Window image capture | Works via CGWindowList (allowlisted PID only) |
+| Window image capture | ScreenCaptureKit preferred; CGWindowList fallback (allowlisted PID only) |
 | Decisions speak/skip | **Pi Durable** `models.classify` (GPT-6 Luna / openai-decisions) |
 | Commentary when speak | GenerationTask inside Durable (Responses fallback) |
 | Attention highlight overlay | Works (transient click-through ring over normalized region) |
@@ -23,7 +23,7 @@ Built with **[Rune](https://github.com/anomalyco/rune)** (Rust GPU UI). Not Swif
 | Agent harness | **Always Pi Durable** (auto-spawned Node sidecar, SQLite) |
 | API key | Keychain (`com.zgotsch.sherpa`) preferred; `OPENAI_API_KEY` env fallback |
 | App bundle | `mise run app` → `dist/Sherpa.app` (`com.zgotsch.sherpa`, ad-hoc signed) |
-| ScreenCaptureKit crate | Not used yet (crate needs newer Metal SDK than macOS 15.5) |
+| ScreenCaptureKit | Preferred via `objc2-screen-capture-kit`; sticky CG fallback on TCC/API hard fail |
 
 Outside the allowlist: **no capture, no network**. Permission denied fails soft (no image upload).
 
@@ -80,7 +80,7 @@ src/ui.rs                   Portrait chrome + privacy pill
 src/coach.rs                Poll → event cadence → capture → CoachBrain
 src/cadence.rs              Focus/title/error-idle/heartbeat triggers + rate limit
 src/harness/                Always Pi Durable client + sidecar supervisor
-src/capture/                Allowlist, NSWorkspace, CGWindowList, TCC helpers
+src/capture/                Allowlist, NSWorkspace, ScreenCaptureKit + CGWindowList, TCC helpers
 src/attention.rs / overlay  Normalized region + transient ring
 src/openai/                 Types + commentary parse
 src/speech.rs               macOS system speech (`say`) for spoken comments

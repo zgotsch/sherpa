@@ -1,9 +1,9 @@
-//! Window-scoped capture via CGWindowList (allowlisted PID/windows only).
+//! Window-scoped capture: ScreenCaptureKit preferred, CGWindowList fallback.
 //!
-//! Prefer ScreenCaptureKit long-term; the current screencapturekit crate needs a newer
-//! Metal/Swift SDK than macOS 15.5 provides. CGWindowListCreateImage remains available here.
+//! Privacy invariant is enforced here: only an allowlisted frontmost PID is imaged.
 
 use std::io::Cursor;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use core_foundation::base::TCFType;
 use core_foundation::dictionary::CFDictionary;
@@ -21,11 +21,15 @@ use png::{BitDepth, ColorType, Encoder};
 
 use crate::attention::ScreenRect;
 
-use super::allowlist::is_allowed;
+use super::allowlist::{is_allowed, AllowedApp};
 use super::backend::{CaptureError, CaptureFrame, FrontmostApp};
 use super::frontmost;
+use super::macos_sck::{self, SckError};
 
 const MAX_EDGE: u32 = 1280;
+
+/// Once SCK hard-fails (TCC / API), stick to CG for the process lifetime.
+static SCK_DISABLED: AtomicBool = AtomicBool::new(false);
 
 #[derive(Default)]
 pub struct MacCaptureBackend {
@@ -68,38 +72,66 @@ impl MacCaptureBackend {
             ));
         };
 
-        let (window_id, title, window_bounds) = pick_window_for_pid(pid).ok_or_else(|| {
-            CaptureError::Unavailable(format!(
-                "no on-screen window for {} (pid {pid})",
-                app.display_name
-            ))
-        })?;
-
-        let cg_image = window::create_image(
-            CGRect::new(&CGPoint::new(0.0, 0.0), &CGSize::new(0.0, 0.0)),
-            kCGWindowListOptionIncludingWindow | kCGWindowListExcludeDesktopElements,
-            window_id,
-            kCGWindowImageBoundsIgnoreFraming | kCGWindowImageNominalResolution,
-        )
-        .ok_or(CaptureError::PermissionDenied)?;
-
-        let width = cg_image.width() as u32;
-        let height = cg_image.height() as u32;
-        if width == 0 || height == 0 {
-            return Err(CaptureError::Unavailable("empty window image".into()));
+        if !SCK_DISABLED.load(Ordering::Relaxed) {
+            match macos_sck::capture_window_for_pid(pid) {
+                Ok(frame) => {
+                    return Ok(Some(CaptureFrame {
+                        app: *app,
+                        window_title: frame.window_title.or(front.window_title),
+                        image_bytes: frame.image_png,
+                        mime: "image/png",
+                        window_bounds: frame.window_bounds,
+                    }));
+                }
+                Err(SckError::Unavailable(_)) => {
+                    SCK_DISABLED.store(true, Ordering::Relaxed);
+                }
+                Err(SckError::Soft(_)) => {
+                    // Fall through to CGWindowList for this frame.
+                }
+            }
         }
 
-        let rgba = cg_image_to_rgba(&cg_image, width, height)?;
-        let png = encode_downscaled_png(&rgba, width, height)?;
-
-        Ok(Some(CaptureFrame {
-            app: *app,
-            window_title: title.or(front.window_title),
-            image_bytes: png,
-            mime: "image/png",
-            window_bounds,
-        }))
+        capture_frame_cg(app, front, pid)
     }
+}
+
+fn capture_frame_cg(
+    app: &AllowedApp,
+    front: FrontmostApp,
+    pid: i32,
+) -> Result<Option<CaptureFrame>, CaptureError> {
+    let (window_id, title, window_bounds) = pick_window_for_pid(pid).ok_or_else(|| {
+        CaptureError::Unavailable(format!(
+            "no on-screen window for {} (pid {pid})",
+            app.display_name
+        ))
+    })?;
+
+    let cg_image = window::create_image(
+        CGRect::new(&CGPoint::new(0.0, 0.0), &CGSize::new(0.0, 0.0)),
+        kCGWindowListOptionIncludingWindow | kCGWindowListExcludeDesktopElements,
+        window_id,
+        kCGWindowImageBoundsIgnoreFraming | kCGWindowImageNominalResolution,
+    )
+    .ok_or(CaptureError::PermissionDenied)?;
+
+    let width = cg_image.width() as u32;
+    let height = cg_image.height() as u32;
+    if width == 0 || height == 0 {
+        return Err(CaptureError::Unavailable("empty window image".into()));
+    }
+
+    let rgba = cg_image_to_rgba(&cg_image, width, height)?;
+    let png = encode_downscaled_png(&rgba, width, height)?;
+
+    Ok(Some(CaptureFrame {
+        app: *app,
+        window_title: title.or(front.window_title),
+        image_bytes: png,
+        mime: "image/png",
+        window_bounds,
+    }))
 }
 
 /// On-screen window title for a PID without capturing pixels.
@@ -190,7 +222,7 @@ fn dict_screen_rect(dict: &CFDictionary) -> Option<ScreenRect> {
     })
 }
 
-fn cg_image_to_rgba(
+pub(crate) fn cg_image_to_rgba(
     image: &core_graphics::image::CGImage,
     width: u32,
     height: u32,
@@ -225,7 +257,11 @@ fn cg_image_to_rgba(
     Ok(rgba)
 }
 
-fn encode_downscaled_png(rgba: &[u8], width: u32, height: u32) -> Result<Vec<u8>, CaptureError> {
+pub(crate) fn encode_downscaled_png(
+    rgba: &[u8],
+    width: u32,
+    height: u32,
+) -> Result<Vec<u8>, CaptureError> {
     let img: RgbaImage = ImageBuffer::from_raw(width, height, rgba.to_vec()).ok_or_else(|| {
         CaptureError::Unavailable("rgba buffer size did not match image dimensions".into())
     })?;
