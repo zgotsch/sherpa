@@ -2,11 +2,18 @@
 
 Long-term coach harness for Sherpa. **Not** a bespoke forever-loop in `coach.rs`.
 
+Decisions + commentary run **inside** Durable:
+
+1. Durable task `sherpa.coach-turn`
+2. OpenAI **Decisions** in the `decide` phase (same thresholds as Rust Direct)
+3. Commentary via **GenerationTask** when speak/highlight wins (Responses API fallback)
+4. Tools `sherpa_decisions` / `sherpa_commentary` share those call sites for model/tool callers
+
 ## Package
 
-- **`@earendil-works/pi-durable`** — durable agent harness (conversations, tasks, resume). Prefer this over plain Pi coding-agent for Sherpa session continuity.
-- Related: `@earendil-works/pi-ai`, `@earendil-works/chord`, SQLite via `@earendil-works/pi-durable/storage/sqlite/node`.
-- Plain **Pi** (`@earendil-works/pi-coding-agent`) is the TUI sibling — useful reference, not Sherpa’s app control plane.
+- **`@earendil-works/pi-durable`** — durable agent harness (conversations, tasks, resume)
+- Related: `@earendil-works/pi-ai`, `@earendil-works/chord`, `@earendil-works/pi-schema`
+- SQLite via `@earendil-works/pi-durable/storage/sqlite/node`
 
 ## Run
 
@@ -25,9 +32,16 @@ export SHERPA_HARNESS=pi-durable
 open ../../dist/Sherpa.app   # or cargo run
 ```
 
-Default Sherpa brain remains `SHERPA_HARNESS=direct` (transitional OpenAI calls in-process).
+## Default vs opt-in (Rust shell)
+
+| Brain | Env | Role |
+|---|---|---|
+| **Direct OpenAI** | `SHERPA_HARNESS=direct` or unset | **Default** — zero-config in-process brain (transitional) |
+| **Pi Durable** | `SHERPA_HARNESS=pi-durable` | **Opt-in / intended architecture** — real coach path once sidecar is up |
 
 ## API
+
+`GET /health` → `{ ok, harness, brain, tools }`
 
 `POST /v1/coach/turn`
 
@@ -49,4 +63,4 @@ Response:
 }
 ```
 
-Each turn is committed into a Durable root conversation (SQLite under `./data/sherpa-coach.sqlite`) so restarts keep pairing context.
+Each turn is a Durable task with SQLite transcript entries (`sherpa.coach.decisions` / `sherpa.coach.commentary`) under `./data/sherpa-coach.sqlite`.

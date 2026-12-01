@@ -1,10 +1,11 @@
 //! Coach “brain” harness boundary.
 //!
-//! Long-term: **Pi Durable** (`@earendil-works/pi-durable`) owns durable conversation/task
-//! state around Decisions + commentary. Direct OpenAI is transitional so the Rune shell
-//! keeps working while the Node sidecar comes online.
+//! **Intended path:** Pi Durable (`SHERPA_HARNESS=pi-durable`) — Decisions + commentary
+//! run inside the Node sidecar as durable task `sherpa.coach-turn` (tools + GenerationTask).
 //!
-//! Select with `SHERPA_HARNESS=direct` (default) or `SHERPA_HARNESS=pi-durable`.
+//! **Default path:** Direct OpenAI (`SHERPA_HARNESS=direct` or unset) — zero-config
+//! in-process brain so `cargo run` / `Sherpa.app` work without starting the sidecar.
+//! Direct is transitional; Durable is the real coach architecture.
 
 use crate::openai::{CoachReply, OpenAiClient, SpeakDecision, decide_and_maybe_comment};
 

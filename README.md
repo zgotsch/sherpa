@@ -19,7 +19,7 @@ Built with **[Rune](https://github.com/anomalyco/rune)** (Rust GPU UI). Not Swif
 | Attention highlight overlay | Works (transient click-through ring over normalized region) |
 | Screen Recording / TCC UX | Works (preflight + prompt, Needs Permission pill, Open Settings / Retry) |
 | Comment cadence | Event triggers (focus / title / error-idle / 3m heartbeat) + ≥25s hard rate limit |
-| Agent harness | `CoachBrain` + Direct OpenAI default; **Pi Durable** sidecar via `SHERPA_HARNESS=pi-durable` |
+| Agent harness | Default **Direct** OpenAI (zero-config); opt-in **Pi Durable** (`SHERPA_HARNESS=pi-durable`) runs Decisions + GenerationTask commentary inside Durable |
 | API key | Keychain (`com.zgotsch.sherpa`) preferred; `OPENAI_API_KEY` env fallback |
 | App bundle | `mise run app` → `dist/Sherpa.app` (`com.zgotsch.sherpa`, ad-hoc signed) |
 | ScreenCaptureKit crate | Not used yet (crate needs newer Metal SDK than macOS 15.5) |
@@ -58,9 +58,12 @@ Grant **Screen Recording** to **Sherpa** in System Settings, then relaunch.
 
 **API key (Keychain):** open the portrait **API key** panel → paste once → **Save to Keychain** → relaunch anytime without shell env. Clear with **Clear Keychain**. `OPENAI_API_KEY` still works as fallback.
 
-### Pi Durable brain (optional)
+### Pi Durable brain (opt-in / intended)
 
-Default brain is in-process Direct OpenAI (`SHERPA_HARNESS=direct`). To route decide/comment through the Durable sidecar:
+| | Env | Notes |
+|---|---|---|
+| **Default** | unset / `SHERPA_HARNESS=direct` | In-process OpenAI Decisions + Responses (transitional, zero-config) |
+| **Intended** | `SHERPA_HARNESS=pi-durable` | Durable task `sherpa.coach-turn`: Decisions phase + GenerationTask commentary |
 
 ```sh
 cd harness/pi-durable && npm install && npm start   # :8787
