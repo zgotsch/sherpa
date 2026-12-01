@@ -1,27 +1,30 @@
-//! Portrait companion UI stubs: mute / pause / always-on-top + placeholder commentary.
-
-#![allow(dead_code)] // Watching/Sending status values land with the capture loop
+//! Portrait companion UI: mute / pause / always-on-top + live commentary + API key.
 
 use std::sync::{Arc, Mutex};
 
 use rune::tok::{self, type_};
-use rune::{Color, Cx, El, WindowHandle, col, el, row, text};
+use rune::{
+    Color, Cx, El, TextEdit, WindowHandle, col, el, row, text, text_input,
+};
 
-use crate::capture::{self, AllowedApp};
+use crate::capture;
+use crate::coach::ControlFlags;
+use crate::secrets::{self, ApiKeySource};
 
 pub const PORTRAIT_SIZE: (f32, f32) = (300.0, 640.0);
 pub const PORTRAIT_MIN: (f32, f32) = (260.0, 480.0);
 pub const PORTRAIT_MAX: (f32, f32) = (360.0, 900.0);
 
 pub const PLACEHOLDER_COMMENT: &str =
-    "You're in the auth middleware — tokens get validated before the handler. \
-     When you're ready, I'll notice the next meaningful focus change.";
+    "Idle until an allowlisted editor is frontmost. I'll stay quiet in flow \
+     and only speak when Decisions says it's worth it.";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PrivacyStatus {
     Idle,
     Watching,
     Sending,
+    NeedsPermission,
     Muted,
     Paused,
 }
@@ -34,7 +37,11 @@ impl PrivacyStatus {
                 Some(name) => format!("Watching {name}"),
                 None => "Watching".into(),
             },
-            Self::Sending => "Sending".into(),
+            Self::Sending => match app {
+                Some(name) => format!("Sending · {name}"),
+                None => "Sending".into(),
+            },
+            Self::NeedsPermission => "Needs Screen Recording".into(),
             Self::Muted => "Muted".into(),
             Self::Paused => "Paused".into(),
         }
@@ -45,6 +52,7 @@ impl PrivacyStatus {
             Self::Idle => t.text_secondary,
             Self::Watching => tok::accent(2, true),
             Self::Sending => tok::accent(0, true),
+            Self::NeedsPermission => tok::accent(1, true),
             Self::Muted | Self::Paused => t.text_secondary,
         }
     }
@@ -57,8 +65,22 @@ pub struct State {
     pub privacy: PrivacyStatus,
     pub comment: String,
     pub api_key_present: bool,
+    pub api_key_source: Option<ApiKeySource>,
+    pub api_key_draft: TextEdit,
+    pub api_key_panel_open: bool,
+    pub api_key_status: String,
     pub last_frontmost: Option<String>,
     pub window: Arc<Mutex<Option<WindowHandle>>>,
+    pub flags: Arc<ControlFlags>,
+}
+
+fn refresh_api_key_presence(s: &mut State) {
+    s.api_key_source = secrets::api_key_source();
+    s.api_key_present = s.api_key_source.is_some();
+}
+
+fn blank_secure_draft() -> TextEdit {
+    TextEdit::new("").secure()
 }
 
 fn toggle_chip(label: &str, on: bool, on_press: impl Fn(&mut State) + 'static) -> El {
@@ -86,6 +108,21 @@ fn toggle_chip(label: &str, on: bool, on_press: impl Fn(&mut State) + 'static) -
         .child(text(label).font(type_::LABEL).color(t.text))
 }
 
+fn action_chip(label: &str, on_press: impl Fn(&mut State) + 'static) -> El {
+    let t = tok::theme(true);
+    el()
+        .px(10.0)
+        .py(6.0)
+        .radius(8.0)
+        .fill(tok::accent(1, true).alpha(0.18))
+        .border(1.0, tok::accent(1, true))
+        .role("button")
+        .label(label)
+        .focusable(true)
+        .on_press(on_press)
+        .child(text(label).font(type_::LABEL).color(t.text))
+}
+
 fn status_pill(s: &State) -> El {
     let t = tok::theme(true);
     let label = s.privacy.label(s.last_frontmost.as_deref());
@@ -97,31 +134,49 @@ fn status_pill(s: &State) -> El {
         .child(text(label).font(type_::LABEL).color(s.privacy.color(&t)))
 }
 
-fn recompute_privacy(s: &mut State) {
+fn sync_privacy_from_toggles(s: &mut State) {
+    s.flags
+        .muted
+        .store(s.muted, std::sync::atomic::Ordering::Relaxed);
+    s.flags
+        .paused
+        .store(s.paused, std::sync::atomic::Ordering::Relaxed);
     s.privacy = if s.muted {
         PrivacyStatus::Muted
     } else if s.paused {
         PrivacyStatus::Paused
+    } else if matches!(s.privacy, PrivacyStatus::NeedsPermission) {
+        PrivacyStatus::NeedsPermission
+    } else if s.last_frontmost.is_some() {
+        PrivacyStatus::Watching
     } else {
         PrivacyStatus::Idle
     };
 }
 
+fn key_hint(s: &State) -> String {
+    match s.api_key_source {
+        Some(ApiKeySource::Keychain) => "API key: Keychain (com.zgotsch.sherpa)".into(),
+        Some(ApiKeySource::Env) => "API key: env OPENAI_API_KEY (Keychain preferred)".into(),
+        None => "API key: missing — paste below or export OPENAI_API_KEY".into(),
+    }
+}
+
 pub fn view(s: &State, _: &mut Cx<State>) -> El {
     let t = tok::theme(true);
-    let allowlist = capture::default_allowlist()
-        .iter()
-        .map(|a: &AllowedApp| a.display_name)
-        .collect::<Vec<_>>()
-        .join(" · ");
+    let allowlist = capture::allowlist_labels().join(" · ");
 
-    let key_hint = if s.api_key_present {
-        "API key: found (env/Keychain stub)"
-    } else {
-        "API key: missing — set OPENAI_API_KEY"
+    let loop_hint = match s.privacy {
+        PrivacyStatus::Sending => "Image leaving machine → Decisions / commentary",
+        PrivacyStatus::Watching => "Allowlisted editor focused · capture armed",
+        PrivacyStatus::NeedsPermission => {
+            "Capture blocked by TCC · no images leave until Screen Recording is on"
+        }
+        PrivacyStatus::Muted | PrivacyStatus::Paused => "Capture + network hard-stopped",
+        PrivacyStatus::Idle => "Outside allowlist · no capture, no network",
     };
 
-    col()
+    let mut root = col()
         .w_full()
         .h_full()
         .padding(16.0)
@@ -145,11 +200,11 @@ pub fn view(s: &State, _: &mut Cx<State>) -> El {
                 .gap(8.0)
                 .child(toggle_chip("Mute", s.muted, |s| {
                     s.muted = !s.muted;
-                    recompute_privacy(s);
+                    sync_privacy_from_toggles(s);
                 }))
                 .child(toggle_chip("Pause", s.paused, |s| {
                     s.paused = !s.paused;
-                    recompute_privacy(s);
+                    sync_privacy_from_toggles(s);
                 }))
                 .child(toggle_chip("On top", s.always_on_top, |s| {
                     s.always_on_top = !s.always_on_top;
@@ -157,6 +212,45 @@ pub fn view(s: &State, _: &mut Cx<State>) -> El {
                         && let Some(handle) = guard.as_ref()
                     {
                         handle.set_always_on_top(s.always_on_top);
+                    }
+                })),
+        );
+
+    if s.privacy == PrivacyStatus::NeedsPermission {
+        root = root.child(
+            row()
+                .w_full()
+                .gap(8.0)
+                .child(action_chip("Open Settings", |_| {
+                    capture::open_screen_recording_settings();
+                }))
+                .child(action_chip("Retry permission", |s| {
+                    let granted = capture::request_screen_recording();
+                    if granted {
+                        s.privacy = if s.last_frontmost.is_some() {
+                            PrivacyStatus::Watching
+                        } else {
+                            PrivacyStatus::Idle
+                        };
+                        s.comment = PLACEHOLDER_COMMENT.into();
+                    } else {
+                        s.privacy = PrivacyStatus::NeedsPermission;
+                        s.comment = capture::PERMISSION_HINT.into();
+                        capture::open_screen_recording_settings();
+                    }
+                })),
+        );
+    }
+
+    root = root
+        .child(
+            row()
+                .w_full()
+                .gap(8.0)
+                .child(toggle_chip("API key", s.api_key_panel_open, |s| {
+                    s.api_key_panel_open = !s.api_key_panel_open;
+                    if !s.api_key_panel_open {
+                        s.api_key_draft = blank_secure_draft();
                     }
                 })),
         )
@@ -179,21 +273,93 @@ pub fn view(s: &State, _: &mut Cx<State>) -> El {
                         )
                         .child(text(s.comment.as_str()).font(type_::BODY).color(t.text)),
                 ),
-        )
-        .child(
+        );
+
+    if s.api_key_panel_open {
+        let faint = t.text_secondary;
+        root = root.child(
             col()
                 .w_full()
-                .gap(4.0)
-                .child(text(key_hint).font(type_::LABEL).color(t.text_secondary))
+                .gap(8.0)
+                .padding(12.0)
+                .radius(10.0)
+                .fill(t.card)
+                .border(1.0, t.card_border)
                 .child(
-                    text(format!("Allowlist: {allowlist}"))
+                    text("OpenAI API key")
                         .font(type_::LABEL)
-                        .color(t.text_secondary),
+                        .color(tok::accent(2, true)),
                 )
                 .child(
-                    text("Capture + Decisions API: stubs (no frames leave yet)")
+                    text("Paste once · saved to Keychain for Sherpa.app relaunches. Never logged.")
+                        .font(type_::LABEL)
+                        .color(faint),
+                )
+                .child(
+                    text_input(&s.api_key_draft, type_::BODY)
+                        .key("api-key")
+                        .single_line()
+                        .secure()
+                        .w_full()
+                        .padding(8.0)
+                        .radius(8.0)
+                        .fill(t.bg)
+                        .border(1.0, t.card_border)
+                        .placeholder("sk-…", faint)
+                        .label("OpenAI API key")
+                        .on_edit(|s: &mut State| &mut s.api_key_draft),
+                )
+                .child(
+                    row()
+                        .w_full()
+                        .gap(8.0)
+                        .child(action_chip("Save to Keychain", |s| {
+                            let draft = s.api_key_draft.text.trim().to_string();
+                            // Clear the field before any fallible work so a paint never keeps it.
+                            s.api_key_draft = blank_secure_draft();
+                            match secrets::save_api_key(&draft) {
+                                Ok(()) => {
+                                    refresh_api_key_presence(s);
+                                    s.api_key_status = "Saved to Keychain.".into();
+                                    s.api_key_panel_open = false;
+                                }
+                                Err(err) => {
+                                    // err is store-status only; draft already cleared.
+                                    s.api_key_status = format!("Save failed: {err}");
+                                }
+                            }
+                        }))
+                        .child(action_chip("Clear Keychain", |s| {
+                            s.api_key_draft = blank_secure_draft();
+                            match secrets::clear_api_key() {
+                                Ok(()) => {
+                                    refresh_api_key_presence(s);
+                                    s.api_key_status = "Keychain item cleared.".into();
+                                }
+                                Err(err) => {
+                                    s.api_key_status = format!("Clear failed: {err}");
+                                }
+                            }
+                        })),
+                )
+                .child(
+                    text(s.api_key_status.as_str())
                         .font(type_::LABEL)
                         .color(t.text_secondary),
                 ),
-        )
+        );
+    }
+
+    root.child(
+        col()
+            .w_full()
+            .gap(4.0)
+            .child(text(key_hint(s)).font(type_::LABEL).color(t.text_secondary))
+            .child(
+                text(format!("Allowlist: {allowlist}"))
+                    .font(type_::LABEL)
+                    .color(t.text_secondary),
+            )
+            .child(text(loop_hint).font(type_::LABEL).color(t.text_secondary)),
+    )
 }

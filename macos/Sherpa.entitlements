@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<!--
+	  Unsandboxed companion. Screen Recording is TCC (System Settings), not an
+	  entitlement. Keep this dict empty unless a future capability needs one.
+	-->
+</dict>
+</plist>

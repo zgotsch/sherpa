@@ -26,6 +26,14 @@ run = [
 description = "Build the release executable"
 run = "cargo build --release"
 
+[tasks.app]
+description = "Build + ad-hoc-sign dist/Sherpa.app (com.zgotsch.sherpa)"
+run = "bash scripts/package-app.sh"
+
+[tasks.package]
+description = "Alias for app — release .app bundle"
+run = "bash scripts/package-app.sh"
+
 [tasks.check]
 description = "Typecheck without opening a window"
 run = "cargo check"

@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CFBundleDevelopmentRegion</key>
+	<string>en</string>
+	<key>CFBundleExecutable</key>
+	<string>sherpa</string>
+	<key>CFBundleIdentifier</key>
+	<string>com.zgotsch.sherpa</string>
+	<key>CFBundleInfoDictionaryVersion</key>
+	<string>6.0</string>
+	<key>CFBundleName</key>
+	<string>Sherpa</string>
+	<key>CFBundlePackageType</key>
+	<string>APPL</string>
+	<key>CFBundleShortVersionString</key>
+	<string>0.1.0</string>
+	<key>CFBundleVersion</key>
+	<string>1</string>
+	<key>LSMinimumSystemVersion</key>
+	<string>15.0</string>
+	<key>NSHighResolutionCapable</key>
+	<true/>
+	<key>NSSupportsAutomaticGraphicsSwitching</key>
+	<true/>
+	<!--
+	  Screen Recording is a TCC category (not a microphone-style usage string).
+	  A stable CFBundleIdentifier is what makes the System Settings toggle stick
+	  once Sherpa is packaged as an .app instead of cargo-run-under-Terminal.
+	-->
+	<key>NSHumanReadableCopyright</key>
+	<string>Copyright © Zach Gotsch</string>
+</dict>
+</plist>

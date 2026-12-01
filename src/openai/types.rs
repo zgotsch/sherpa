@@ -35,6 +35,7 @@ pub struct ChoiceOption {
 
 #[derive(Debug, Clone, Deserialize)]
 pub struct DecisionsResponse {
+    #[allow(dead_code)]
     pub model: String,
     pub answers: Vec<DecisionAnswer>,
 }
@@ -52,6 +53,7 @@ pub enum DecisionAnswer {
         confidence: f64,
     },
     Refusal {
+        #[allow(dead_code)]
         name: Option<String>,
     },
 }
@@ -87,6 +89,14 @@ impl DecisionsRequest {
                         code)? Prefer silence during rapid typing or flow."
                         .into(),
                 },
+                DecisionQuestion::Predicate {
+                    name: "worth_highlighting".into(),
+                    instructions: "Should the companion briefly highlight a region of this \
+                        window (error text, suspicious diff hunk, confusing control flow) to \
+                        draw the engineer's eye? Prefer no highlight during flow or when \
+                        nothing specific stands out."
+                        .into(),
+                },
                 DecisionQuestion::Choice {
                     name: "situation".into(),
                     instructions: "Classify the user's current coding situation.".into(),
@@ -113,7 +123,23 @@ impl DecisionsRequest {
         }
     }
 
+    #[cfg(test)]
     pub fn to_json(&self) -> Result<String, serde_json::Error> {
         serde_json::to_string_pretty(self)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn to_json_round_trips_model_name() {
+        let req = DecisionsRequest::speak_gate("data:image/png;base64,x", "Zed", None);
+        let Ok(json) = req.to_json() else {
+            panic!("speak-gate JSON should serialize");
+        };
+        assert!(json.contains("gpt-6-luna"));
+        assert!(json.contains("worth_highlighting"));
     }
 }
