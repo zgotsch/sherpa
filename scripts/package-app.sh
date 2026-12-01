@@ -53,6 +53,11 @@ if [[ ! -f "$SIDE_DST/src/server.mjs" ]]; then
   exit 1
 fi
 
+# Stamp the git tip so dogfood can tell a stale bundle from current main.
+# Must land before codesign so the signature covers Resources/GIT_SHA.
+GIT_SHA="$(git -C "$ROOT" rev-parse --short HEAD 2>/dev/null || echo unknown)"
+printf '%s\n' "$GIT_SHA" > "$APP/Contents/Resources/GIT_SHA"
+
 if [[ -f "$ROOT/macos/Sherpa.entitlements" ]]; then
   echo "→ ad-hoc codesign (with entitlements)"
   codesign --force --deep --sign - \
@@ -71,12 +76,15 @@ echo
 echo "Sherpa.app ready"
 echo "  path:      $APP"
 echo "  bundle id: $BUNDLE_ID"
+echo "  git sha:   $GIT_SHA"
+echo "  sidecar:   $SIDE_DST"
 echo "  launch:    open \"$APP\""
-echo "  or:        open -a \"$APP\""
+echo "  or:        mise run app && open dist/Sherpa.app"
 echo
 echo "First launch: grant Screen Recording to Sherpa in"
 echo "  System Settings → Privacy & Security → Screen Recording"
 echo "Then relaunch (TCC attaches to $BUNDLE_ID, not Terminal)."
 echo
 echo "Coach brain is always Pi Durable (sidecar auto-spawned; needs Node >=22)."
-echo "Zero-config: Keychain API key + open this app (no SHERPA_HARNESS)."
+echo "API key: Keychain (preferred) or gitignored ~/projects/sherpa/.env for dogfood."
+echo "If the portrait still shows Mute, you are on a stale build — re-run mise run app."

@@ -18,7 +18,7 @@ use crate::overlay::AttentionOverlay;
 use crate::portrait;
 use crate::secrets;
 use crate::speech;
-use crate::ui::{PrivacyStatus, State};
+use crate::ui::{self, PrivacyStatus, State};
 
 /// Shared pause flag toggled by the UI / tray, read by the coach thread.
 ///
@@ -166,8 +166,20 @@ fn run_loop(
         eprintln!("sherpa: cadence trigger={trigger:?}");
 
         let Some(api_key) = secrets::resolve_api_key() else {
-            // Stay watching; UI already shows missing-key hint. Don't burn the event forever —
-            // note the attempt so we wait for the next meaningful change / heartbeat.
+            // Visible failure: Watching + idle Lead looked "broken" when the key was
+            // missing (stale .app / .env not loaded). Surface it in Lead + open the panel.
+            eprintln!("sherpa: cadence fired but no API key (Keychain or .env)");
+            handle.update(|s, _| {
+                s.api_key_source = secrets::api_key_source();
+                s.api_key_present = s.api_key_source.is_some();
+                s.api_key_panel_open = true;
+                s.api_key_status =
+                    "Missing API key — Save to Keychain or put OPENAI_API_KEY in .env".into();
+                s.comment =
+                    "I can see the editor, but I need an OpenAI API key before I can coach. \
+                     Paste one below → Save to Keychain (or use a gitignored .env)."
+                        .into();
+            });
             cadence.note_decide_attempted(now);
             continue;
         };
@@ -259,7 +271,21 @@ fn run_loop(
                         });
                         eprintln!("sherpa: spoke ({situation:?}): {text}");
                     }
-                    SpeakDecision::Skip { .. } => {
+                    SpeakDecision::Skip { reason, .. } => {
+                        let reason = reason.clone();
+                        eprintln!("sherpa: decisions skip ({reason})");
+                        handle.update(move |s, _| {
+                            // Replace idle boilerplate so Watching + silent Lead isn't mistaken
+                            // for a dead coach loop.
+                            if s.comment.trim() == ui::PLACEHOLDER_COMMENT.trim()
+                                || s.comment.starts_with("Idle until")
+                                || s.comment.starts_with("I can see the editor, but I need")
+                            {
+                                s.comment = format!(
+                                    "Watching — staying quiet ({reason}). I'll speak when Decisions says it's worth it."
+                                );
+                            }
+                        });
                         set_status(
                             &handle,
                             &mut last_status_key,

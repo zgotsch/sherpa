@@ -14,50 +14,64 @@ pub enum ApiKeySource {
     Env,
 }
 
-/// Load gitignored `.env` from the project cwd (and parents) into the process env.
+/// Load gitignored `.env` into the process env (never logs values).
 ///
-/// Existing variables win (never overwrite). Values are never logged. Safe no-op when
-/// no `.env` is present. Intended for local `cargo run` dogfood; packaged apps should
-/// prefer Keychain.
+/// Search order (first hit wins; existing process env vars are never overwritten):
+/// 1. `cwd` and parents
+/// 2. executable directory and parents (covers `dist/Sherpa.app/.../MacOS` → repo `.env`)
+/// 3. `$HOME/projects/sherpa/.env` (documented dogfood path)
+/// 4. `$HOME/Library/Application Support/com.zgotsch.sherpa/.env`
+///
+/// Packaged apps should still prefer Keychain; this unblocks `open dist/Sherpa.app`
+/// when the key only lives in a local `.env`.
 pub fn load_dotenv() {
     let Some(path) = find_dotenv() else {
+        eprintln!("sherpa: no .env found (Keychain or OPENAI_API_KEY still work)");
         return;
     };
     let Ok(text) = std::fs::read_to_string(&path) else {
+        eprintln!("sherpa: could not read {}", path.display());
         return;
     };
     apply_dotenv(&text);
+    // Path only — never the secret.
+    eprintln!("sherpa: loaded dotenv from {}", path.display());
 }
 
 fn find_dotenv() -> Option<PathBuf> {
-    let mut dir = std::env::current_dir().ok()?;
-    for _ in 0..6 {
+    if let Ok(cwd) = std::env::current_dir()
+        && let Some(found) = walk_for_dotenv(Some(cwd.as_path()), 8)
+    {
+        return Some(found);
+    }
+    if let Ok(exe) = std::env::current_exe()
+        && let Some(found) = walk_for_dotenv(exe.parent(), 10)
+    {
+        return Some(found);
+    }
+    if let Some(home) = std::env::var_os("HOME").map(PathBuf::from) {
+        for rel in [
+            "projects/sherpa/.env",
+            "Library/Application Support/com.zgotsch.sherpa/.env",
+        ] {
+            let candidate = home.join(rel);
+            if candidate.is_file() {
+                return Some(candidate);
+            }
+        }
+    }
+    None
+}
+
+fn walk_for_dotenv(start: Option<&std::path::Path>, max_up: usize) -> Option<PathBuf> {
+    let mut dir = start?.to_path_buf();
+    for _ in 0..max_up {
         let candidate = dir.join(".env");
         if candidate.is_file() {
             return Some(candidate);
         }
         if !dir.pop() {
             break;
-        }
-    }
-    // Also try beside the executable (useful when launched from a different cwd).
-    if let Ok(exe) = std::env::current_exe()
-        && let Some(parent) = exe.parent()
-    {
-        let candidate = parent.join(".env");
-        if candidate.is_file() {
-            return Some(candidate);
-        }
-        // cargo run: target/debug/sherpa → walk up to repo root for .env
-        let mut dir = parent.to_path_buf();
-        for _ in 0..5 {
-            let candidate = dir.join(".env");
-            if candidate.is_file() {
-                return Some(candidate);
-            }
-            if !dir.pop() {
-                break;
-            }
         }
     }
     None
@@ -157,6 +171,7 @@ pub fn clear_api_key() -> Result<(), String> {
 }
 
 #[cfg(test)]
+#[allow(clippy::expect_used)]
 mod tests {
     use super::*;
 
@@ -174,6 +189,26 @@ mod tests {
             "existing env must win"
         );
         unsafe { std::env::remove_var(marker) };
+    }
+
+    #[test]
+    fn walk_for_dotenv_finds_nested_app_layout() {
+        let tmp = std::env::temp_dir().join(format!(
+            "sherpa-dotenv-{}",
+            std::process::id()
+        ));
+        let macos = tmp
+            .join("dist")
+            .join("Sherpa.app")
+            .join("Contents")
+            .join("MacOS");
+        let _ = std::fs::remove_dir_all(&tmp);
+        std::fs::create_dir_all(&macos).expect("mkdir");
+        let env_path = tmp.join(".env");
+        std::fs::write(&env_path, "SHERPA_DOTENV_WALK=1\n").expect("write");
+        let found = walk_for_dotenv(Some(macos.as_path()), 10).expect("found");
+        assert_eq!(found, env_path);
+        let _ = std::fs::remove_dir_all(&tmp);
     }
 
     #[test]

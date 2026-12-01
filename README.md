@@ -43,9 +43,11 @@ Outside the allowlist: **no capture, no network**. Permission denied fails soft 
 cd ~/projects/sherpa
 mise install
 # once: paste key in the portrait API key panel → Save to Keychain
-# (or export OPENAI_API_KEY=sk-... for a one-shot shell run)
+# (dogfood: gitignored .env with OPENAI_API_KEY — loaded even under `open .app`)
 mise run app                 # packages + bundles pi-durable under Resources
 open dist/Sherpa.app
+# if portrait still shows Mute, rebuild — stale bundles predate SHE-18
+# cat dist/Sherpa.app/Contents/Resources/GIT_SHA
 ```
 
 Grant **Screen Recording** to **Sherpa**, then relaunch. No `SHERPA_HARNESS`.
