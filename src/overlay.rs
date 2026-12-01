@@ -1,15 +1,17 @@
 //! Transient attention overlay: a click-through ring over a screen region.
+//!
+//! Features: F9 (attention highlight).
 
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 
 use rune::{
-    Color, Cx, DisplayTarget, El, KeyPolicy, OverlayHandle, OverlayInput, OverlayLevel,
-    OverlayOptions, OverlayPlacement, OverlaySpec, el,
+    Color, Cx, DisplayTarget, El, KeyPolicy, NativeDisplayId, OverlayHandle, OverlayInput,
+    OverlayLevel, OverlayOptions, OverlayPlacement, OverlaySpec, el,
 };
 
-use crate::attention::{ATTENTION_TTL, ScreenRect};
+use crate::attention::{ATTENTION_TTL, OverlayTarget, ScreenRect, active_displays};
 use crate::ui::State;
 
 #[derive(Debug, Clone, Copy, Default)]
@@ -84,12 +86,20 @@ impl AttentionOverlay {
         self.handle.hide();
     }
 
-    /// Show a ring over `rect` (desktop points, top-left origin) for [`ATTENTION_TTL`].
+    /// Show a ring over `rect` (global desktop points, top-left of primary, Y down)
+    /// for [`ATTENTION_TTL`]. Targets the display that owns most of the rect so Rune
+    /// places with display-local coords and the correct backing scale.
     pub fn highlight(&self, rect: ScreenRect) {
         let padded = rect.padded(10.0);
-        let (x, y, width, height) = padded.as_overlay_placement();
+        let target = OverlayTarget::for_global_rect(padded, &active_displays());
+        let (x, y, width, height) = target.local_rect.as_overlay_placement();
         let ticket = self.generation.fetch_add(1, Ordering::SeqCst) + 1;
 
+        let display = match target.display_id {
+            Some(id) => DisplayTarget::Native(NativeDisplayId::MacOS(id)),
+            None => DisplayTarget::Primary,
+        };
+        self.handle.set_display(display);
         self.handle.set_placement(Some(OverlayPlacement::Rect {
             x,
             y,

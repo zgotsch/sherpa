@@ -19,7 +19,7 @@ use image::imageops::FilterType;
 use image::{ImageBuffer, ImageFormat, RgbaImage};
 use png::{BitDepth, ColorType, Encoder};
 
-use crate::attention::ScreenRect;
+use crate::attention::{QuartzRect, ScreenRect};
 
 use super::allowlist::{is_allowed, AllowedApp};
 use super::backend::{CaptureError, CaptureFrame, FrontmostApp};
@@ -199,7 +199,7 @@ fn dict_string(dict: &CFDictionary, key: &str) -> Option<String> {
 }
 
 /// `kCGWindowBounds` is Quartz global space (origin bottom-left of primary). Convert to
-/// top-left-origin desktop points so Rune `OverlayPlacement::Rect` lands correctly.
+/// top-left-origin desktop points so Rune placement / display targeting land correctly.
 fn dict_screen_rect(dict: &CFDictionary) -> Option<ScreenRect> {
     let key = CFString::new("kCGWindowBounds");
     let value = dict.find(key.as_CFTypeRef())?;
@@ -210,16 +210,9 @@ fn dict_screen_rect(dict: &CFDictionary) -> Option<ScreenRect> {
     let y = dict_f64(&bounds, "Y")? as f32;
     let width = dict_f64(&bounds, "Width")? as f32;
     let height = dict_f64(&bounds, "Height")? as f32;
-    if width <= 1.0 || height <= 1.0 {
-        return None;
-    }
+    let quartz = QuartzRect::new(x, y, width, height)?;
     let main_h = CGDisplay::main().bounds().size.height as f32;
-    Some(ScreenRect {
-        x,
-        y: main_h - y - height,
-        width,
-        height,
-    })
+    Some(quartz.to_desktop(main_h))
 }
 
 pub(crate) fn cg_image_to_rgba(

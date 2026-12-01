@@ -17,7 +17,7 @@ use objc2_screen_capture_kit::{
     SCContentFilter, SCScreenshotManager, SCShareableContent, SCStreamConfiguration, SCWindow,
 };
 
-use crate::attention::ScreenRect;
+use crate::attention::{QuartzRect, ScreenRect};
 
 use super::macos_cg::{cg_image_to_rgba, encode_downscaled_png};
 
@@ -229,22 +229,16 @@ fn pick_window_for_pid(content: &SCShareableContent, pid: i32) -> Option<Retaine
 }
 
 fn screen_rect_from_cgrect(frame: objc2_core_foundation::CGRect) -> Option<ScreenRect> {
-    let x = frame.origin.x as f32;
-    let y = frame.origin.y as f32;
-    let width = frame.size.width as f32;
-    let height = frame.size.height as f32;
-    if width <= 1.0 || height <= 1.0 {
-        return None;
-    }
     // SCWindow.frame is Quartz global space (origin bottom-left of primary), same as
     // kCGWindowBounds — convert to top-left desktop points for the overlay.
+    let quartz = QuartzRect::new(
+        frame.origin.x as f32,
+        frame.origin.y as f32,
+        frame.size.width as f32,
+        frame.size.height as f32,
+    )?;
     let main_h = CGDisplay::main().bounds().size.height as f32;
-    Some(ScreenRect {
-        x,
-        y: main_h - y - height,
-        width,
-        height,
-    })
+    Some(quartz.to_desktop(main_h))
 }
 
 fn looks_like_hard_failure(msg: &str) -> bool {
