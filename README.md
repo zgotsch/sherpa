@@ -24,7 +24,8 @@ Built with **[Rune](https://github.com/anomalyco/rune)** (Rust GPU UI). Not Swif
 | API key | Keychain (`com.zgotsch.sherpa`) preferred; `OPENAI_API_KEY` env fallback |
 | App bundle | `mise run app` → `dist/Sherpa.app` (`com.zgotsch.sherpa`, ad-hoc signed) |
 | ScreenCaptureKit | Preferred via `objc2-screen-capture-kit`; sticky CG fallback on TCC/API hard fail |
-| CI | GitHub Actions on `macos-latest`: `cargo test` + `clippy -D warnings` |
+| CI | GitHub Actions on `macos-latest`: `cargo test` + `clippy -D warnings` + `smoke-fake` |
+| Feature map / tests | Tier A cargo tags (F5/F7/F10/F11) + `mise run smoke-fake` (no live OpenAI) |
 
 Outside the allowlist: **no capture, no network**. Permission denied fails soft (no image upload).
 
@@ -66,7 +67,11 @@ mise run snap
 mise run app
 ```
 
-GitHub Actions (`.github/workflows/ci.yml`) runs the same `cargo test` / clippy pair on a macOS runner (ScreenCaptureKit + objc), after `npm ci` in `harness/pi-durable` for the sidecar health test.
+GitHub Actions (`.github/workflows/ci.yml`) runs `cargo test` / clippy / `smoke-fake` on a macOS runner (ScreenCaptureKit + objc), after `npm ci` in `harness/pi-durable` for the sidecar health test.
+
+```sh
+mise run smoke-fake   # fake capture + Decisions; writes dist/smoke/report.md
+```
 
 ## Allowlist (bundle IDs)
 

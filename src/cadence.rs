@@ -251,6 +251,7 @@ fn title_looks_like_error(title: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
+    //! Features: F5 (allowlist focus), F6 (cadence / rate limit).
     use super::*;
 
     fn snap(bundle: &str, title: Option<&str>) -> FocusSnapshot {

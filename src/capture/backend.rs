@@ -1,4 +1,6 @@
 //! Capture backend trait + macOS platform backend (SCK preferred, CG fallback).
+//!
+//! Features: F5 (allowlist), F10/F11 (mute/pause ⇒ Halted).
 
 use thiserror::Error;
 
@@ -96,17 +98,40 @@ mod tests {
     use super::*;
 
     #[test]
-    fn halt_flags_short_circuit() {
-        #[cfg(target_os = "macos")]
-        let backend = PlatformCaptureBackend::with_halt_flags(false, true);
+    fn f10_f11_halt_flags_short_circuit() {
+        for (muted, paused) in [(true, false), (false, true), (true, true)] {
+            #[cfg(target_os = "macos")]
+            let backend = PlatformCaptureBackend::with_halt_flags(muted, paused);
+            #[cfg(not(target_os = "macos"))]
+            let backend = PlatformCaptureBackend { muted, paused };
+            assert!(
+                matches!(
+                    CaptureBackend::capture_allowlisted_frontmost(&backend),
+                    Err(CaptureError::Halted)
+                ),
+                "muted={muted} paused={paused}"
+            );
+        }
+    }
+
+    #[test]
+    fn f10_unmuted_unpaused_is_not_halt_short_circuit_on_stub() {
         #[cfg(not(target_os = "macos"))]
-        let backend = PlatformCaptureBackend {
-            paused: true,
-            muted: false,
-        };
-        assert!(matches!(
-            CaptureBackend::capture_allowlisted_frontmost(&backend),
-            Err(CaptureError::Halted)
-        ));
+        {
+            let backend = PlatformCaptureBackend {
+                muted: false,
+                paused: false,
+            };
+            assert!(matches!(
+                CaptureBackend::capture_allowlisted_frontmost(&backend),
+                Err(CaptureError::Unavailable(_))
+            ));
+        }
+        #[cfg(target_os = "macos")]
+        {
+            // On macOS the path continues past halt into permission/frontmost — just
+            // assert constructing unmuted flags does not panic.
+            let _ = PlatformCaptureBackend::with_halt_flags(false, false);
+        }
     }
 }

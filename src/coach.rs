@@ -1,4 +1,6 @@
 //! Background coach loop: allowlist gate → event cadence → capture → Decisions.
+//!
+//! Features: F5 (allowlist), F6 (cadence), F7 (comment), F8 (speech), F10/F11 (mute/pause).
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
@@ -31,6 +33,11 @@ impl ControlFlags {
 
     pub fn paused(&self) -> bool {
         self.paused.load(Ordering::Relaxed)
+    }
+
+    /// Outbound capture/network must not run while muted or paused.
+    pub fn blocks_outbound(&self) -> bool {
+        self.muted() || self.paused()
     }
 }
 
@@ -309,4 +316,24 @@ fn set_status(
             s.last_frontmost = None;
         }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn f10_f11_control_flags_block_outbound() {
+        let flags = ControlFlags::default();
+        assert!(!flags.blocks_outbound());
+
+        flags.muted.store(true, Ordering::Relaxed);
+        assert!(flags.blocks_outbound());
+        assert!(flags.muted());
+
+        flags.muted.store(false, Ordering::Relaxed);
+        flags.paused.store(true, Ordering::Relaxed);
+        assert!(flags.blocks_outbound());
+        assert!(flags.paused());
+    }
 }

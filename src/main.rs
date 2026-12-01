@@ -11,6 +11,7 @@ mod harness;
 mod openai;
 mod overlay;
 mod secrets;
+mod smoke_fake;
 mod speech;
 mod ui;
 
@@ -45,6 +46,11 @@ fn placeholder_state() -> State {
 }
 
 fn main() {
+    let args: Vec<String> = std::env::args().collect();
+    if args.iter().any(|a| a == "--smoke-fake") {
+        std::process::exit(smoke_fake::run());
+    }
+
     let window: Arc<Mutex<Option<WindowHandle>>> = Arc::new(Mutex::new(None));
     let window_for_ready = Arc::clone(&window);
     let flags = Arc::new(ControlFlags::default());

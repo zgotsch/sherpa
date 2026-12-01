@@ -1,4 +1,6 @@
 //! Frontmost-app allowlist for capture gating.
+//!
+//! Features: F5 (allowlist gate — no capture / no OpenAI off-list).
 
 /// A coding app we are willing to image.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -50,4 +52,32 @@ pub fn allowlist_labels() -> Vec<&'static str> {
         .iter()
         .map(|a| a.display_name)
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn f5_known_editors_are_allowed_case_insensitive() {
+        for id in [
+            "dev.zed.Zed",
+            "DEV.ZED.ZED",
+            "com.microsoft.VSCode",
+            "com.anysphere.cursor",
+            "com.todesktop.230313mzl4w4u92",
+        ] {
+            assert!(
+                is_allowed(id).is_some(),
+                "expected {id} on allowlist"
+            );
+        }
+    }
+
+    #[test]
+    fn f5_unknown_apps_are_rejected() {
+        for id in ["com.apple.Safari", "com.spotify.client", ""] {
+            assert!(is_allowed(id).is_none(), "expected {id} off allowlist");
+        }
+    }
 }

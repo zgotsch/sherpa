@@ -43,7 +43,14 @@ jobs:
         run: npm ci
 
       - name: cargo test
-        run: cargo test
+        run: |
+          # Pin sidecar spawn to setup-node's binary (first `node` on PATH after setup).
+          export SHERPA_NODE="$(command -v node)"
+          echo "SHERPA_NODE=$SHERPA_NODE $($SHERPA_NODE -v)"
+          cargo test
 
       - name: cargo clippy
         run: cargo clippy --all-targets -- -D warnings
+
+      - name: smoke-fake
+        run: cargo run -- --smoke-fake

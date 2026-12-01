@@ -1,4 +1,6 @@
 //! Parse GenerationTask / Responses commentary JSON into a coach reply.
+//!
+//! Features: F7 (comment text), F9 (optional attention region).
 
 use serde::Deserialize;
 use serde_json::Value;

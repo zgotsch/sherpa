@@ -59,7 +59,7 @@ impl CoachBrain for PiDurableBrain {
         let gate = value
             .get("gate")
             .ok_or_else(|| format!("pi-durable response missing gate: {value}"))?;
-        let decision = speak_decision_from_gate(gate)?;
+        let decision = SpeakDecision::from_gate_json(gate)?;
         if !decision.wants_comment() && !decision.wants_highlight() {
             return Ok((decision, None));
         }
@@ -74,41 +74,5 @@ impl CoachBrain for PiDurableBrain {
                 r
             });
         Ok((decision, reply))
-    }
-}
-
-fn speak_decision_from_gate(gate: &serde_json::Value) -> Result<SpeakDecision, String> {
-    let speak = gate
-        .get("speak")
-        .and_then(|v| v.as_bool())
-        .ok_or_else(|| format!("gate.speak missing: {gate}"))?;
-    let highlight = gate
-        .get("highlight")
-        .and_then(|v| v.as_bool())
-        .unwrap_or(false);
-    let situation = gate
-        .get("situation")
-        .and_then(|v| v.as_str())
-        .unwrap_or("unknown")
-        .to_string();
-    let confidence = gate
-        .get("confidence")
-        .and_then(|v| v.as_f64())
-        .unwrap_or(0.0);
-    if speak {
-        Ok(SpeakDecision::Speak {
-            situation,
-            confidence,
-            highlight,
-        })
-    } else {
-        Ok(SpeakDecision::Skip {
-            reason: gate
-                .get("reason")
-                .and_then(|v| v.as_str())
-                .unwrap_or("skip")
-                .to_string(),
-            highlight,
-        })
     }
 }

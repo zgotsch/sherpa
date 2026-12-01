@@ -1,4 +1,7 @@
 //! Speak/skip gate types. Live gating is sidecar `models.classify` (`gateFromClassify`).
+//!
+//! Features: F7 (tech-lead comment), F9 (attention when highlight), F10/F11 (mute/pause
+//! consume this gate only when outbound I/O is allowed).
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum SpeakDecision {
@@ -24,6 +27,43 @@ impl SpeakDecision {
 
     pub fn wants_comment(&self) -> bool {
         matches!(self, Self::Speak { .. })
+    }
+
+    /// Parse sidecar `gate` JSON from `models.classify` / `gateFromClassify`.
+    pub fn from_gate_json(gate: &serde_json::Value) -> Result<Self, String> {
+        let speak = gate
+            .get("speak")
+            .and_then(|v| v.as_bool())
+            .ok_or_else(|| format!("gate.speak missing: {gate}"))?;
+        let highlight = gate
+            .get("highlight")
+            .and_then(|v| v.as_bool())
+            .unwrap_or(false);
+        let situation = gate
+            .get("situation")
+            .and_then(|v| v.as_str())
+            .unwrap_or("unknown")
+            .to_string();
+        let confidence = gate
+            .get("confidence")
+            .and_then(|v| v.as_f64())
+            .unwrap_or(0.0);
+        if speak {
+            Ok(Self::Speak {
+                situation,
+                confidence,
+                highlight,
+            })
+        } else {
+            Ok(Self::Skip {
+                reason: gate
+                    .get("reason")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("skip")
+                    .to_string(),
+                highlight,
+            })
+        }
     }
 }
 
@@ -184,5 +224,28 @@ mod tests {
             SpeakDecision::Skip { highlight: true, .. } => {}
             other => panic!("expected silent highlight, got {other:?}"),
         }
+    }
+
+    #[test]
+    fn f7_gate_json_speak_and_skip_round_trip() {
+        let speak = SpeakDecision::from_gate_json(&serde_json::json!({
+            "speak": true,
+            "highlight": true,
+            "situation": "stuck",
+            "confidence": 0.91
+        }))
+        .unwrap_or_else(|e| panic!("{e}"));
+        assert!(speak.wants_comment());
+        assert!(speak.wants_highlight());
+
+        let skip = SpeakDecision::from_gate_json(&serde_json::json!({
+            "speak": false,
+            "highlight": false,
+            "reason": "flow",
+            "situation": "flow"
+        }))
+        .unwrap_or_else(|e| panic!("{e}"));
+        assert!(!skip.wants_comment());
+        assert!(!skip.wants_highlight());
     }
 }

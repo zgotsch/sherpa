@@ -62,7 +62,8 @@ const harness = await Harness.open(
 const root = await harness.root(context, {
   agent: {
     model: { provider: "openai", modelId: "gpt-4.1-mini" },
-    extensions: ["codemode", "sherpa-coach"],
+    // pi-durable `configure` maps extension lists via `.name` (string[] → undefined → Chord crash).
+    extensions: [{ name: "codemode" }, { name: "sherpa-coach" }],
   },
 });
 

@@ -38,6 +38,14 @@ run = "bash scripts/package-app.sh"
 description = "Typecheck without opening a window"
 run = "cargo check"
 
+[tasks.smoke-fake]
+description = "Tier B fake capture/Decisions smoke (no live OpenAI)"
+run = "cargo run -- --smoke-fake"
+
 [tasks.ci]
 description = "Everything CI would run locally"
-depends = ["lint", "build"]
+depends = ["lint"]
+run = [
+  "cargo test",
+  "cargo run -- --smoke-fake",
+]
