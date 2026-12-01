@@ -3,11 +3,8 @@
 <plist version="1.0">
 <dict>
 	<!--
-	  Keep Sherpa unsandboxed for week-one. Screen Recording is granted via TCC
-	  (System Settings → Privacy & Security → Screen Recording), not an entitlement.
-	  App Sandbox would require a different capture path and more TCC plumbing.
+	  Unsandboxed companion. Screen Recording is TCC (System Settings), not an
+	  entitlement. Keep this dict empty unless a future capability needs one.
 	-->
-	<key>com.apple.security.app-sandbox</key>
-	<false/>
 </dict>
 </plist>
