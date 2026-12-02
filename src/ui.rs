@@ -15,7 +15,8 @@
 use std::sync::{Arc, Mutex};
 
 use rune::{
-    ChromeInsets, Color, Cx, El, Icon, TextEdit, WindowHandle, col, el, icon, row, text, text_input,
+    AppHandle, ChromeInsets, Color, Cx, El, Icon, TextEdit, WindowHandle, col, el, icon, row, text,
+    text_input,
 };
 
 use crate::theme::{self, ty};
@@ -30,6 +31,19 @@ use crate::secrets::{self, ApiKeySource};
 use crate::settings::SettingsBridge;
 use crate::store::{self, YourPlace};
 use crate::tray::StatusTray;
+
+static PORTRAIT_APP: Mutex<Option<AppHandle<State>>> = Mutex::new(None);
+
+/// Bind the live portrait handle so editor AX work can run off the UI thread.
+pub fn bind_portrait_app(handle: AppHandle<State>) {
+    if let Ok(mut slot) = PORTRAIT_APP.lock() {
+        *slot = Some(handle);
+    }
+}
+
+fn portrait_app() -> Option<AppHandle<State>> {
+    PORTRAIT_APP.lock().ok().and_then(|g| g.clone())
+}
 
 pub const PORTRAIT_SIZE: (f32, f32) = (372.0, 640.0);
 pub const PORTRAIT_MIN: (f32, f32) = (320.0, 480.0);
@@ -475,21 +489,7 @@ fn jump_ctx(s: &State) -> editor_bridge::JumpContext {
     editor_bridge::JumpContext::new(s.paused, s.last_editor_pid)
 }
 
-pub(crate) fn action_show_line(s: &mut State) {
-    if !interactions::open_has_line(s.ix.open.as_ref()) {
-        // Hidden/disabled path — never a silent success.
-        return;
-    }
-    // Ring re-show is UI-only; AX reads still respect pause inside the bridge.
-    let ring_reshown = if !s.paused
-        && let Some(ring) = s.ix.last_ring
-        && let Some(overlay) = s.attention.as_ref()
-    {
-        overlay.highlight(ring);
-        true
-    } else {
-        false
-    };
+fn apply_show_line_result(s: &mut State, ring_reshown: bool) {
     let ctx = jump_ctx(s);
     if let Some(notice) = interactions::show_line(&mut s.ix, editor_bridge::bridge(), ctx) {
         let notice = if ring_reshown {
@@ -508,16 +508,56 @@ pub(crate) fn action_show_line(s: &mut State) {
         } else {
             notice
         };
-        // Keep jump_notice on the card in sync with what we surface.
         s.ix.jump_notice = Some(notice.clone());
         s.set_notice(notice);
     }
 }
 
+pub(crate) fn action_show_line(s: &mut State) {
+    if !interactions::open_has_line(s.ix.open.as_ref()) {
+        // Hidden/disabled path — never a silent success.
+        return;
+    }
+    // Ring re-show is UI-only; AX reads still respect pause inside the bridge.
+    let ring_reshown = if !s.paused
+        && let Some(ring) = s.ix.last_ring
+        && let Some(overlay) = s.attention.as_ref()
+    {
+        overlay.highlight(ring);
+        true
+    } else {
+        false
+    };
+    if let Some(handle) = portrait_app() {
+        // Activate-wait + AX must not block the UI thread.
+        std::thread::spawn(move || {
+            handle.update(move |s, _| {
+                apply_show_line_result(s, ring_reshown);
+            });
+        });
+    } else {
+        apply_show_line_result(s, ring_reshown);
+    }
+}
+
 pub(crate) fn action_back_from_jump(s: &mut State) {
-    let ctx = jump_ctx(s);
-    if let Some(notice) = interactions::back_from_jump(&mut s.ix, editor_bridge::bridge(), ctx) {
-        s.set_notice(notice);
+    if let Some(handle) = portrait_app() {
+        std::thread::spawn(move || {
+            handle.update(|s, _| {
+                let ctx = jump_ctx(s);
+                if let Some(notice) =
+                    interactions::back_from_jump(&mut s.ix, editor_bridge::bridge(), ctx)
+                {
+                    s.set_notice(notice);
+                }
+            });
+        });
+    } else {
+        let ctx = jump_ctx(s);
+        if let Some(notice) = interactions::back_from_jump(&mut s.ix, editor_bridge::bridge(), ctx)
+        {
+            s.set_notice(notice);
+        }
     }
 }
 
@@ -534,14 +574,42 @@ pub(crate) fn action_dismiss_or_decline(s: &mut State) {
 }
 
 pub(crate) fn action_allow_edit(s: &mut State) {
-    if let Some(note) = interactions::allow_edit(&mut s.ix, editor_bridge::bridge()) {
-        s.set_notice(note);
+    if let Some(handle) = portrait_app() {
+        std::thread::spawn(move || {
+            handle.update(|s, _| {
+                let ctx = jump_ctx(s);
+                if let Some(note) =
+                    interactions::allow_edit(&mut s.ix, editor_bridge::bridge(), ctx)
+                {
+                    s.set_notice(note);
+                }
+            });
+        });
+    } else {
+        let ctx = jump_ctx(s);
+        if let Some(note) = interactions::allow_edit(&mut s.ix, editor_bridge::bridge(), ctx) {
+            s.set_notice(note);
+        }
     }
 }
 
 pub(crate) fn action_undo_applied(s: &mut State) {
-    if let Some(note) = interactions::undo_applied(&mut s.ix, editor_bridge::bridge()) {
-        s.set_notice(note);
+    if let Some(handle) = portrait_app() {
+        std::thread::spawn(move || {
+            handle.update(|s, _| {
+                let ctx = jump_ctx(s);
+                if let Some(note) =
+                    interactions::undo_applied(&mut s.ix, editor_bridge::bridge(), ctx)
+                {
+                    s.set_notice(note);
+                }
+            });
+        });
+    } else {
+        let ctx = jump_ctx(s);
+        if let Some(note) = interactions::undo_applied(&mut s.ix, editor_bridge::bridge(), ctx) {
+            s.set_notice(note);
+        }
     }
 }
 
@@ -1296,15 +1364,31 @@ fn open_card_panel(s: &State, card: &OpenCard, dark: bool) -> El {
                 open_col = open_col.child(muted_line(note, t.t3));
             }
         }
-        OpenCard::Applied { line, note, .. } => {
+        OpenCard::Applied { line, file, note } => {
             open_col = open_col
                 .child(
-                    text(format!("Applied to line {line}"))
-                        .font(ty::META)
-                        .color(t.t1),
+                    row()
+                        .w_full()
+                        .gap(8.0)
+                        .center_y()
+                        .h(20.0)
+                        .child(text("Sherpa").font(ty::META).color(t.sherpa))
+                        .child(tag_chip("Applied", dark))
+                        .child(
+                            text(format!("{file}:{line}"))
+                                .font(ty::MONO)
+                                .color(t.sherpa),
+                        ),
                 )
-                .child(muted_line(note, t.t3))
-                .child(action_chip("Undo", dark, action_undo_applied));
+                .child(text(note.as_str()).font(ty::BODY).color(t.t1))
+                .child(
+                    row()
+                        .w_full()
+                        .h(24.0)
+                        .gap(4.0)
+                        .center_y()
+                        .child(action_chip("Undo", dark, action_undo_applied)),
+                );
         }
     }
 
@@ -1540,6 +1624,23 @@ pub fn scene_edit_request(s: &mut State) {
         before: "if s1 <> s2 then b1".into(),
         after: "if s1 <> s2 then compare s1 s2".into(),
     });
+}
+
+/// Headless `--scene applied` still: drive real Allow → Applied via a recording bridge.
+pub fn scene_applied(s: &mut State) {
+    scene_edit_request(s);
+    s.last_editor_pid = Some(4242);
+    s.paused = false;
+    static SCENE_BRIDGE: std::sync::OnceLock<editor_bridge::RecordingEditorBridge> =
+        std::sync::OnceLock::new();
+    let bridge = SCENE_BRIDGE.get_or_init(|| {
+        editor_bridge::RecordingEditorBridge::new(1)
+            .with_open_file("day07.ml")
+            .with_line(8, "if s1 <> s2 then b1")
+    });
+    editor_bridge::set_bridge_override(Some(bridge));
+    action_allow_edit(s);
+    s.notice = None;
 }
 
 /// Headless `--scene show-line` still: drive real `action_show_line` via a recording bridge.

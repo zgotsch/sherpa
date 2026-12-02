@@ -1,8 +1,10 @@
-//! macOS Accessibility (AX) seam for editor cursor jumps.
+//! macOS Accessibility (AX) seam for editor cursor jumps and Allow/Undo edits.
 //!
 //! Targets the last allowlisted editor pid (not frontmost — Sherpa may be front
 //! after a click). Verifies AXDocument / AXTitle against the requested file
-//! before moving anything. Uses a collapsed caret and scrolls the line into view.
+//! before moving or writing anything. Uses a collapsed caret and scrolls the
+//! line into view. Activate-wait sleeps must run off the UI thread (callers
+//! spawn; see `ui::run_editor_op`).
 
 #![cfg(target_os = "macos")]
 
@@ -16,7 +18,12 @@ use core_foundation::dictionary::CFDictionary;
 use core_foundation::string::CFString;
 use objc2_app_kit::{NSApplicationActivationOptions, NSRunningApplication, NSWorkspace};
 
-use crate::editor_bridge::{JumpResult, SelectionRange, FILE_NOT_OPEN, NO_EDITOR};
+use std::sync::Mutex;
+
+use crate::editor_bridge::{
+    ApplyResult, EditProposal, JumpResult, SelectionRange, BUFFER_MISMATCH, FILE_NOT_OPEN,
+    NO_EDITOR, NOTHING_TO_UNDO, UNDO_BUFFER_CHANGED,
+};
 
 /// Honest copy when Accessibility is off. UI paints this amber (`theme.you`).
 pub const NEEDS_ACCESSIBILITY: &str =
@@ -29,6 +36,21 @@ pub const LINE_OUT_OF_RANGE: &str = "That line is past the end of the open buffe
 
 pub const EDITOR_ACTIVATE_TIMEOUT: &str =
     "Couldn't bring the editor forward. Click the editor, then retry Show line.";
+
+#[derive(Debug, Clone)]
+struct AppliedRecord {
+    file: String,
+    #[allow(dead_code)]
+    line: u32,
+    before: String,
+    after: String,
+    /// Byte offsets into AXValue of the replaced span (UTF-8, same as jump math).
+    start: usize,
+    end: usize,
+    editor_pid: i32,
+}
+
+static LAST_APPLY: Mutex<Option<AppliedRecord>> = Mutex::new(None);
 
 #[link(name = "ApplicationServices", kind = "framework")]
 unsafe extern "C" {
@@ -138,6 +160,11 @@ fn copy_attr(element: CFTypeRef, name: &str) -> Option<CFTypeRef> {
 fn set_attr(element: CFTypeRef, name: &str, value: CFTypeRef) -> bool {
     let attr = ax_attr(name);
     unsafe { AXUIElementSetAttributeValue(element, attr.as_CFTypeRef(), value) == AX_ERROR_SUCCESS }
+}
+
+fn set_string_attr(element: CFTypeRef, name: &str, value: &str) -> bool {
+    let cf = CFString::new(value);
+    set_attr(element, name, cf.as_CFTypeRef())
 }
 
 fn perform_action(element: CFTypeRef, name: &str) -> bool {
@@ -449,6 +476,109 @@ pub fn restore_selection(file: &str, range: SelectionRange, pid: i32) -> Result<
             return Err(
                 "Restored the caret, but couldn't scroll it into view.".into(),
             );
+        }
+        Ok(())
+    })
+}
+
+
+fn line_span(text: &str, line: u32) -> Option<(usize, usize)> {
+    let start = offset_for_line(text, line)?;
+    let end = offset_for_line(text, line.saturating_add(1)).unwrap_or(text.len());
+    // Exclude trailing newline from the editable span.
+    let mut end = end;
+    if end > start && text.as_bytes()[end - 1] == b'\n' {
+        end -= 1;
+    }
+    Some((start, end))
+}
+
+fn find_replace_span(line_text: &str, needle: &str) -> Option<(usize, usize)> {
+    if needle.is_empty() {
+        return None;
+    }
+    let at = line_text.find(needle)?;
+    Some((at, at + needle.len()))
+}
+
+/// Apply an Allow-approved line edit after file verify. Stores undo record.
+pub fn apply_edit(proposal: &EditProposal, pid: i32) -> Result<ApplyResult, String> {
+    if proposal.line == 0 {
+        return Err(LINE_OUT_OF_RANGE.into());
+    }
+    with_matched_text_element(&proposal.file, pid, |text_el| {
+        let body = get_string_attr(text_el, "AXValue").ok_or_else(|| NO_TEXT_VIEW.to_string())?;
+        let Some((line_start, line_end)) = line_span(&body, proposal.line) else {
+            return Err(LINE_OUT_OF_RANGE.into());
+        };
+        let line_text = &body[line_start..line_end];
+        let Some((rel_start, rel_end)) = find_replace_span(line_text, &proposal.before) else {
+            return Err(BUFFER_MISMATCH.into());
+        };
+        let abs_start = line_start + rel_start;
+        let abs_end = line_start + rel_end;
+        let mut new_body = String::with_capacity(body.len() - proposal.before.len() + proposal.after.len());
+        new_body.push_str(&body[..abs_start]);
+        new_body.push_str(&proposal.after);
+        new_body.push_str(&body[abs_end..]);
+        if !set_string_attr(text_el, "AXValue", &new_body) {
+            return Err(NO_TEXT_VIEW.into());
+        }
+        let caret = abs_start + proposal.after.len();
+        let _ = set_collapsed_caret_and_scroll(text_el, caret);
+        let record = AppliedRecord {
+            file: proposal.file.clone(),
+            line: proposal.line,
+            before: proposal.before.clone(),
+            after: proposal.after.clone(),
+            start: abs_start,
+            end: abs_start + proposal.after.len(),
+            editor_pid: pid,
+        };
+        if let Ok(mut slot) = LAST_APPLY.lock() {
+            *slot = Some(record);
+        }
+        Ok(ApplyResult {
+            file: proposal.file.clone(),
+            line: proposal.line,
+            applied: true,
+            note: format!("Applied to line {}", proposal.line),
+        })
+    })
+}
+
+/// Undo the last successful Allow apply when the buffer still matches.
+pub fn undo_last_apply(pid: i32) -> Result<(), String> {
+    let record = {
+        let Ok(slot) = LAST_APPLY.lock() else {
+            return Err(NOTHING_TO_UNDO.into());
+        };
+        slot.clone()
+    };
+    let Some(record) = record else {
+        return Err(NOTHING_TO_UNDO.into());
+    };
+    if record.editor_pid != pid {
+        return Err(NO_EDITOR.into());
+    }
+    with_matched_text_element(&record.file, pid, |text_el| {
+        let body = get_string_attr(text_el, "AXValue").ok_or_else(|| NO_TEXT_VIEW.to_string())?;
+        if record.end > body.len() || record.start > record.end {
+            return Err(UNDO_BUFFER_CHANGED.into());
+        }
+        if &body[record.start..record.end] != record.after.as_str() {
+            return Err(UNDO_BUFFER_CHANGED.into());
+        }
+        let mut new_body = String::with_capacity(body.len() - record.after.len() + record.before.len());
+        new_body.push_str(&body[..record.start]);
+        new_body.push_str(&record.before);
+        new_body.push_str(&body[record.end..]);
+        if !set_string_attr(text_el, "AXValue", &new_body) {
+            return Err(NO_TEXT_VIEW.into());
+        }
+        let _ = set_collapsed_caret_and_scroll(text_el, record.start + record.before.len());
+        if let Ok(mut slot) = LAST_APPLY.lock() {
+            *slot = None;
         }
         Ok(())
     })

@@ -51,6 +51,9 @@ Image.new("RGB", (W, H), (0, 0, 0)).save(out / "blank-black.png")
 # 3) Element erasures for every rect on blocking portrait/show-line/access.
 wipe(Path("design/stills/r3/windows/portrait.png"), "portrait-dark", (15, 16, 17))
 wipe(Path("design/stills/r3/windows/portrait-show.png"), "show-line", (15, 16, 17))
+applied = Path("design/stills/r3/windows/portrait-applied.png")
+if applied.exists():
+    wipe(applied, "applied", (15, 16, 17))
 wipe(Path("design/stills/r3/windows/settings-access.png"), "settings-access", (15, 16, 17))
 ax_off = Path("design/stills/r3/windows/settings-access-ax-off.png")
 if ax_off.exists():
@@ -126,6 +129,7 @@ fail=0
 mock_dark=design/stills/r3/windows/portrait.png
 mock_light=design/stills/r3/windows/portrait-light.png
 mock_show=design/stills/r3/windows/portrait-show.png
+mock_applied=design/stills/r3/windows/portrait-applied.png
 mock_access=design/stills/r3/windows/settings-access.png
 mock_access_ax_off=design/stills/r3/windows/settings-access-ax-off.png
 mock_replies=design/stills/r3/windows/settings.png
@@ -151,6 +155,9 @@ while IFS= read -r real; do
       ;;
     erase-show-line-*)
       run_one "$base" "$real" show-line "$mock_show" || fail=1
+      ;;
+    erase-applied-*)
+      run_one "$base" "$real" applied "$mock_applied" || fail=1
       ;;
     erase-settings-access-ax-off-*)
       run_one "$base" "$real" settings-access-ax-off "$mock_access_ax_off" || fail=1

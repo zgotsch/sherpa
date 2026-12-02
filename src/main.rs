@@ -177,6 +177,7 @@ fn main() {
         scenes: &[
             ("populated", ui::scene_populated),
             ("edit-request", ui::scene_edit_request),
+            ("applied", ui::scene_applied),
             ("show-line", ui::scene_show_line),
             ("voice-honest", ui::scene_voice_honest),
             ("voice-demo", ui::scene_voice_demo),
@@ -274,6 +275,7 @@ fn main() {
         s.attention = Some(attention_for_state);
     });
     let app_handle = app.handle();
+    ui::bind_portrait_app(app_handle.clone());
     tray::attach(
         Arc::clone(&status_tray),
         app_handle.clone(),

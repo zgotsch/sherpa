@@ -84,6 +84,7 @@
       "show-line",
       "voice-composer",
       "edit-request",
+      "applied",
       "settings-input",
       "settings-window",
       "settings-replies",
@@ -136,6 +137,10 @@
       "settings-access-ax-off": [
         672,
         420
+      ],
+      "applied": [
+        372,
+        375
       ]
     },
     "color_roles": {
@@ -896,6 +901,67 @@
             28
           ],
           "min": 88.0,
+          "require_ink": true
+        }
+      },
+      "applied": {
+        "titlebar": {
+          "rect_pt": [
+            0,
+            0,
+            372,
+            38
+          ],
+          "min": 92.0
+        },
+        "place": {
+          "rect_pt": [
+            0,
+            38,
+            372,
+            32
+          ],
+          "min": 92.0,
+          "require_ink": true
+        },
+        "thread": {
+          "rect_pt": [
+            0,
+            70,
+            372,
+            120
+          ],
+          "min": 90.0,
+          "require_ink": true
+        },
+        "comment": {
+          "rect_pt": [
+            0,
+            200,
+            372,
+            70
+          ],
+          "min": 90.0,
+          "require_ink": true
+        },
+        "actions": {
+          "rect_pt": [
+            8,
+            260,
+            80,
+            28
+          ],
+          "min": 88.0,
+          "require_ink": true
+        },
+        "composer": {
+          "rect_pt": [
+            10,
+            330,
+            352,
+            40
+          ],
+          "min": 92.0,
           "require_ink": true
         }
       }

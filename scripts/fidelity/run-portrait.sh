@@ -28,6 +28,7 @@ capture() {
 capture populated "$out/portrait-dark.png" 372x375
 capture populated "$out/portrait-light.png" 372x375 --theme light
 capture edit-request "$out/edit-request.png" 372x433
+capture applied "$out/applied.png" 372x375
 capture show-line "$out/show-line.png" 372x397
 SHERPA_VOICE_DEMO=1 capture voice-demo "$out/voice-composer.png" 372x375
 
@@ -35,6 +36,7 @@ SHERPA_VOICE_DEMO=1 capture voice-demo "$out/voice-composer.png" 372x375
 surfaces="portrait-dark|design/stills/r3/windows/portrait.png
 portrait-light|design/stills/r3/windows/portrait-light.png
 edit-request|design/stills/r3/windows/portrait-edit.png
+applied|design/stills/r3/windows/portrait-applied.png
 show-line|design/stills/r3/windows/portrait-show.png
 voice-composer|design/stills/r3/windows/portrait-listening.png"
 

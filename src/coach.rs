@@ -140,6 +140,7 @@ pub fn cooldown_blocks_poll(
 
 /// Result of one privacy-gated capture + optional model call.
 #[derive(Debug)]
+#[allow(clippy::large_enum_variant)]
 pub enum OutboundTurnOutcome {
     /// Shared privacy gate refused — capture and brain were not invoked.
     BlockedByPrivacyGate,
@@ -528,6 +529,7 @@ fn run_loop(
                             _ => label.clone(),
                         };
                         let has_attention = reply.as_ref().and_then(|r| r.attention).is_some();
+                        let edit = reply.as_ref().and_then(|r| r.edit.clone());
                         let text = reply
                             .as_ref()
                             .map(|r| r.comment.clone())
@@ -539,7 +541,18 @@ fn run_loop(
                         handle.update(move |s, _| {
                             s.privacy = PrivacyStatus::Watching;
                             s.last_frontmost = Some(label);
-                            s.push_history(context, spoken, has_attention);
+                            if let Some(proposal) = edit {
+                                // Production edit-request UI — Allow is the only write path.
+                                let history_body = if spoken.is_empty() {
+                                    proposal.rationale.clone()
+                                } else {
+                                    spoken
+                                };
+                                s.push_history(context, history_body, has_attention);
+                                s.offer_edit_request(proposal);
+                            } else {
+                                s.push_history(context, spoken, has_attention);
+                            }
                             s.api_key_source = secrets::api_key_source();
                             s.api_key_present = s.api_key_source.is_some();
                         });
