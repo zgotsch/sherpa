@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Crop Stageshow stills to the ss-window (exclude stage canvas/pad/legend/shadow).
 
-Portrait windows are 372×375 (edit 372×433) per design-r3 gate notes.
-Settings windows are 672pt wide with stage-derived height.
+Portrait windows are 372×375 (edit 372×433; show 372×397) per design-r3.
+Settings windows are always SETTINGS_SIZE 672×420 — never crop to pane content.
 """
 
 from __future__ import annotations
@@ -14,7 +14,6 @@ from pathlib import Path
 import numpy as np
 from PIL import Image
 
-# Content-height (pt) from design/stills/r3/*.gate.txt framing lines.
 PORTRAIT_H = {
     "portrait.png": 375,
     "portrait-light.png": 375,
@@ -23,15 +22,16 @@ PORTRAIT_H = {
     "portrait-edit.png": 433,
 }
 
-# Stage width 720, pad 24 → window 672. Heights match metrics.json surface_size_pt
-# (Window includes Appearance — do not crop it away).
-SETTINGS_H = {
-    "settings.png": 232,
-    "settings-apps.png": 296,
-    "settings-access.png": 176,
-    "settings-input.png": 172,
-    "settings-window.png": 260,
-}
+# Full Settings window (SETTINGS_SIZE). Do not shrink to pane content.
+SETTINGS_W = 672
+SETTINGS_H = 420
+SETTINGS_NAMES = (
+    "settings.png",
+    "settings-apps.png",
+    "settings-access.png",
+    "settings-input.png",
+    "settings-window.png",
+)
 
 
 def crop_portrait(im: np.ndarray, height_pt: int, dark: bool) -> np.ndarray:
@@ -55,13 +55,16 @@ def crop_portrait(im: np.ndarray, height_pt: int, dark: bool) -> np.ndarray:
     return im[ny0 : ny0 + h, nx0 : nx0 + w]
 
 
-def crop_settings(im: np.ndarray, height_pt: int) -> np.ndarray:
+def crop_settings(im: np.ndarray) -> np.ndarray:
     content = im.mean(axis=2) < 80
     cols = np.where(content.mean(axis=0) > 0.01)[0]
     rows = np.where(content.mean(axis=1) > 0.01)[0]
     x0, y0 = int(cols[0]), int(rows[0])
     pad = 48
-    return im[y0 + pad : y0 + pad + height_pt * 2, x0 + pad : x0 + pad + 672 * 2]
+    return im[
+        y0 + pad : y0 + pad + SETTINGS_H * 2,
+        x0 + pad : x0 + pad + SETTINGS_W * 2,
+    ]
 
 
 def main() -> int:
@@ -81,16 +84,22 @@ def main() -> int:
         crop = crop_portrait(im, h, dark)
         Image.fromarray(crop).save(args.out / name)
         manifest[name] = {"w_pt": crop.shape[1] / 2, "h_pt": crop.shape[0] / 2}
-        print(f"{name}: {crop.shape[1]}x{crop.shape[0]} ({crop.shape[1]/2:.0f}x{crop.shape[0]/2:.0f}pt)")
-    for name, h in SETTINGS_H.items():
+        print(
+            f"{name}: {crop.shape[1]}x{crop.shape[0]} "
+            f"({crop.shape[1]/2:.0f}x{crop.shape[0]/2:.0f}pt)"
+        )
+    for name in SETTINGS_NAMES:
         path = args.src / name
         if not path.exists():
             continue
         im = np.asarray(Image.open(path).convert("RGB"))
-        crop = crop_settings(im, h)
+        crop = crop_settings(im)
         Image.fromarray(crop).save(args.out / name)
         manifest[name] = {"w_pt": crop.shape[1] / 2, "h_pt": crop.shape[0] / 2}
-        print(f"{name}: {crop.shape[1]}x{crop.shape[0]} ({crop.shape[1]/2:.0f}x{crop.shape[0]/2:.0f}pt)")
+        print(
+            f"{name}: {crop.shape[1]}x{crop.shape[0]} "
+            f"({crop.shape[1]/2:.0f}x{crop.shape[0]/2:.0f}pt)"
+        )
     if args.manifest:
         args.manifest.write_text(json.dumps(manifest, indent=2) + "\n")
     return 0

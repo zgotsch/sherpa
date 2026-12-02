@@ -663,16 +663,16 @@ static CHEVRON_RIGHT_ICON: Icon = Icon {
 };
 
 fn pause_glyph(color: Color) -> El {
-    // Match mock ~13–14pt weight; prior 0.72 scale read too faint/small.
-    icon(&PAUSE_ICON, 14.0)
+    // Match mock Lucide Pause ~13pt / 1.6 stroke (reads heavier than prior thin).
+    icon(&PAUSE_ICON, 13.0)
         .color(color)
-        .icon_stroke_scale(0.92)
+        .icon_stroke_scale(1.0)
 }
 
 fn gear_glyph(color: Color) -> El {
-    icon(&GEAR_ICON, 14.0)
+    icon(&GEAR_ICON, 13.0)
         .color(color)
-        .icon_stroke_scale(0.88)
+        .icon_stroke_scale(0.95)
 }
 
 fn chevron_down(color: Color) -> El {
@@ -851,8 +851,8 @@ fn thread_panel(s: &State, dark: bool) -> El {
         s.notice.as_deref(),
         s.paused,
     );
-    // Mock thread sits ~2px higher; trim top padding.
-    let mut thread = col().w_full().grow(1.0).pt(4.0).pb(4.0);
+    // Mock thread sits ~2–3px higher; keep top padding tight.
+    let mut thread = col().w_full().grow(1.0).pt(2.0).pb(4.0);
 
     if vm.earlier_hidden > 0 {
         let n = vm.earlier_hidden;

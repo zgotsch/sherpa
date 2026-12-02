@@ -17,3 +17,4 @@ dist/fidelity/
 # Agent skill installs (Stageshow lives globally; demo is under stageshow/)
 .agents/
 skills-lock.json
+__pycache__/

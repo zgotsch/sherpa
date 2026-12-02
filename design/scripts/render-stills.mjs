@@ -35,7 +35,7 @@ const shots = [
   { name: "portrait-edit", select: '[data-still="portrait-edit"]', width: 420 },
   { name: "portrait-listening", select: '[data-still="portrait-listening"]', width: 420 },
   { name: "portrait-show", select: '[data-still="portrait-show"]', width: 420 },
-  // Settings stages are 720pt wide — film at stage width so ss-window stays 672pt.
+  // Settings stages are 720×490 around fixed 672×420 SETTINGS_SIZE windows.
   { name: "settings", select: '[data-still="settings"]', width: 760 },
   { name: "settings-input", select: '[data-still="settings-input"]', width: 760 },
   { name: "settings-window", select: '[data-still="settings-window"]', width: 760 },

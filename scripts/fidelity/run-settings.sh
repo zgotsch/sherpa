@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Capture Settings panes at mock window size and diff vs cropped ss-windows.
+# Capture every Settings pane at SETTINGS_SIZE (672×420) and diff vs full-height mocks.
 set -euo pipefail
 root="$(cd "$(dirname "$0")/../.." && pwd)"
 cd "$root"
@@ -18,17 +18,17 @@ python3 scripts/fidelity/crop-ss-window.py \
   --manifest "$out/mock-windows-settings.json" >/dev/null
 
 capture() {
-  local section="$1" dest="$2" size="$3"
+  local section="$1" dest="$2"
   # Must target the settings window — bare `settings` positional snaps portrait.
-  cargo run --quiet -- --window settings --snap "$dest" --size "$size" --settle "$section"
+  # Always SETTINGS_SIZE; never crop to pane content height.
+  cargo run --quiet -- --window settings --snap "$dest" --size 672x420 --settle "$section"
 }
 
-# Heights from metrics.json surface_size_pt (full WxH enforced by diff.py).
-capture coach "$out/settings-coach.png" 672x232
-capture input "$out/settings-input.png" 672x172
-capture window "$out/settings-window.png" 672x260
-capture apps "$out/settings-apps.png" 672x296
-capture access "$out/settings-access.png" 672x176
+capture coach "$out/settings-coach.png"
+capture input "$out/settings-input.png"
+capture window "$out/settings-window.png"
+capture apps "$out/settings-apps.png"
+capture access "$out/settings-access.png"
 
 surfaces="settings-coach|design/stills/r3/windows/settings.png
 settings-input|design/stills/r3/windows/settings-input.png

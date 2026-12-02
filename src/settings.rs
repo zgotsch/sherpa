@@ -1172,7 +1172,7 @@ pub fn attach(
                     s.prefs.interrupt_level = InterruptLevel::AlsoWhenIErr;
                 }
                 SettingsSection::Access => {
-                    // Match Access still: key present, screen allowed, mic not (no footer tip).
+                    // Match Access still: key present, screen allowed, mic not + tip.
                     s.prefs.input_modality = InputModality::VoiceAndTyping;
                     s.api_key_present = true;
                     s.api_key_source = Some(ApiKeySource::Keychain);
@@ -1180,7 +1180,8 @@ pub fn attach(
                     s.screen_status = "Screen Recording: on".into();
                     s.screen_fix.clear();
                     s.mic_status = "Not allowed".into();
-                    s.mic_fix.clear();
+                    s.mic_fix =
+                        "Privacy & Security › Microphone › turn on Sherpa".into();
                 }
                 _ => {}
             }

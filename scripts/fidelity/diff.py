@@ -103,6 +103,84 @@ def ink_ratio(img: np.ndarray, dark_bg: bool = True) -> float:
     return float((lum < 215.0).mean())
 
 
+def rgb_to_hues(img: np.ndarray) -> np.ndarray:
+    """Return per-pixel hue in degrees [0, 360) for saturated ink pixels; NaN else."""
+    rgb = img / 255.0
+    r, g, b = rgb[:, :, 0], rgb[:, :, 1], rgb[:, :, 2]
+    mx = np.maximum(np.maximum(r, g), b)
+    mn = np.minimum(np.minimum(r, g), b)
+    diff = mx - mn
+    hue = np.full(mx.shape, np.nan, dtype=np.float64)
+    sat = np.where(mx > 1e-6, diff / np.maximum(mx, 1e-6), 0.0)
+    # Skip near-gray / near-black UI chrome.
+    usable = (sat > 0.18) & (mx > 0.22)
+    mask = usable & (mx == r) & (diff > 1e-6)
+    hue[mask] = (60.0 * ((g[mask] - b[mask]) / diff[mask]) + 360.0) % 360.0
+    mask = usable & (mx == g) & (diff > 1e-6)
+    hue[mask] = (60.0 * ((b[mask] - r[mask]) / diff[mask]) + 120.0) % 360.0
+    mask = usable & (mx == b) & (diff > 1e-6)
+    hue[mask] = (60.0 * ((r[mask] - g[mask]) / diff[mask]) + 240.0) % 360.0
+    return hue
+
+
+def role_for_hue(hue: float) -> str | None:
+    # Amber / person (~35–55°); indigo / Sherpa (~210–250°).
+    if 20.0 <= hue <= 70.0:
+        return "amber"
+    if 200.0 <= hue <= 270.0:
+        return "indigo"
+    return None
+
+
+def eval_color_roles(
+    real: np.ndarray, roles: list[dict], scale: float = 2.0
+) -> tuple[bool, list[dict]]:
+    reports = []
+    ok = True
+    for spec in roles:
+        name = spec.get("name", "role")
+        role = spec.get("role")
+        rect = spec.get("rect_pt")
+        if role not in ("amber", "indigo") or not rect or len(rect) != 4:
+            reports.append({"element": name, "ok": False, "error": "bad color_role spec"})
+            ok = False
+            continue
+        x, y, w, h = pt_rect_to_px(rect, scale)
+        patch = crop(real, x, y, w, h)
+        if patch.size == 0:
+            reports.append({"element": name, "ok": False, "error": "empty role crop"})
+            ok = False
+            continue
+        hues = rgb_to_hues(patch)
+        vals = hues[~np.isnan(hues)]
+        if vals.size < 4:
+            reports.append(
+                {
+                    "element": name,
+                    "ok": False,
+                    "error": "no saturated ink for role",
+                    "expect": role,
+                }
+            )
+            ok = False
+            continue
+        med = float(np.median(vals))
+        got = role_for_hue(med)
+        passed = got == role
+        if not passed:
+            ok = False
+        reports.append(
+            {
+                "element": name,
+                "ok": passed,
+                "expect": role,
+                "got": got,
+                "median_hue": round(med, 1),
+            }
+        )
+    return ok, reports
+
+
 def crop(img: np.ndarray, x: int, y: int, w: int, h: int) -> np.ndarray:
     H, W = img.shape[0], img.shape[1]
     x0, y0 = max(0, x), max(0, y)
@@ -235,15 +313,7 @@ def main() -> int:
         geo_pass, geo_msg = geometry_ok(real, float(w), float(h))
     elif args.surface and args.surface.startswith("settings"):
         w = float(metrics["window"]["settings"]["w"])
-        # Full size required when listed; otherwise width+known height map.
-        heights = {
-            "settings-coach": 232,
-            "settings-input": 172,
-            "settings-window": 260,
-            "settings-apps": 296,
-            "settings-access": 176,
-        }
-        h = float(heights.get(args.surface, metrics["window"]["settings"]["h"]))
+        h = float(metrics["window"]["settings"]["h"])  # SETTINGS_SIZE height 420
         geo_pass, geo_msg = geometry_ok(real, w, h)
 
     mock_a, real_a = align(mock, real, args.align)
@@ -266,6 +336,14 @@ def main() -> int:
             slack_pt,
         )
 
+    role_pass = True
+    role_reports: list[dict] = []
+    roles_root = fid.get("color_roles", {})
+    if args.surface and args.surface in roles_root:
+        role_pass, role_reports = eval_color_roles(real_a, roles_root[args.surface])
+        elem_reports.extend(role_reports)
+        elem_pass = elem_pass and role_pass
+
     args.out.mkdir(parents=True, exist_ok=True)
     heat = np.clip(d.max(axis=2) * 4, 0, 255).astype(np.uint8)
     diff = np.stack([heat, np.zeros_like(heat), np.zeros_like(heat)], axis=2)
@@ -276,7 +354,7 @@ def main() -> int:
     side[:, w + gap :] = real_a.astype(np.uint8)
     Image.fromarray(side).save(args.out / "side.png")
 
-    passed = sim >= sim_min and worst >= tile_min and geo_pass and elem_pass
+    passed = sim >= sim_min and worst >= tile_min and geo_pass and elem_pass and role_pass
     if args.negative is not None:
         rejected = not passed
         report = {
@@ -286,6 +364,7 @@ def main() -> int:
             "worst_tile_pct": round(worst, 3),
             "geometry": geo_msg,
             "elements": elem_reports,
+            "color_roles_ok": role_pass,
             "pass": rejected,
         }
         (args.out / "report.json").write_text(json.dumps(report, indent=2) + "\n")
@@ -306,6 +385,7 @@ def main() -> int:
         "geometry_ok": geo_pass,
         "geometry": geo_msg,
         "elements_ok": elem_pass,
+        "color_roles_ok": role_pass,
         "elements": elem_reports,
         "pass": passed,
     }

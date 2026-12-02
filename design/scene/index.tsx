@@ -169,7 +169,8 @@ const Pane = ({ on, h = 240, children }: { on: string; h?: number; children: Rea
 const APPS = ['VS Code', 'VS Code Insiders', 'Zed', 'Zed Preview', 'Cursor / Grok Build', 'Cursor']
 
 const Coach = () => (
-  <Pane on="Coach" h={232}>
+  // Approved content height ~250; window chrome is fixed at SETTINGS_SIZE 672×420.
+  <Pane on="Coach" h={250}>
     <Row label="Mode" help="Teaching gives reasoning first, then the answer. Reference gives the answer with one line of why." story="11"><Seg items={['Teaching', 'Reference']} on={0} /></Row>
     <div className="g-group" data-story="7">
       <div className="g-gtitle">Sherpa speaks up</div>
@@ -186,11 +187,12 @@ const Apps = () => (
   </Pane>
 )
 const Access = () => (
-  // Mock height matches snap 176pt content (stage air handled by Stage).
-  <Pane on="Access" h={176}>
+  // Approved content height ~230 with Microphone tip inside the gated window.
+  <Pane on="Access" h={230}>
     <Row label="OpenAI API key" help="Saved to Keychain. Never logged." story="1"><span className="g-mono">sk-…3f9a</span><button className="p-act">Replace</button><button className="p-act">Clear</button></Row>
     <Row label="Screen Recording" story="1,2"><span className="g-ok">{ic(Check, 12)}Allowed</span><button className="p-act">Recheck</button></Row>
     <Row label="Microphone" help="Needed for hold to talk." story="1,3"><span className="g-warn"><Mark k="permission" />Not allowed</span><button className="p-act">Open System Settings</button></Row>
+    <p className="g-tip" data-story="1">Privacy &amp; Security › Microphone › turn on Sherpa</p>
   </Pane>
 )
 const Input = () => (
@@ -200,7 +202,7 @@ const Input = () => (
   </Pane>
 )
 const WindowPane = () => (
-  // Includes Appearance (must match real; do not hide under fidelity chrome).
+  // Appearance is real UI under Window (legitimate mock update vs older Window-only still).
   <Pane on="Window" h={260}>
     <Row label="Always on top" story="2"><Toggle on /></Row>
     <Row label="Position" story="2"><span className="g-pos">{['Bottom right', 'Bottom left', 'Top right', 'Top left'].map((x, i) => <span key={x} data-on={i === 0 || undefined}>{x}</span>)}</span></Row>
@@ -219,11 +221,12 @@ export default function R3() {
       <section id="portrait-show" data-still="portrait-show"><Stage {...mk('dark')} width={420} height={460}>{() => <><Portrait mode="show" /><Legend /></>}</Stage></section>
       <section id="ring" data-still="ring"><Stage {...mk('dark')} width={900} height={376}>{() => <><Ring /><Legend /></>}</Stage></section>
       <section id="status" data-still="status"><Stage {...mk('dark')} width={520} height={380}>{() => <Status />}</Stage></section>
-      <section id="settings" data-still="settings"><Stage {...mk('dark')} width={720} height={380}>{() => <Coach />}</Stage></section>
-      <section id="settings-apps" data-still="settings-apps"><Stage {...mk('dark')} width={720} height={420}>{() => <Apps />}</Stage></section>
-      <section id="settings-access" data-still="settings-access"><Stage {...mk('dark')} width={720} height={300}>{() => <Access />}</Stage></section>
-      <section id="settings-input" data-still="settings-input"><Stage {...mk('dark')} width={720} height={338}>{() => <><Input /><Legend /></>}</Stage></section>
-      <section id="settings-window" data-still="settings-window"><Stage {...mk('dark')} width={720} height={400}>{() => <WindowPane />}</Stage></section>
+      {/* Stage pad 24+24 around fixed 672×420 SETTINGS_SIZE window. */}
+      <section id="settings" data-still="settings"><Stage {...mk('dark')} width={720} height={490}>{() => <Coach />}</Stage></section>
+      <section id="settings-apps" data-still="settings-apps"><Stage {...mk('dark')} width={720} height={490}>{() => <Apps />}</Stage></section>
+      <section id="settings-access" data-still="settings-access"><Stage {...mk('dark')} width={720} height={490}>{() => <Access />}</Stage></section>
+      <section id="settings-input" data-still="settings-input"><Stage {...mk('dark')} width={720} height={490}>{() => <><Input /><Legend /></>}</Stage></section>
+      <section id="settings-window" data-still="settings-window"><Stage {...mk('dark')} width={720} height={490}>{() => <WindowPane />}</Stage></section>
     </div>
   )
 }

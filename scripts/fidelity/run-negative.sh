@@ -49,6 +49,25 @@ if light_mock.exists():
 # 5) Old rejected build: wrong colour + wrong height, then resized wrong.
 Image.new("RGB", (W, 1280), (80, 40, 120)).save(out / "old-purple.png")
 Image.new("RGB", (W, H), (80, 40, 120)).resize((W, H)).save(out / "old-resized.png")
+
+# 6) Amber/indigo swap on thread who-labels — color-role gate must reject.
+swapped = mock.copy()
+amber = np.array([227, 169, 79], dtype=np.float64)  # --you
+indigo = np.array([124, 140, 242], dtype=np.float64)  # --sherpa
+
+def near(c, target, tol=55.0):
+    return np.linalg.norm(c.astype(np.float64) - target, axis=-1) < tol
+
+# Who column band (~14–66pt) across thread rows.
+x0, x1 = 14 * 2, 66 * 2
+y0, y1 = 96 * 2, 220 * 2
+band = swapped[y0:y1, x0:x1]
+is_amber = near(band, amber)
+is_indigo = near(band, indigo)
+band[is_amber] = indigo
+band[is_indigo] = amber
+swapped[y0:y1, x0:x1] = band
+Image.fromarray(swapped.astype(np.uint8)).save(out / "color-role-swap.png")
 print("wrote negative fixtures under", out)
 PY
 
@@ -86,5 +105,6 @@ if [[ -f "$out/light-invisible-place.png" ]]; then
 fi
 run_one old-purple "$out/old-purple.png" portrait-dark "$mock_dark" || fail=1
 run_one old-resized "$out/old-resized.png" portrait-dark "$mock_dark" || fail=1
+run_one color-role-swap "$out/color-role-swap.png" portrait-dark "$mock_dark" || fail=1
 
 exit "$fail"
