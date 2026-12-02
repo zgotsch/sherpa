@@ -1198,6 +1198,41 @@ mod tests {
     }
 
     #[test]
+    fn commit_allow_surfaces_apply_panic_without_claiming_unchanged() {
+        let proposal = EditProposal {
+            file: "day07.ml".into(),
+            line: 8,
+            rationale: "Return compare s1 s2.".into(),
+            scope: "edits line 8 only".into(),
+            before: "if s1 <> s2 then b1".into(),
+            after: "if s1 <> s2 then compare s1 s2".into(),
+        };
+        let mut state = InteractionState {
+            open: Some(OpenCard::EditRequest {
+                proposal: proposal.clone(),
+                allow_note: None,
+            }),
+            edit_flight: EditFlight::AllowPending,
+            ..Default::default()
+        };
+        let note = commit_allow_edit(
+            &mut state,
+            proposal,
+            Err(editor_bridge::APPLY_PANIC.into()),
+        );
+        assert_eq!(note.as_deref(), Some(editor_bridge::APPLY_PANIC));
+        assert!(
+            !note
+                .as_deref()
+                .unwrap_or("")
+                .to_ascii_lowercase()
+                .contains("nothing was changed"),
+        );
+        assert_eq!(state.edit_flight, EditFlight::Idle);
+        assert!(matches!(state.open, Some(OpenCard::EditRequest { .. })));
+    }
+
+    #[test]
     fn clear_edit_flight_rearms_without_touching_card() {
         let mut state = InteractionState {
             open: Some(OpenCard::EditRequest {

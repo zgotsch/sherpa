@@ -628,9 +628,7 @@ pub(crate) fn action_allow_edit(s: &mut State) {
                 editor_bridge::bridge().apply_edit(&proposal, ctx)
             })) {
                 Ok(r) => r,
-                Err(_) => Err(
-                    "Apply failed unexpectedly. Nothing was changed in the buffer.".into(),
-                ),
+                Err(_) => Err(editor_bridge::APPLY_PANIC.into()),
             };
             handle.update(move |s, _| {
                 if let Some(note) = interactions::commit_allow_edit(&mut s.ix, proposal, result) {
@@ -669,9 +667,7 @@ pub(crate) fn action_undo_applied(s: &mut State) {
                 editor_bridge::bridge().undo_last_apply(ctx)
             })) {
                 Ok(r) => r,
-                Err(_) => Err(
-                    "Undo failed unexpectedly. Check the file before retrying.".into(),
-                ),
+                Err(_) => Err(editor_bridge::UNDO_PANIC.into()),
             };
             handle.update(move |s, _| {
                 if let Some(note) = interactions::commit_undo_applied(&mut s.ix, result) {
@@ -1499,9 +1495,10 @@ fn open_card_panel(s: &State, card: &OpenCard, dark: bool) -> El {
         }
     }
 
-    // Applied: tighter bottom pad so the card doesn't leave a blank band above composer.
+    // Applied: +4pt bottom pad packs the top hairline up to the mock (~y=198), matching
+    // mock `.p-open` depth without tuning the fidelity rect to the real capture.
     let (pt, pb) = match card {
-        OpenCard::Applied { .. } => (9.0, 8.0),
+        OpenCard::Applied { .. } => (9.0, 12.0),
         _ => (9.0, 11.0),
     };
     el().w_full()

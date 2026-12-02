@@ -122,7 +122,7 @@ if applied_mock.exists():
     shifted = np.asarray(Image.open(applied_mock).convert("RGB")).copy()
     H = shifted.shape[0]
     shift_px = 22 * 2
-    band_y = 190 * 2  # above Applied card divider (~201)
+    band_y = 190 * 2  # above Applied card divider (mock hairline ~198)
     if band_y + shift_px < H:
         shifted[band_y + shift_px :, :] = shifted[band_y : H - shift_px, :]
         # Flat bg blank where the divider / card head used to be.

@@ -89,6 +89,12 @@ pub const UNEXPECTED_EDIT: &str =
 /// Must not claim “Nothing was reverted” when something did change.
 pub const UNEXPECTED_UNDO: &str =
     "Editor changed the buffer during Undo, but not back to the prior text. Check the file before retrying.";
+/// Allow worker panicked — write may have landed; never claim the buffer is unchanged.
+pub const APPLY_PANIC: &str =
+    "Apply failed unexpectedly. Check the file before retrying.";
+/// Undo worker panicked — revert may be partial; never claim nothing changed.
+pub const UNDO_PANIC: &str =
+    "Undo failed unexpectedly. Check the file before retrying.";
 
 
 fn strip_file_url(document: &str) -> String {
@@ -996,5 +1002,22 @@ mod tests {
         assert!(b.last_applied().is_none());
         assert_eq!(b.last_allowed().as_ref(), Some(&proposal));
         assert!(b.undo_last_apply(JumpContext::new(false, Some(1))).is_err(), "undo without apply must fail");
+    }
+
+    #[test]
+    fn apply_panic_notice_does_not_claim_unchanged_buffer() {
+        // Worker may have written before unwind — same honesty as UNEXPECTED_EDIT / Undo panic.
+        assert!(
+            !APPLY_PANIC.to_ascii_lowercase().contains("nothing was changed"),
+            "APPLY_PANIC must not claim the buffer is unchanged: {APPLY_PANIC}"
+        );
+        assert!(
+            APPLY_PANIC.contains("Check the file before retrying"),
+            "APPLY_PANIC should steer the user to inspect the file: {APPLY_PANIC}"
+        );
+        assert_eq!(
+            UNDO_PANIC,
+            "Undo failed unexpectedly. Check the file before retrying."
+        );
     }
 }

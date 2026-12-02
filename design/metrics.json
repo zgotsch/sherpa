@@ -967,9 +967,9 @@
         "card_divider": {
           "rect_pt": [
             0,
-            201,
+            198,
             372,
-            3
+            2
           ],
           "min": 92.0,
           "require_ink": true
