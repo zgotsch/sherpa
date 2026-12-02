@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Capture portrait fidelity surfaces and diff vs cropped mock windows.
+# Capture portrait fidelity surfaces at mock content height and diff vs cropped windows.
 set -euo pipefail
 root="$(cd "$(dirname "$0")/../.." && pwd)"
 cd "$root"
@@ -11,17 +11,24 @@ metrics="$root/design/metrics.json"
 sim_min="$(python3 -c "import json;print(json.load(open('$metrics'))['fidelity']['similarity_min'])")"
 blocking="$(python3 -c "import json;print(' '.join(json.load(open('$metrics'))['fidelity'].get('blocking_surfaces',[])))")"
 
+# Re-crop mock windows so kit-diff compares the ss-window, not stage canvas.
+python3 scripts/fidelity/crop-ss-window.py \
+  --src design/stills/r3 \
+  --out design/stills/r3/windows \
+  --manifest "$out/mock-windows.json"
+
 capture() {
-  local scene="$1" dest="$2"
-  shift 2
-  cargo run --quiet -- --scene "$scene" --snap "$dest" --settle "$@"
+  local scene="$1" dest="$2" size="$3"
+  shift 3
+  cargo run --quiet -- --scene "$scene" --snap "$dest" --size "$size" --settle "$@"
 }
 
-capture populated "$out/portrait-dark.png"
-capture populated "$out/portrait-light.png" --theme light
-capture edit-request "$out/edit-request.png"
-capture show-line "$out/show-line.png"
-capture voice-demo "$out/voice-composer.png"
+# Mock window heights (pt): portrait 375, edit 433.
+capture populated "$out/portrait-dark.png" 372x375
+capture populated "$out/portrait-light.png" 372x375 --theme light
+capture edit-request "$out/edit-request.png" 372x433
+capture show-line "$out/show-line.png" 372x375
+SHERPA_VOICE_DEMO=1 capture voice-demo "$out/voice-composer.png" 372x375
 
 # surface|mock_path
 surfaces="portrait-dark|design/stills/r3/windows/portrait.png
@@ -64,7 +71,7 @@ done <<EOF
 $surfaces
 EOF
 
-echo "summary: $failed surface(s) below SSIM; $blocked_fail blocking failure(s)"
+echo "summary: $failed surface(s) below threshold; $blocked_fail blocking failure(s)"
 if [[ "$blocked_fail" -gt 0 ]]; then
   exit 1
 fi

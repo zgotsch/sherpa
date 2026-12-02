@@ -142,11 +142,12 @@ pub fn hold_to_talk_enabled(modality: InputModality) -> bool {
 
 pub fn composer_mode(modality: InputModality, state: &InteractionState) -> ComposerMode {
     if state.listening && state.demo_preview && hold_to_talk_enabled(modality) {
+        // Match mock composer copy; demo_preview already blocks send on release.
         ComposerMode::DemoListening {
             heard: if state.heard.is_empty() {
-                "Demo listening…".into()
+                "…".into()
             } else {
-                format!("Demo: {}", state.heard)
+                state.heard.clone()
             },
         }
     } else {
@@ -413,12 +414,12 @@ pub fn shortcut_action(
 pub fn input_settings_copy(modality: InputModality) -> (&'static str, &'static str) {
     match modality {
         InputModality::VoiceAndTyping => (
-            "Typing always works. On-device voice is not connected yet.",
-            "Hold Right ⌥ is reserved for talk; release does not Ask until transcription lands.",
+            "Typing always works.",
+            "Proposed. Voice is not in the build yet.",
         ),
         InputModality::TypingOnly => (
             "Voice hold-to-talk is off. Typing always works.",
-            "Switch to Voice + typing when you want the hold gesture armed.",
+            "Switch to Voice + typing to arm the hold gesture.",
         ),
     }
 }

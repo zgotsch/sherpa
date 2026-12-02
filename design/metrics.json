@@ -1,8 +1,17 @@
 {
   "source": "design/scene/v.css + design-r3 stills (372pt portrait)",
   "window": {
-    "portrait": { "w": 372, "h": 640, "min_w": 320, "min_h": 480 },
-    "settings": { "w": 720, "h": 420, "sidebar_w": 168 }
+    "portrait": {
+      "w": 372,
+      "h": 640,
+      "min_w": 320,
+      "min_h": 480
+    },
+    "settings": {
+      "w": 672,
+      "h": 420,
+      "sidebar_w": 168
+    }
   },
   "portrait": {
     "titlebar_h": 38,
@@ -11,7 +20,11 @@
     "earlier_row_h": 26,
     "composer_h": 40,
     "composer_radius": 7,
-    "composer_margin": { "t": 6, "x": 10, "b": 10 },
+    "composer_margin": {
+      "t": 6,
+      "x": 10,
+      "b": 10
+    },
     "text_button_h": 24,
     "allow_button_h": 26,
     "key_chip_h": 18,
@@ -20,7 +33,10 @@
     "icon_button": 24
   },
   "settings": {
-    "pane_padding": { "y": 14, "x": 20 },
+    "pane_padding": {
+      "y": 14,
+      "x": 20
+    },
     "row_min_h": 40,
     "nav_row_h": 28,
     "segmented_h": 24,
@@ -28,12 +44,31 @@
     "hairline": 1
   },
   "type": {
-    "title": { "size": 13, "weight": 500 },
-    "body": { "size": 13, "weight": 400, "line_height": 18.85 },
-    "row": { "size": 12.5, "weight": 400 },
-    "meta": { "size": 12, "weight": 400 },
-    "mono": { "size": 11.5, "weight": 400 },
-    "kbd": { "size": 10.5, "weight": 400 }
+    "title": {
+      "size": 13,
+      "weight": 500
+    },
+    "body": {
+      "size": 13,
+      "weight": 400,
+      "line_height": 18.85
+    },
+    "row": {
+      "size": 12.5,
+      "weight": 400
+    },
+    "meta": {
+      "size": 12,
+      "weight": 400
+    },
+    "mono": {
+      "size": 11.5,
+      "weight": 400
+    },
+    "kbd": {
+      "size": 10.5,
+      "weight": 400
+    }
   },
   "fidelity": {
     "metric": "kit-diff-similarity-pct",
@@ -43,10 +78,10 @@
       "portrait-dark",
       "portrait-light",
       "show-line",
-      "voice-composer"
+      "voice-composer",
+      "edit-request"
     ],
     "advisory_surfaces": [
-      "edit-request",
       "settings-input",
       "settings-window",
       "settings-coach",

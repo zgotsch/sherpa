@@ -80,6 +80,10 @@ jobs:
           python3 -m pip install --user --break-system-packages pillow numpy
           bash scripts/fidelity/run-portrait.sh
 
+      - name: fidelity settings (advisory)
+        # Settings panes are advisory until they clear the same visual bar.
+        run: bash scripts/fidelity/run-settings.sh
+
       - name: upload fidelity artifacts
         if: always()
         uses: actions/upload-artifact@v4

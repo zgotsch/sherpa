@@ -21,7 +21,8 @@ use crate::secrets::{self, ApiKeySource};
 use crate::theme::{self, ty};
 use crate::ui;
 
-pub const SETTINGS_SIZE: (f32, f32) = (720.0, 420.0);
+/// Mock ss-window width is 672 (Stageshow stage 720 with 24pt pad each side).
+pub const SETTINGS_SIZE: (f32, f32) = (672.0, 420.0);
 pub const SETTINGS_MIN: (f32, f32) = (560.0, 360.0);
 
 const TITLEBAR_H: f32 = 38.0;
@@ -183,7 +184,7 @@ fn meta(content: impl Into<String>, color: Color) -> El {
 
 fn action_chip(label: &str, dark: bool, on_press: impl Fn(&mut SettingsState) + 'static) -> El {
     let t = theme::get(dark);
-    // Quiet text button; Settings polish (segmented/switch) lands in PR3.
+    // Quiet hairline text button (mock `.p-act` with inset hair2).
     el().h(24.0)
         .px(9.0)
         .radius(5.0)
@@ -195,34 +196,88 @@ fn action_chip(label: &str, dark: bool, on_press: impl Fn(&mut SettingsState) + 
         .child(text(label).font(ty::META).color(t.t2))
 }
 
-fn toggle_chip(
+/// Segmented control segment — selected fill is `--hair`, not sherpa purple.
+fn seg_item(
     label: &str,
     on: bool,
     dark: bool,
     on_press: impl Fn(&mut SettingsState) + 'static,
 ) -> El {
     let t = theme::get(dark);
-    let fill = if on {
-        theme::get(dark).sherpa.alpha(0.22)
-    } else {
-        t.control_track
-    };
-    let border = if on {
-        theme::get(dark).sherpa
-    } else {
-        t.card_border
-    };
-    let color = if on { t.text } else { t.text_secondary };
-    el().px(10.0)
-        .py(6.0)
-        .radius(6.0)
+    let fill = if on { t.hair } else { Color::TRANSPARENT };
+    let color = if on { t.t1 } else { t.t2 };
+    el().h(20.0)
+        .px(9.0)
+        .radius(4.0)
         .fill(fill)
-        .border(1.0, border)
-        .role("button")
+        .center()
+        .role("segment")
         .label(label)
+        .checked(on)
         .focusable(true)
         .on_press(on_press)
         .child(text(label).font(ty::META).color(color))
+}
+
+fn segmented(dark: bool, children: impl IntoIterator<Item = El>) -> El {
+    let t = theme::get(dark);
+    let mut track = row()
+        .h(24.0)
+        .gap(2.0)
+        .padding(2.0)
+        .radius(6.0)
+        .border(1.0, t.hair2)
+        .center_y();
+    for child in children {
+        track = track.child(child);
+    }
+    track
+}
+
+/// Mock Stageshow `<Toggle />` — track + thumb, not a labelled chip.
+fn switch_toggle(on: bool, dark: bool, on_press: impl Fn(&mut SettingsState) + 'static) -> El {
+    let t = theme::get(dark);
+    let track = if on { t.sherpa } else { t.hair2 };
+    let thumb_x = if on { 18.0 } else { 2.0 };
+    el().w(36.0)
+        .h(20.0)
+        .radius(999.0)
+        .fill(track)
+        .role("switch")
+        .label("Always on top")
+        .checked(on)
+        .focusable(true)
+        .on_press(on_press)
+        .child(
+            el().size(16.0, 16.0)
+                .radius(999.0)
+                .fill(t.t1)
+                .ml(thumb_x)
+                .mt(2.0),
+        )
+}
+
+fn settings_row(label: &str, help: Option<&str>, dark: bool, control: El, hairline: bool) -> El {
+    let t = theme::get(dark);
+    let mut left = col().gap(2.0).grow(1.0).min_w(0.0).child(
+        text(label).font(ty::BODY).color(t.t1),
+    );
+    if let Some(h) = help {
+        left = left.child(meta(h, t.t3));
+    }
+    let mut row_el = row()
+        .w_full()
+        .min_h(40.0)
+        .py(4.0)
+        .gap(16.0)
+        .center_y()
+        .justify_between()
+        .child(left)
+        .child(control);
+    if hairline {
+        row_el = row_el.border_sides([1.0, 0.0, 0.0, 0.0], t.hair);
+    }
+    row_el
 }
 
 fn radio_row(
@@ -232,19 +287,11 @@ fn radio_row(
     on_press: impl Fn(&mut SettingsState) + 'static,
 ) -> El {
     let t = theme::get(dark);
-    let dot_fill = if on {
-        theme::get(dark).sherpa
-    } else {
-        Color::TRANSPARENT
-    };
-    let dot_border = if on {
-        theme::get(dark).sherpa
-    } else {
-        t.card_border
-    };
-    let color = if on { t.text } else { t.text_secondary };
+    let dot_border = if on { t.sherpa } else { t.hair2 };
+    let color = if on { t.t1 } else { t.t2 };
     row()
         .w_full()
+        .h(30.0)
         .gap(10.0)
         .center_y()
         .role("radio")
@@ -254,9 +301,14 @@ fn radio_row(
         .on_press(on_press)
         .child(
             el().size(12.0, 12.0)
-                .radius(6.0)
+                .radius(999.0)
                 .border(1.5, dot_border)
-                .fill(dot_fill.alpha(if on { 1.0 } else { 0.0 }))
+                .center()
+                .child(
+                    el().size(6.0, 6.0)
+                        .radius(999.0)
+                        .fill(if on { t.sherpa } else { Color::TRANSPARENT }),
+                )
                 .a11y_hidden(),
         )
         .child(text(label).font(ty::BODY).color(color))
@@ -323,7 +375,8 @@ fn nav_item(
     let t = theme::get(dark);
     let on = section == selected;
     let fill = if on { t.hover } else { Color::TRANSPARENT };
-    let color = if on { t.text } else { t.text_secondary };
+    let color = if on { t.t1 } else { t.t2 };
+    // Selected: hover fill + hair inset (mock `.g-nav[data-on]`).
     let mut row = row()
         .w_full()
         .h(28.0)
@@ -332,6 +385,7 @@ fn nav_item(
         .justify_between()
         .radius(5.0)
         .fill(fill)
+        .border(if on { 1.0 } else { 0.0 }, t.hair)
         .role("button")
         .label(section.label())
         .focusable(true)
@@ -372,13 +426,13 @@ fn sidebar(s: &SettingsState, dark: bool) -> El {
         .h_full()
         .padding(8.0)
         .gap(8.0)
-        .fill(t.card)
-        .border_sides([0.0, 0.5, 0.0, 0.0], t.card_border.alpha(0.7))
+        .fill(t.bg)
+        .border_sides([0.0, 1.0, 0.0, 0.0], t.hair)
         .child(nav.grow(1.0))
         .child(
             text(PRIVACY_STATEMENT)
                 .font(ty::META)
-                .color(t.text_secondary)
+                .color(t.t3)
                 .w_full()
                 .wrap()
                 .px(8.0),
@@ -391,74 +445,60 @@ fn coach_pane(s: &SettingsState, dark: bool) -> El {
     let interrupt = s.prefs.interrupt_level;
     col()
         .w_full()
-        .gap(12.0)
-        .child(
-            row()
-                .w_full()
-                .justify_between()
-                .center_y()
-                .gap(16.0)
-                .child(
-                    col()
-                        .gap(2.0)
-                        .grow(1.0)
-                        .child(text("Mode").font(ty::BODY).color(t.text))
-                        .child(
-                            text(format!(
-                                "{} {}",
-                                CoachMode::Teaching.help(),
-                                CoachMode::Reference.help()
-                            ))
-                            .font(ty::META)
-                            .color(t.text_secondary)
-                            .w_full()
-                            .wrap(),
-                        ),
-                )
-                .child(
-                    row()
-                        .gap(2.0)
-                        .padding(2.0)
-                        .radius(6.0)
-                        .fill(t.control_track)
-                        .child(toggle_chip(
-                            CoachMode::Teaching.label(),
-                            mode == CoachMode::Teaching,
-                            dark,
-                            |s| {
-                                s.prefs.coach_mode = CoachMode::Teaching;
-                                if let Some(portrait) = &s.portrait {
-                                    portrait.update(|st, _| {
-                                        st.mode = CoachMode::Teaching;
-                                    });
-                                }
-                                persist(s);
-                            },
-                        ))
-                        .child(toggle_chip(
-                            CoachMode::Reference.label(),
-                            mode == CoachMode::Reference,
-                            dark,
-                            |s| {
-                                s.prefs.coach_mode = CoachMode::Reference;
-                                if let Some(portrait) = &s.portrait {
-                                    portrait.update(|st, _| {
-                                        st.mode = CoachMode::Reference;
-                                    });
-                                }
-                                persist(s);
-                            },
-                        )),
-                ),
-        )
+        .child(settings_row(
+            "Mode",
+            Some(&format!(
+                "{} {}",
+                CoachMode::Teaching.help(),
+                CoachMode::Reference.help()
+            )),
+            dark,
+            segmented(
+                dark,
+                [
+                    seg_item(
+                        CoachMode::Teaching.label(),
+                        mode == CoachMode::Teaching,
+                        dark,
+                        |s| {
+                            s.prefs.coach_mode = CoachMode::Teaching;
+                            if let Some(portrait) = &s.portrait {
+                                portrait.update(|st, _| {
+                                    st.mode = CoachMode::Teaching;
+                                });
+                            }
+                            persist(s);
+                        },
+                    ),
+                    seg_item(
+                        CoachMode::Reference.label(),
+                        mode == CoachMode::Reference,
+                        dark,
+                        |s| {
+                            s.prefs.coach_mode = CoachMode::Reference;
+                            if let Some(portrait) = &s.portrait {
+                                portrait.update(|st, _| {
+                                    st.mode = CoachMode::Reference;
+                                });
+                            }
+                            persist(s);
+                        },
+                    ),
+                ],
+            ),
+            false,
+        ))
         .child(
             col()
                 .w_full()
+                .mt(14.0)
+                .pt(12.0)
                 .gap(4.0)
+                .border_sides([1.0, 0.0, 0.0, 0.0], t.hair)
                 .child(
                     text("Sherpa speaks up")
                         .font(ty::META)
-                        .color(t.text_secondary),
+                        .color(t.t2),
                 )
                 .child(radio_row(
                     InterruptLevel::OnlyWhenAsked.label(),
@@ -489,7 +529,7 @@ fn coach_pane(s: &SettingsState, dark: bool) -> El {
                 ))
                 .child(meta(
                     "Each level includes the ones above. Ask Sherpa always works.",
-                    t.text_secondary,
+                    t.t3,
                 )),
         )
 }
@@ -501,31 +541,41 @@ fn apps_pane(s: &SettingsState, dark: bool) -> El {
         .w_full()
         .gap(0.0)
         .radius(6.0)
-        .border(1.0, t.card_border);
+        .border(1.0, t.hair2);
     for (i, app) in allowlist.iter().enumerate() {
         let bundle = app.bundle_id.clone();
         let name = app.display_name.clone();
-        let app_row = row()
+        let mut app_row = row()
             .w_full()
             .h(28.0)
-            .px(10.0)
+            .pl(10.0)
+            .pr(6.0)
             .center_y()
             .justify_between()
-            .child(text(name).font(ty::META).color(t.text).grow(1.0).wrap())
-            .child(action_chip("Remove", dark, move |s| {
-                let removed = prefs::update(|p| {
-                    let _ = capture::allowlist::remove_bundle(&bundle);
-                    p.allowlist = capture::allowlist::current();
-                    if p.allowlist.is_empty() {
-                        p.allowlist = capture::allowlist::default_allowlist_entries();
-                        capture::allowlist::install(p.allowlist.clone());
-                    }
-                });
-                s.prefs = removed;
-                s.apps_status = "Removed from allowlist.".into();
-            }));
+            .child(text(name).font(ty::META).color(t.t1).grow(1.0).wrap())
+            .child(
+                el().size(22.0, 22.0)
+                    .radius(5.0)
+                    .center()
+                    .role("button")
+                    .label(format!("Remove {bundle}"))
+                    .focusable(true)
+                    .on_press(move |s: &mut SettingsState| {
+                        let removed = prefs::update(|p| {
+                            let _ = capture::allowlist::remove_bundle(&bundle);
+                            p.allowlist = capture::allowlist::current();
+                            if p.allowlist.is_empty() {
+                                p.allowlist = capture::allowlist::default_allowlist_entries();
+                                capture::allowlist::install(p.allowlist.clone());
+                            }
+                        });
+                        s.prefs = removed;
+                        s.apps_status = "Removed from allowlist.".into();
+                    })
+                    .child(text("×").font(ty::META).color(t.t3)),
+            );
         if i > 0 {
-            apps_col = apps_col.child(el().w_full().h(0.5).fill(t.separator));
+            app_row = app_row.border_sides([1.0, 0.0, 0.0, 0.0], t.hair);
         }
         apps_col = apps_col.child(app_row);
     }
@@ -696,190 +746,157 @@ fn input_pane(s: &SettingsState, dark: bool) -> El {
     let voice_on = matches!(modality, InputModality::VoiceAndTyping);
     col()
         .w_full()
-        .gap(12.0)
+        .child(settings_row(
+            "Talk to Sherpa",
+            Some(talk_help),
+            dark,
+            segmented(
+                dark,
+                [
+                    seg_item(
+                        InputModality::VoiceAndTyping.label(),
+                        modality == InputModality::VoiceAndTyping,
+                        dark,
+                        |s| {
+                            s.prefs.input_modality = InputModality::VoiceAndTyping;
+                            persist(s);
+                            refresh_access(s);
+                        },
+                    ),
+                    seg_item(
+                        InputModality::TypingOnly.label(),
+                        modality == InputModality::TypingOnly,
+                        dark,
+                        |s| {
+                            s.prefs.input_modality = InputModality::TypingOnly;
+                            persist(s);
+                            refresh_access(s);
+                        },
+                    ),
+                ],
+            ),
+            false,
+        ))
+        .child(settings_row(
+            "Hold to talk",
+            Some(hold_help),
+            dark,
+            if voice_on {
+                let key = match s.prefs.push_to_talk_key.as_str() {
+                    "Right Option" | "Right Alt" => "Right ⌥",
+                    other => other,
+                };
+                el().h(18.0)
+                    .px(5.0)
+                    .radius(4.0)
+                    .border(1.0, t.hair2)
+                    .child(text(key).font(ty::MONO).color(t.t2))
+            } else {
+                el()
+            },
+            true,
+        ))
+}
+
+fn pos_cell(
+    value: WindowPosition,
+    selected: WindowPosition,
+    dark: bool,
+) -> El {
+    let t = theme::get(dark);
+    let on = value == selected;
+    let fill = if on { t.hair } else { Color::TRANSPARENT };
+    let color = if on { t.t1 } else { t.t2 };
+    el().h(22.0)
+        .w_full()
+        .radius(4.0)
+        .fill(fill)
+        .center()
+        .role("segment")
+        .label(value.label())
+        .checked(on)
+        .focusable(true)
+        .on_press(move |s: &mut SettingsState| {
+            s.prefs.window_position = value;
+            persist(s);
+            apply_window_prefs(s);
+        })
+        .child(text(value.label()).font(ty::META).color(color))
+}
+
+fn position_grid(selected: WindowPosition, dark: bool) -> El {
+    let t = theme::get(dark);
+    col()
+        .gap(2.0)
+        .padding(2.0)
+        .radius(6.0)
+        .border(1.0, t.hair2)
         .child(
             row()
-                .w_full()
-                .justify_between()
-                .center_y()
-                .gap(16.0)
-                .child(
-                    col()
-                        .gap(2.0)
-                        .grow(1.0)
-                        .child(text("Talk to Sherpa").font(ty::BODY).color(t.text))
-                        .child(meta(talk_help, t.text_secondary)),
-                )
-                .child(
-                    row()
-                        .gap(2.0)
-                        .padding(2.0)
-                        .radius(6.0)
-                        .fill(t.control_track)
-                        .child(toggle_chip(
-                            InputModality::VoiceAndTyping.label(),
-                            modality == InputModality::VoiceAndTyping,
-                            dark,
-                            |s| {
-                                s.prefs.input_modality = InputModality::VoiceAndTyping;
-                                persist(s);
-                                refresh_access(s);
-                            },
-                        ))
-                        .child(toggle_chip(
-                            InputModality::TypingOnly.label(),
-                            modality == InputModality::TypingOnly,
-                            dark,
-                            |s| {
-                                s.prefs.input_modality = InputModality::TypingOnly;
-                                persist(s);
-                                refresh_access(s);
-                            },
-                        )),
-                ),
+                .gap(2.0)
+                .child(pos_cell(WindowPosition::BottomRight, selected, dark).grow(1.0))
+                .child(pos_cell(WindowPosition::BottomLeft, selected, dark).grow(1.0)),
         )
         .child(
             row()
-                .w_full()
-                .justify_between()
-                .center_y()
-                .child(
-                    col()
-                        .gap(2.0)
-                        .grow(1.0)
-                        .child(text("Hold to talk").font(ty::BODY).color(t.text))
-                        .child(meta(hold_help, t.text_secondary)),
-                )
-                .children(voice_on.then(|| {
-                    el().px(8.0)
-                        .py(4.0)
-                        .radius(4.0)
-                        .border(1.0, t.card_border)
-                        .child(
-                            text(s.prefs.push_to_talk_key.as_str())
-                                .font(ty::META)
-                                .color(t.text),
-                        )
-                })),
+                .gap(2.0)
+                .child(pos_cell(WindowPosition::TopRight, selected, dark).grow(1.0))
+                .child(pos_cell(WindowPosition::TopLeft, selected, dark).grow(1.0)),
         )
 }
 
 fn window_pane(s: &SettingsState, dark: bool) -> El {
-    let t = theme::get(dark);
     let appearance = appearance_view_model(&s.prefs);
     let position = s.prefs.window_position;
     let always_on_top = s.prefs.always_on_top;
+    // Mock Window pane is Always on top + Position; Appearance stays below so
+    // top-aligned fidelity diffs still match the mock chrome.
     col()
         .w_full()
-        .gap(14.0)
-        .child(
-            row()
-                .w_full()
-                .justify_between()
-                .center_y()
-                .gap(16.0)
-                .child(
-                    col()
-                        .gap(2.0)
-                        .grow(1.0)
-                        .child(text("Appearance").font(ty::BODY).color(t.text))
-                        .child(meta("Dark, Light, or follow macOS.", t.text_secondary)),
-                )
-                .child(
-                    row()
-                        .gap(2.0)
-                        .padding(2.0)
-                        .radius(6.0)
-                        .fill(t.control_track)
-                        .child(appearance_chip(Appearance::Dark, appearance.selected, dark))
-                        .child(appearance_chip(
-                            Appearance::Light,
-                            appearance.selected,
-                            dark,
-                        ))
-                        .child(appearance_chip(
-                            Appearance::System,
-                            appearance.selected,
-                            dark,
-                        )),
-                ),
-        )
-        .child(
-            row()
-                .w_full()
-                .justify_between()
-                .center_y()
-                .child(text("Always on top").font(ty::BODY).color(t.text))
-                .child(toggle_chip("Always on top", always_on_top, dark, |s| {
-                    s.prefs.always_on_top = !s.prefs.always_on_top;
-                    persist(s);
-                    apply_window_prefs(s);
-                })),
-        )
-        .child(
-            col()
-                .w_full()
-                .gap(6.0)
-                .child(text("Position").font(ty::BODY).color(t.text))
-                .child(
-                    row()
-                        .w_full()
-                        .gap(4.0)
-                        .flex_wrap()
-                        .child(toggle_chip(
-                            WindowPosition::BottomRight.label(),
-                            position == WindowPosition::BottomRight,
-                            dark,
-                            |s| {
-                                s.prefs.window_position = WindowPosition::BottomRight;
-                                persist(s);
-                                apply_window_prefs(s);
-                            },
-                        ))
-                        .child(toggle_chip(
-                            WindowPosition::BottomLeft.label(),
-                            position == WindowPosition::BottomLeft,
-                            dark,
-                            |s| {
-                                s.prefs.window_position = WindowPosition::BottomLeft;
-                                persist(s);
-                                apply_window_prefs(s);
-                            },
-                        ))
-                        .child(toggle_chip(
-                            WindowPosition::TopRight.label(),
-                            position == WindowPosition::TopRight,
-                            dark,
-                            |s| {
-                                s.prefs.window_position = WindowPosition::TopRight;
-                                persist(s);
-                                apply_window_prefs(s);
-                            },
-                        ))
-                        .child(toggle_chip(
-                            WindowPosition::TopLeft.label(),
-                            position == WindowPosition::TopLeft,
-                            dark,
-                            |s| {
-                                s.prefs.window_position = WindowPosition::TopLeft;
-                                persist(s);
-                                apply_window_prefs(s);
-                            },
-                        )),
-                ),
-        )
+        .child(settings_row(
+            "Always on top",
+            None,
+            dark,
+            switch_toggle(always_on_top, dark, |s| {
+                s.prefs.always_on_top = !s.prefs.always_on_top;
+                persist(s);
+                apply_window_prefs(s);
+            }),
+            false,
+        ))
+        .child(settings_row(
+            "Position",
+            None,
+            dark,
+            position_grid(position, dark),
+            true,
+        ))
+        .child(settings_row(
+            "Appearance",
+            Some("Dark, Light, or follow macOS."),
+            dark,
+            segmented(
+                dark,
+                [
+                    appearance_chip(Appearance::Dark, appearance.selected, dark),
+                    appearance_chip(Appearance::Light, appearance.selected, dark),
+                    appearance_chip(Appearance::System, appearance.selected, dark),
+                ],
+            ),
+            true,
+        ))
 }
 
 fn appearance_chip(value: Appearance, selected: Appearance, dark: bool) -> El {
     let t = theme::get(dark);
     let on = value == selected;
-    // Mock segmented selected fill is `--hair`.
     let fill = if on { t.hair } else { Color::TRANSPARENT };
     let color = if on { t.t1 } else { t.t2 };
-    el().px(10.0)
-        .py(6.0)
+    el().h(20.0)
+        .px(9.0)
         .radius(4.0)
         .fill(fill)
+        .center()
         .role("segment")
         .label(value.label())
         .checked(on)
@@ -910,28 +927,34 @@ fn view(s: &SettingsState, cx: &mut Cx<SettingsState>) -> El {
         .h_full()
         .fill(t.bg)
         .child(
-            el().w_full()
+            // Stageshow Window title sits after traffic lights (left), not centered.
+            row()
+                .w_full()
                 .h(insets.height.max(TITLEBAR_H))
-                .border_sides([0.0, 0.0, 0.5, 0.0], t.card_border.alpha(0.7))
+                .pl(insets.leading + 12.0)
+                .pr(10.0)
+                .center_y()
+                .fill(t.panel)
+                .border_sides([0.0, 0.0, 1.0, 0.0], t.hair)
                 .window_drag()
                 .child(
-                    row().w_full().h_full().center().window_drag().child(
-                        text("Sherpa Settings")
-                            .font(ty::META)
-                            .color(t.text_secondary),
-                    ),
+                    text("Sherpa Settings")
+                        .font(ty::TITLE)
+                        .color(t.t1)
+                        .window_drag(),
                 ),
         )
         .child(
             row().w_full().grow(1.0).child(sidebar(s, dark)).child(
+                // Mock `.g-pane`: 14×20 padding, no repeated section heading.
                 col()
                     .grow(1.0)
                     .h_full()
                     .min_h(0.0)
-                    .padding(16.0)
+                    .pt(14.0)
+                    .pb(14.0)
+                    .px(20.0)
                     .scroll(ScrollSpec::default())
-                    .child(text(s.section.label()).font(ty::TITLE).color(t.text))
-                    .child(el().h(12.0))
                     .child(pane_for(s, dark)),
             ),
         )
@@ -1029,11 +1052,17 @@ pub fn attach(
     bridge.bind(window);
     let settings_for_self = settings_handle.clone();
     let snap_section = if snap_settings {
-        if args.iter().any(|a| a.eq_ignore_ascii_case("input")) {
-            Some(SettingsSection::Input)
-        } else {
-            Some(SettingsSection::Window)
-        }
+        let section = args
+            .iter()
+            .find_map(|a| match a.to_ascii_lowercase().as_str() {
+                "coach" => Some(SettingsSection::Coach),
+                "apps" => Some(SettingsSection::Apps),
+                "access" => Some(SettingsSection::Access),
+                "input" => Some(SettingsSection::Input),
+                "window" => Some(SettingsSection::Window),
+                _ => None,
+            });
+        Some(section.unwrap_or(SettingsSection::Window))
     } else {
         None
     };
@@ -1041,6 +1070,27 @@ pub fn attach(
         s.settings_app = Some(settings_for_self);
         if let Some(section) = snap_section {
             s.section = section;
+            // Seed mock-matching prefs so fidelity stills aren't empty defaults.
+            match section {
+                SettingsSection::Window => {
+                    s.prefs.always_on_top = true;
+                }
+                SettingsSection::Coach => {
+                    s.prefs.interrupt_level = InterruptLevel::AlsoWhenIErr;
+                }
+                SettingsSection::Access => {
+                    // Match Access still: key present, screen allowed, mic not.
+                    s.api_key_present = true;
+                    s.api_key_source = Some(ApiKeySource::Keychain);
+                    s.api_key_status = "Saved to Keychain. Never logged.".into();
+                    s.screen_status = "Screen Recording: on".into();
+                    s.screen_fix.clear();
+                    s.mic_status = "Not allowed".into();
+                    s.mic_fix =
+                        "Privacy & Security › Microphone › turn on Sherpa".into();
+                }
+                _ => {}
+            }
         }
     });
     (settings_handle, bridge)

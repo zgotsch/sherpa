@@ -1,5 +1,9 @@
 #!/usr/bin/env python3
-"""Mock | real side-by-side for UI PR bodies."""
+"""Mock | real side-by-side for UI PR bodies.
+
+Top-aligns when heights differ (same as kit-diff --align top) so the composer
+is not cropped off by scaling a taller real snap down to a short mock.
+"""
 
 from __future__ import annotations
 
@@ -20,13 +24,29 @@ def main() -> None:
 
     mock = Image.open(args.mock).convert("RGB")
     real = Image.open(args.real).convert("RGB")
-    if real.height != mock.height:
-        ratio = mock.height / real.height
-        real = real.resize(
-            (max(1, int(real.width * ratio)), mock.height), Image.Resampling.LANCZOS
-        )
+
+    # Match widths (scale mock to real width if needed; keep aspect).
+    if mock.width != real.width:
+        nh = max(1, int(round(mock.height * (real.width / mock.width))))
+        mock = mock.resize((real.width, nh), Image.Resampling.LANCZOS)
+
+    h = max(mock.height, real.height)
+    # Pad the shorter image at the bottom with near-black so top chrome lines up.
+    def pad(img: Image.Image) -> Image.Image:
+        if img.height == h:
+            return img
+        canvas = Image.new("RGB", (img.width, h), (16, 17, 18))
+        canvas.paste(img, (0, 0))
+        return canvas
+
+    mock, real = pad(mock), pad(real)
+
     gap, label_h = 16, 28
-    out = Image.new("RGB", (mock.width + gap + real.width, label_h + mock.height), (32, 33, 36))
+    out = Image.new(
+        "RGB",
+        (mock.width + gap + real.width, label_h + h),
+        (32, 33, 36),
+    )
     draw = ImageDraw.Draw(out)
     font = ImageFont.load_default()
     draw.text((8, 8), args.label_mock, fill=(200, 200, 200), font=font)

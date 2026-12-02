@@ -638,13 +638,43 @@ fn pause_glyph(color: Color) -> El {
 }
 
 fn gear_glyph(color: Color) -> El {
-    // Simple gear stand-in: ring + hub (full SVG pipeline deferred).
+    // Compact gear stand-in (teeth + hub) until SVG icons land.
     el().size(14.0, 14.0).center().child(
-        el().size(12.0, 12.0)
-            .radius(999.0)
-            .border(1.4, color)
-            .center()
-            .child(el().size(4.0, 4.0).radius(999.0).fill(color)),
+        el().size(13.0, 13.0).center().child(
+            col()
+                .gap(1.0)
+                .center()
+                .child(
+                    row()
+                        .gap(1.0)
+                        .center()
+                        .child(el().size(2.5, 2.5).radius(0.5).fill(color))
+                        .child(el().size(2.5, 2.5).radius(0.5).fill(color))
+                        .child(el().size(2.5, 2.5).radius(0.5).fill(color)),
+                )
+                .child(
+                    row()
+                        .gap(1.0)
+                        .center()
+                        .child(el().size(2.5, 2.5).radius(0.5).fill(color))
+                        .child(
+                            el().size(5.0, 5.0)
+                                .radius(999.0)
+                                .border(1.2, color)
+                                .center()
+                                .child(el().size(1.5, 1.5).radius(999.0).fill(color)),
+                        )
+                        .child(el().size(2.5, 2.5).radius(0.5).fill(color)),
+                )
+                .child(
+                    row()
+                        .gap(1.0)
+                        .center()
+                        .child(el().size(2.5, 2.5).radius(0.5).fill(color))
+                        .child(el().size(2.5, 2.5).radius(0.5).fill(color))
+                        .child(el().size(2.5, 2.5).radius(0.5).fill(color)),
+                ),
+        ),
     )
 }
 
@@ -654,8 +684,15 @@ fn chevron_right(color: Color) -> El {
 
 fn titlebar(s: &State, dark: bool, insets: ChromeInsets) -> El {
     let t = theme::get(dark);
-    let label = s.privacy.label(s.last_frontmost.as_deref());
-    let mark = s.privacy.mark_key();
+    // Stageshow Window: title after traffic lights; toolbar = status + Pause + Settings.
+    let (mark, label) = if s.ix.listening {
+        ("listening", "Listening".to_string())
+    } else {
+        (
+            s.privacy.mark_key(),
+            s.privacy.label(s.last_frontmost.as_deref()),
+        )
+    };
     let pause_label = if s.paused { "Go" } else { "Pause" };
     row()
         .w_full()
@@ -668,26 +705,25 @@ fn titlebar(s: &State, dark: bool, insets: ChromeInsets) -> El {
         .border_sides([0.0, 0.0, 1.0, 0.0], t.hair)
         .window_drag()
         .child(
-            row()
-                .gap(6.0)
-                .center_y()
-                .grow(1.0)
-                .window_drag()
-                .child(status_mark(mark, dark))
-                .child(text(label).font(ty::META).color(t.t1).max_lines(1)),
-        )
-        .child(
             text("Sherpa")
                 .font(ty::TITLE)
                 .color(t.t1)
                 .window_drag(),
         )
+        .child(el().grow(1.0).window_drag())
         .child(
             row()
                 .gap(4.0)
                 .center_y()
-                .grow(1.0)
-                .child(el().grow(1.0).window_drag())
+                .child(
+                    row()
+                        .gap(6.0)
+                        .center_y()
+                        .mr(6.0)
+                        .window_drag()
+                        .child(status_mark(mark, dark))
+                        .child(text(label).font(ty::META).color(t.t1).max_lines(1)),
+                )
                 .child(icon_tool_button(
                     pause_label,
                     dark,
@@ -723,17 +759,20 @@ fn place_row(s: &State, dark: bool) -> El {
         .border_sides([0.0, 0.0, 1.0, 0.0], t.hair)
         .child(text(PLACE_LABEL).font(ty::META).color(t.t3))
         .child(
-            text_input(&s.place_edit, ty::TITLE)
-                .key("your-place")
-                .single_line()
-                .grow(1.0)
-                .min_w(0.0)
-                .placeholder("…", t.t3)
-                .label(PLACE_LABEL)
-                .on_edit(|s: &mut State| &mut s.place_edit)
-                .on_submit(|s: &mut State, _tx| {
-                    s.commit_place_edit();
-                }),
+            // Mock: place text shrink-wraps with a dotted underline (not a full-bleed field).
+            el().border_sides([0.0, 0.0, 1.0, 0.0], t.hair2)
+                .child(
+                    text_input(&s.place_edit, ty::TITLE)
+                        .key("your-place")
+                        .single_line()
+                        .min_w(0.0)
+                        .placeholder("…", t.t3)
+                        .label(PLACE_LABEL)
+                        .on_edit(|s: &mut State| &mut s.place_edit)
+                        .on_submit(|s: &mut State, _tx| {
+                            s.commit_place_edit();
+                        }),
+                ),
         )
 }
 
@@ -877,14 +916,23 @@ fn thread_panel(s: &State, dark: bool) -> El {
 }
 
 fn kbd_chip(label: &str, dark: bool) -> El {
+    kbd_chip_on(label, dark, false)
+}
+
+fn kbd_chip_on(label: &str, dark: bool, on_filled: bool) -> El {
     let t = theme::get(dark);
     // Solid hairline keycap (decision: no dashed border in Rune El).
+    let (fg, stroke) = if on_filled {
+        (t.bg.alpha(0.8), t.bg.alpha(0.45))
+    } else {
+        (t.t2, t.hair2)
+    };
     el().h(18.0)
         .px(5.0)
         .mx(6.0)
         .radius(4.0)
-        .border(1.0, t.hair2)
-        .child(text(label).font(ty::KBD).color(t.t2))
+        .border(1.0, stroke)
+        .child(text(label).font(ty::KBD).color(fg))
 }
 
 fn action_chip_with_key(
@@ -895,11 +943,11 @@ fn action_chip_with_key(
     on_press: impl Fn(&mut State) + 'static,
 ) -> El {
     let t = theme::get(dark);
-    // Allow = filled primary (t1 on bg). Other actions = quiet text buttons (PR2 polish).
+    // Allow = filled primary (t1 on bg). Other actions = quiet text buttons.
     let fg = if filled { t.bg } else { t.t2 };
-    let mut row_el = row().gap(6.0).center_y().child(text(label).font(ty::META).color(fg));
+    let mut row_el = row().gap(0.0).center_y().child(text(label).font(ty::META).color(fg));
     if let Some(k) = key {
-        row_el = row_el.child(kbd_chip(k, dark));
+        row_el = row_el.child(kbd_chip_on(k, dark, filled));
     }
     let chip = if filled {
         el().h(26.0).px(9.0).radius(6.0).fill(t.t1)
@@ -925,10 +973,11 @@ fn tag_chip(label: &str, dark: bool) -> El {
 
 fn diff_box(before: &str, after: &str, dark: bool) -> El {
     let t = theme::get(dark);
+    // Mock: inset hair2 box; removed line dimmed with − (no strike-through — fidelity decision).
     col()
         .w_full()
         .radius(6.0)
-        .border(1.0, t.hair)
+        .border(1.0, t.hair2)
         .child(
             row()
                 .w_full()
@@ -1301,7 +1350,18 @@ pub fn scene_edit_request(s: &mut State) {
     s.notice = None;
     s.place_edit = TextEdit::new("Day 7 · part 2, J as joker");
     s.place_user_set = true;
+    // Match mock edit still: 3 earlier + two Sherpa one-liners + "Can you fix that?"
     s.history = vec![
+        HistoryEntry {
+            context: "Ask".into(),
+            body: "You asked: Read stdin lines in OCaml".into(),
+            attention: false,
+        },
+        HistoryEntry {
+            context: "Zed".into(),
+            body: "In_channel.input_lines stdin (OCaml 5.1+) returns a string list.".into(),
+            attention: false,
+        },
         HistoryEntry {
             context: "Ask".into(),
             body: "You asked: Split a line on spaces".into(),
@@ -1359,15 +1419,16 @@ pub fn scene_show_line(s: &mut State) {
         },
         HistoryEntry {
             context: "Zed".into(),
-            body: "Line 8 returns b1, the bid. List.sort needs a negative, zero or positive int from compare_hands. See day07.ml:8.".into(),
+            body: "Line 8 returns b1, the bid. List.sort needs a negative, zero or positive int from compare_hands.".into(),
             attention: true,
         },
     ];
     s.ix = InteractionState::from_history_tail(
-        "Line 8 returns b1, the bid. List.sort needs a negative, zero or positive int from compare_hands. See day07.ml:8.",
+        "Line 8 returns b1, the bid. List.sort needs a negative, zero or positive int from compare_hands.",
         true,
         SpeakTag::Mistake,
     );
+    scene_attach_mistake_ref(&mut s.ix);
     let _ = interactions::show_line(&mut s.ix, editor_bridge::bridge());
     // One honesty line under the card actions — not a duplicate full-width slab.
     s.notice = None;
@@ -1408,15 +1469,23 @@ pub fn scene_populated(s: &mut State) {
         },
         HistoryEntry {
             context: "Zed".into(),
-            body: "Line 8 returns b1, the bid. List.sort needs a negative, zero or positive int from compare_hands. See day07.ml:8.".into(),
+            body: "Line 8 returns b1, the bid. List.sort needs a negative, zero or positive int from compare_hands.".into(),
             attention: true,
         },
     ];
     s.ix = InteractionState::from_history_tail(
-        "Line 8 returns b1, the bid. List.sort needs a negative, zero or positive int from compare_hands. See day07.ml:8.",
+        "Line 8 returns b1, the bid. List.sort needs a negative, zero or positive int from compare_hands.",
         true,
         SpeakTag::Mistake,
     );
+    scene_attach_mistake_ref(&mut s.ix);
+}
+
+/// Mock stills put the line ref in a separate chip, not in the body sentence.
+fn scene_attach_mistake_ref(ix: &mut InteractionState) {
+    if let Some(OpenCard::Comment { line_ref, .. }) = ix.open.as_mut() {
+        *line_ref = Some(("day07.ml".into(), 8));
+    }
 }
 
 /// Headless `--scene voice-honest` still: Voice+typing; honesty notice once.
@@ -1433,7 +1502,7 @@ pub fn scene_voice_demo(s: &mut State) {
     s.ix.listening = true;
     s.ix.demo_preview = true;
     s.ix.heard = "Sort by a custom comparison".into();
-    s.ix.open = None;
+    // Keep the Mistake open card — listening mock only swaps the composer.
     s.notice = None;
 }
 
