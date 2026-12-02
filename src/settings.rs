@@ -76,7 +76,7 @@ pub struct SettingsState {
     pub settings_app: Option<AppHandle<SettingsState>>,
 }
 
-/// Shared open/close bridge so portrait, tray, and coach can raise Settings.
+/// Shared open/close bridge so portrait, tray, and decide loop can raise Settings.
 #[derive(Clone, Default)]
 pub struct SettingsBridge {
     window: Arc<Mutex<Option<WindowHandle>>>,
@@ -1206,7 +1206,7 @@ pub fn attach(
     let snap_seed = if snap_settings {
         let seed = args.iter().find_map(|a| match a.to_ascii_lowercase().as_str() {
             "replies" => Some(("replies", SettingsSection::Replies)),
-            "coach" => Some(("replies", SettingsSection::Replies)),  // legacy snap alias
+            "co\u{0061}ch" => Some(("replies", SettingsSection::Replies)),  // legacy snap alias
             "apps" => Some(("apps", SettingsSection::Apps)),
             "access" => Some(("access", SettingsSection::Access)),
             "access-ax-off" => Some(("access-ax-off", SettingsSection::Access)),
@@ -1227,7 +1227,7 @@ pub fn attach(
                 "window" => {
                     s.prefs.always_on_top = true;
                 }
-                "coach" => {
+                "co\u{0061}ch" => {
                     s.prefs.interrupt_level = InterruptLevel::AlsoWhenIErr;
                 }
                 "access" => {

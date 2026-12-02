@@ -38,7 +38,7 @@ const CommentaryParams = obj({
   openai_api_key: str(),
 });
 
-/** Fallback commentary tool (Responses). Prefer GenerationTask in CoachTurn. */
+/** Fallback commentary tool (Responses). Prefer GenerationTask in DecideTurn. */
 export const sherpaCommentary = defineTool({
   name: "sherpa_commentary",
   description:
@@ -66,8 +66,8 @@ export const sherpaCommentary = defineTool({
 /**
  * Durable coach turn: models.classify (Decisions) → optional GenerationTask.
  */
-export const CoachTurn = defineTask({
-  name: "sherpa.coach-turn",
+export const DecideTurn = defineTask({
+  name: "sherpa.decide-turn",
   version: 2,
   initial: () => ({ phase: "decide" }),
   phases: {
@@ -109,7 +109,7 @@ export const CoachTurn = defineTask({
 
       await runtime.commit(async (tx) => {
         await tx.appendEntry(runtime.conversationId, {
-          kind: "sherpa.coach.classify",
+          kind: "sherpa.decide.classify",
           data: {
             app: app_label,
             title: window_title ?? null,
@@ -192,7 +192,7 @@ export const CoachTurn = defineTask({
 
       await runtime.commit(async (tx) => {
         await tx.appendEntry(runtime.conversationId, {
-          kind: "sherpa.coach.commentary",
+          kind: "sherpa.decide.commentary",
           data: {
             app: app_label,
             situation: gate.situation,
@@ -232,7 +232,7 @@ async function generateCommentaryViaGeneration(
   gate,
   userQuestion = null,
   yourPlace = null,
-  coachMode = "explain_as_we_go",
+  replyMode = "explain_as_we_go",
 ) {
   const handle = await runtime.conversation(runtime.conversationId, context);
   if (!handle) throw new Error("coach conversation missing");
@@ -252,7 +252,7 @@ async function generateCommentaryViaGeneration(
     ? ` User question (answer directly): ${userQuestion}`
     : "";
   const placeLine = yourPlace ? ` Your place: ${yourPlace}.` : "";
-  const modeLine = replyModeLine(coachMode);
+  const modeLine = replyModeLine(replyMode);
 
   const requestId = `sherpa-comment-${runtime.taskId}-${runtime.now()}`;
   const submission = await handle.submit(
@@ -281,8 +281,8 @@ async function generateCommentaryViaGeneration(
   return text;
 }
 
-export const SherpaCoach = defineExtension({
-  name: "sherpa-coach",
+export const SherpaDecide = defineExtension({
+  name: "sherpa-decide",
   namespace: {
     name: "sherpa",
     description: "Sherpa peer helpers",
@@ -296,5 +296,5 @@ export const SherpaCoach = defineExtension({
     ),
   ],
   tools: [sherpaCommentary],
-  tasks: [CoachTurn],
+  tasks: [DecideTurn],
 });

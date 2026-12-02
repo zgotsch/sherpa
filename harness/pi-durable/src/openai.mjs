@@ -34,7 +34,7 @@ export function commentaryBody(
   wantHighlight,
   userQuestion = null,
   yourPlace = null,
-  coachMode = "explain_as_we_go",
+  replyMode = "explain_as_we_go",
 ) {
   const task =
     wantComment && wantHighlight
@@ -48,7 +48,7 @@ export function commentaryBody(
     ? ` User question (answer directly): ${userQuestion}`
     : "";
   const placeLine = yourPlace ? ` Your place: ${yourPlace}.` : "";
-  const modeLine = replyModeLine(coachMode);
+  const modeLine = replyModeLine(replyMode);
   return {
     model: "gpt-4.1-mini",
     store: false,
@@ -123,7 +123,7 @@ export async function runCommentaryResponses(
   wantHighlight,
   userQuestion = null,
   yourPlace = null,
-  coachMode = "explain_as_we_go",
+  replyMode = "explain_as_we_go",
 ) {
   const gen = await openaiJson(
     apiKey,
@@ -136,7 +136,7 @@ export async function runCommentaryResponses(
       wantHighlight,
       userQuestion,
       yourPlace,
-      coachMode,
+      replyMode,
     ),
   );
   return extractOutputText(gen) || null;

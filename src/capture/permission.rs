@@ -124,7 +124,7 @@ impl PermissionPromptGate {
     }
 }
 
-/// Classify Screen Recording for UI / coach. Pure over preflight + Settings
+/// Classify Screen Recording for UI / decide loop. Pure over preflight + Settings
 /// evidence so tests can cover the Settings-on / preflight-off branch without
 /// mutating TCC.
 ///

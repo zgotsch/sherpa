@@ -1,6 +1,6 @@
 # Sherpa × Pi Durable sidecar
 
-**Always-on coach brain** for Sherpa. SQLite-backed Durable harness.
+**Always-on decide brain** for Sherpa. SQLite-backed Durable harness.
 
 ## Decisions (idiomatic Pi)
 
@@ -10,7 +10,7 @@ regular tools):
 
 - Extension: `@earendil-works/pi-durable/codemode` (`createCodemodeExtension`)
 - Model: OpenAI `gpt-6-luna` (`openai-decisions` → `POST /v1/decisions`)
-- Durable task `sherpa.coach-turn` calls `runtime.models.classify(...)` in its
+- Durable task `sherpa.decide-turn` calls `runtime.models.classify(...)` in its
   `decide` phase, then optional GenerationTask commentary
 
 There is **no** Direct OpenAI / `SHERPA_HARNESS` escape hatch in the Rune app.

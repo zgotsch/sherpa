@@ -13,7 +13,7 @@ use crate::ui::State;
 
 /// Raise the portrait above other windows without stealing keyboard focus.
 ///
-/// Safe to call from the coach thread: work is queued onto the UI thread.
+/// Safe to call from the decide-loop thread: work is queued onto the UI thread.
 /// Uses Rune `show()` (OrderIn focus:false when hidden/missing) plus a direct
 /// `orderFrontRegardless` so an already-visible-but-covered portrait also rises.
 pub fn raise_without_focus(handle: &AppHandle<State>) {
@@ -64,7 +64,7 @@ fn order_front_regardless(window: &WindowHandle) {
 
 #[cfg(test)]
 mod tests {
-    //! Features: F1/F5 raise-without-focus helper is present for coach wiring.
+    //! Features: F1/F5 raise-without-focus helper is present for decide-loop wiring.
     #[test]
     fn raise_without_focus_is_linked() {
         // Compile-time presence check; runtime needs a live WindowHandle on the UI thread.

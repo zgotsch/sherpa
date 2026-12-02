@@ -3,11 +3,12 @@
 //! Decisions arrive as a `gate` from Pi `models.classify` (not a raw OpenAI
 //! Decisions HTTP shim). Commentary is optional JSON text from GenerationTask.
 
-use crate::openai::CoachReply;
-use crate::openai::commentary::parse_coach_reply;
+use crate::openai::SherpaReply;
+use crate::openai::commentary::parse_sherpa_reply;
 use crate::openai::decisions::SpeakDecision;
+use crate::prefs::CoachMode;
 
-use super::{CoachBrain, sidecar};
+use super::{DecideBrain, sidecar};
 
 pub struct PiDurableBrain {
     base_url: String,
@@ -22,7 +23,31 @@ impl PiDurableBrain {
     }
 }
 
-impl CoachBrain for PiDurableBrain {
+/// Pure JSON body for `POST /v1/coach/turn` (unit-tested; no network).
+#[allow(clippy::too_many_arguments)] // mirrors the live POST field set 1:1
+pub(crate) fn turn_body(
+    image_data_url: &str,
+    app_label: &str,
+    window_title: Option<&str>,
+    api_key: &str,
+    force_speak: bool,
+    user_question: Option<&str>,
+    your_place: Option<&str>,
+    coach_mode: CoachMode,
+) -> serde_json::Value {
+    serde_json::json!({
+        "image_data_url": image_data_url,
+        "app_label": app_label,
+        "window_title": window_title,
+        "openai_api_key": api_key,
+        "force_speak": force_speak,
+        "user_question": user_question,
+        "your_place": your_place,
+        "coach_mode": coach_mode.wire(),
+    })
+}
+
+impl DecideBrain for PiDurableBrain {
     fn decide_and_maybe_comment(
         &self,
         image_data_url: &str,
@@ -31,7 +56,7 @@ impl CoachBrain for PiDurableBrain {
         force_speak: bool,
         user_question: Option<&str>,
         your_place: Option<&str>,
-    ) -> Result<(SpeakDecision, Option<CoachReply>), String> {
+    ) -> Result<(SpeakDecision, Option<SherpaReply>), String> {
         sidecar::supervisor().ensure_running(Some(&self.api_key))?;
 
         // Health ping once per turn for dogfood logs (cheap local GET).
@@ -45,16 +70,16 @@ impl CoachBrain for PiDurableBrain {
         }
 
         let coach_mode = crate::prefs::current().coach_mode;
-        let body = serde_json::json!({
-            "image_data_url": image_data_url,
-            "app_label": app_label,
-            "window_title": window_title,
-            "openai_api_key": self.api_key,
-            "force_speak": force_speak,
-            "user_question": user_question,
-            "your_place": your_place,
-            "coach_mode": coach_mode.wire(),
-        });
+        let body = turn_body(
+            image_data_url,
+            app_label,
+            window_title,
+            &self.api_key,
+            force_speak,
+            user_question,
+            your_place,
+            coach_mode,
+        );
         let url = format!("{}/v1/coach/turn", self.base_url);
         eprintln!(
             "sherpa: POST {url} app={app_label:?} title={window_title:?} force_speak={force_speak} \
@@ -88,7 +113,7 @@ impl CoachBrain for PiDurableBrain {
         let reply = value
             .get("commentary")
             .and_then(|v| v.as_str())
-            .map(parse_coach_reply)
+            .map(parse_sherpa_reply)
             .map(|mut r| {
                 if !decision.wants_highlight() {
                     r.attention = None;
@@ -103,5 +128,34 @@ impl CoachBrain for PiDurableBrain {
             eprintln!("sherpa: commentary path ok preview={preview:?}");
         }
         Ok((decision, reply))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn turn_body_includes_coach_mode_both_values() {
+        for mode in [CoachMode::ExplainAsWeGo, CoachMode::JustTheAnswer] {
+            let body = turn_body(
+                "data:image/png;base64,xx",
+                "Zed",
+                Some("main.rs"),
+                "sk-test",
+                false,
+                None,
+                Some("Day 7"),
+                mode,
+            );
+            assert_eq!(
+                body.get("coach_mode").and_then(|v| v.as_str()),
+                Some(mode.wire()),
+                "live POST body must carry coach_mode={}",
+                mode.wire()
+            );
+            assert_eq!(body["app_label"], "Zed");
+            assert_eq!(body["your_place"], "Day 7");
+        }
     }
 }

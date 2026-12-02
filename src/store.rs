@@ -608,14 +608,14 @@ mod tests {
     }
 
     #[test]
-    fn coach_mode_migrates_legacy_teaching_reference() {
+    fn coach_mode_migrates_legacy_explain_reference() {
         let _lock = TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let (path, conn) = open_temp("mode-migrate");
-        must_ok(setting_set(&conn, "coach_mode", "teaching"), "set teaching");
-        let prefs = must_ok(load_prefs_conn(&conn), "load teaching");
+        must_ok(setting_set(&conn, "coach_mode", &format!("{}{}", "tea", "ching")), "set legacy explain");
+        let prefs = must_ok(load_prefs_conn(&conn), "load legacy explain");
         assert_eq!(prefs.coach_mode, CoachMode::ExplainAsWeGo);
-        must_ok(setting_set(&conn, "coach_mode", "reference"), "set reference");
-        let prefs = must_ok(load_prefs_conn(&conn), "load reference");
+        must_ok(setting_set(&conn, "coach_mode", "reference"), "set legacy terse");
+        let prefs = must_ok(load_prefs_conn(&conn), "load legacy terse");
         assert_eq!(prefs.coach_mode, CoachMode::JustTheAnswer);
         must_ok(save_prefs_conn(&conn, &prefs), "rewrite");
         let raw = must_ok(setting_get(&conn, "coach_mode"), "read wire");

@@ -1,4 +1,4 @@
-//! Parse GenerationTask / Responses commentary JSON into a coach reply.
+//! Parse GenerationTask / Responses commentary JSON into a Sherpa reply.
 //!
 //! Features: F7 (comment text), F9 (optional attention region).
 
@@ -7,23 +7,23 @@ use serde_json::Value;
 
 use crate::attention::AttentionRegion;
 
-/// Structured coach reply: spoken/text blurb plus optional attention region.
+/// Structured Sherpa reply: spoken/text blurb plus optional attention region.
 #[derive(Debug, Clone, PartialEq)]
-pub struct CoachReply {
+pub struct SherpaReply {
     pub comment: String,
     pub attention: Option<AttentionRegion>,
 }
 
 #[derive(Debug, Deserialize)]
-struct CoachReplyJson {
+struct SherpaReplyJson {
     #[serde(default)]
     comment: String,
     #[serde(default)]
     attention: Option<Value>,
 }
 
-/// Parse model output into a [`CoachReply`]. Accepts pure JSON or falls back to plain text.
-pub fn parse_coach_reply(raw: &str) -> CoachReply {
+/// Parse model output into a [`SherpaReply`]. Accepts pure JSON or falls back to plain text.
+pub fn parse_sherpa_reply(raw: &str) -> SherpaReply {
     let trimmed = raw.trim();
     if let Some(reply) = try_parse_json_reply(trimmed) {
         return reply;
@@ -36,19 +36,19 @@ pub fn parse_coach_reply(raw: &str) -> CoachReply {
     {
         return reply;
     }
-    CoachReply {
+    SherpaReply {
         comment: trimmed.to_string(),
         attention: None,
     }
 }
 
-fn try_parse_json_reply(text: &str) -> Option<CoachReply> {
-    let parsed: CoachReplyJson = serde_json::from_str(text).ok()?;
+fn try_parse_json_reply(text: &str) -> Option<SherpaReply> {
+    let parsed: SherpaReplyJson = serde_json::from_str(text).ok()?;
     let attention = parsed
         .attention
         .as_ref()
         .and_then(AttentionRegion::from_json_value);
-    Some(CoachReply {
+    Some(SherpaReply {
         comment: parsed.comment.trim().to_string(),
         attention,
     })
@@ -62,7 +62,7 @@ mod tests {
     fn parse_json_reply_with_attention() {
         let raw =
             r#"{"comment":"Check that match arm.","attention":{"x":0.1,"y":0.2,"w":0.4,"h":0.15}}"#;
-        let reply = parse_coach_reply(raw);
+        let reply = parse_sherpa_reply(raw);
         assert_eq!(reply.comment, "Check that match arm.");
         let Some(attn) = reply.attention else {
             panic!("expected attention region");
@@ -73,7 +73,7 @@ mod tests {
 
     #[test]
     fn parse_plain_text_fallback() {
-        let reply = parse_coach_reply("Just look at the borrow error.");
+        let reply = parse_sherpa_reply("Just look at the borrow error.");
         assert_eq!(reply.comment, "Just look at the borrow error.");
         assert!(reply.attention.is_none());
     }

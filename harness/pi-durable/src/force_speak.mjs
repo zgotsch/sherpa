@@ -1,7 +1,7 @@
 /**
  * Pure force-speak / Comment-now gate override (SHE-20).
  *
- * Shared by the HTTP sidecar path and CoachTurn so Node tests can lock the
+ * Shared by the HTTP sidecar path and DecideTurn so Node tests can lock the
  * speak/skip contract without booting Pi Durable or calling OpenAI.
  */
 

@@ -1,6 +1,6 @@
 //! Week-one spoken commentary via macOS `say` (system speech).
 //!
-//! Speaks only when the coach shows a real comment. Pause stops any in-flight
+//! Speaks only when Sherpa shows a real comment. Pause stops any in-flight
 //! utterance and blocks new ones.
 
 use std::io::Write;

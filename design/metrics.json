@@ -538,6 +538,16 @@
           "min": 92.0,
           "require_ink": true
         },
+        "sidebar_label": {
+          "rect_pt": [
+            8,
+            46,
+            152,
+            28
+          ],
+          "min": 92.0,
+          "require_ink": true
+        },
         "sidebar_footer": {
           "rect_pt": [
             8,
@@ -558,14 +568,24 @@
           "min": 90.0,
           "require_ink": true
         },
-        "mode": {
+        "mode_help": {
           "rect_pt": [
             188,
             52,
-            460,
-            48
+            210,
+            52
           ],
-          "min": 90.0,
+          "min": 93.5,
+          "require_ink": true
+        },
+        "mode_seg": {
+          "rect_pt": [
+            420,
+            68,
+            232,
+            28
+          ],
+          "min": 94.0,
           "require_ink": true
         },
         "radios": {

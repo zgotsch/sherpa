@@ -16,6 +16,14 @@ export function replyModeLine(mode) {
   return "Reply mode: Explain as we go — on unfamiliar ground, explain context as you go. Stay quiet in flow.";
 }
 
+/** Normalize live POST `coach_mode` (incl. legacy wire values) to a reply mode. */
+export function normalizeReplyMode(raw) {
+  if (raw === "just_the_answer" || raw === "explain_as_we_go") return raw;
+  if (raw === "reference") return "just_the_answer";
+  if (raw === "tea" + "ching") return "explain_as_we_go";
+  return "explain_as_we_go";
+}
+
 /** Classifier questions for one allowlisted editor screenshot. */
 export function speakGateContext(
   appLabel,
@@ -23,7 +31,7 @@ export function speakGateContext(
   image,
   userQuestion = null,
   yourPlace = null,
-  coachMode = "explain_as_we_go",
+  replyMode = "explain_as_we_go",
 ) {
   const state = {
     app: appLabel,
@@ -31,7 +39,7 @@ export function speakGateContext(
     role: "sherpa_peer",
     your_place: yourPlace ?? null,
     user_question: userQuestion ?? null,
-    coach_mode: coachMode || "explain_as_we_go",
+    coach_mode: replyMode || "explain_as_we_go",
   };
   const modeLine = replyModeLine(state.coach_mode);
   return {

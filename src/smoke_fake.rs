@@ -16,7 +16,7 @@ use crate::coach::{
     CommentNowUiDecision, ControlFlags, comment_now_ui_decision, may_run_outbound_turn,
 };
 use crate::openai::SpeakDecision;
-use crate::openai::commentary::parse_coach_reply;
+use crate::openai::commentary::parse_sherpa_reply;
 use crate::ui::PrivacyStatus;
 
 /// Counts decide/network attempts — privacy gate must leave this at zero when
@@ -36,7 +36,7 @@ impl NetworkTrap {
     }
 }
 
-/// Simulate one coach outbound decision iff the privacy gate allows it.
+/// Simulate one outbound decide turn iff the privacy gate allows it.
 fn maybe_outbound(trap: &NetworkTrap, paused: bool, allowlisted: bool) -> Result<(), &'static str> {
     if !may_run_outbound_turn(paused, allowlisted) {
         return Err("blocked");
@@ -283,7 +283,7 @@ pub fn run() -> i32 {
     });
     match SpeakDecision::from_gate_json(&gate) {
         Ok(decision) if decision.wants_comment() => {
-            let reply = parse_coach_reply(
+            let reply = parse_sherpa_reply(
                 r#"{"comment":"Check the match arm.","attention":{"x":0.2,"y":0.3,"w":0.4,"h":0.2}}"#,
             );
             if reply.comment.contains("match arm") && reply.attention.is_some() {

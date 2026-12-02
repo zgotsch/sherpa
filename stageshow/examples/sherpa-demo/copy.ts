@@ -31,11 +31,7 @@ export const PERMISSION_MISMATCH =
 export const FIRST_RUN_COPY =
   "Sherpa. Principal-engineer peer on allowlisted editors. Ask Sherpa — or ask what you're missing."
 
-export const MODE_EXPLAIN = 'Explain as we go'
-export const MODE_ANSWER = 'Just the answer'
 
-export const MODE_HINT_EXPLAIN = 'Explain as we go — on unfamiliar ground, explain context as you go.'
-export const MODE_HINT_ANSWER = 'Just the answer — terse.'
 
 export const PLACE_ASK = 'What are you working on?'
 export const PLACE_PLACEHOLDER = 'Your place'

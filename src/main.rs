@@ -1,4 +1,4 @@
-//! Sherpa — macOS pair-coach companion.
+//! Sherpa — macOS companion.
 //!
 //! Allowlisted editors only → window capture → OpenAI Decisions
 //! speak/skip (+ optional highlight) → commentary / transient attention overlay.

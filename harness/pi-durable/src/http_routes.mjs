@@ -9,10 +9,10 @@ export function healthPayload() {
   return {
     ok: true,
     harness: "pi-durable",
-    brain: "sherpa.coach-turn",
+    brain: "sherpa.decide-turn",
     decisions: "models.classify",
     storage: "sqlite",
-    extensions: ["codemode", "sherpa-coach"],
+    extensions: ["codemode", "sherpa-decide"],
   };
 }
 
@@ -34,9 +34,9 @@ function readJson(req) {
 /**
  * Production request handler used by `server.mjs`.
  *
- * @param {{ coachTurn: (body: object) => Promise<object> }} deps
+ * @param {{ handleTurn: (body: object) => Promise<object> }} deps
  */
-export function createRequestHandler({ coachTurn }) {
+export function createRequestHandler({ handleTurn }) {
   return async function handleRequest(req, res) {
     try {
       if (req.method === "GET" && req.url === "/health") {
@@ -46,7 +46,7 @@ export function createRequestHandler({ coachTurn }) {
       }
       if (req.method === "POST" && req.url === "/v1/coach/turn") {
         const body = await readJson(req);
-        const out = await coachTurn(body);
+        const out = await handleTurn(body);
         res.writeHead(200, { "Content-Type": "application/json" });
         res.end(JSON.stringify(out));
         return;

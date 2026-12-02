@@ -8,7 +8,12 @@ import assert from "node:assert/strict";
 import http from "node:http";
 import { describe, it } from "node:test";
 
-import { gateFromClassify, replyModeLine, speakGateContext } from "../src/classify.mjs";
+import {
+  gateFromClassify,
+  normalizeReplyMode,
+  replyModeLine,
+  speakGateContext,
+} from "../src/classify.mjs";
 import { commentaryBody } from "../src/openai.mjs";
 import { applyForceSpeakOverride } from "../src/force_speak.mjs";
 import { createRequestHandler, healthPayload } from "../src/http_routes.mjs";
@@ -120,13 +125,13 @@ describe("GET /health via production handler", () => {
     const payload = healthPayload();
     assert.equal(payload.ok, true);
     assert.equal(payload.harness, "pi-durable");
-    assert.equal(payload.brain, "sherpa.coach-turn");
+    assert.equal(payload.brain, "sherpa.decide-turn");
     assert.equal(payload.decisions, "models.classify");
 
     const server = http.createServer(
       createRequestHandler({
-        coachTurn: async () => {
-          throw new Error("coachTurn must not run for /health");
+        handleTurn: async () => {
+          throw new Error("handleTurn must not run for /health");
         },
       }),
     );
@@ -154,6 +159,14 @@ describe("reply modes", () => {
     assert.notEqual(explain, terse);
   });
 
+  it("normalizeReplyMode accepts wire + legacy values", () => {
+    assert.equal(normalizeReplyMode("explain_as_we_go"), "explain_as_we_go");
+    assert.equal(normalizeReplyMode("just_the_answer"), "just_the_answer");
+    assert.equal(normalizeReplyMode("reference"), "just_the_answer");
+    assert.equal(normalizeReplyMode("tea" + "ching"), "explain_as_we_go");
+    assert.equal(normalizeReplyMode(undefined), "explain_as_we_go");
+  });
+
   it("speakGateContext embeds the active reply mode", () => {
     const img = { type: "image", mimeType: "image/png", data: "aa" };
     const ctx = speakGateContext("Zed", "a.rs", img, null, null, "just_the_answer");
@@ -173,6 +186,76 @@ describe("reply modes", () => {
     assert.match(a.input[0].content, /Explain as we go/);
     assert.match(b.input[0].content, /Just the answer/);
     assert.notEqual(a.input[0].content, b.input[0].content);
+  });
+
+  it("POST /v1/coach/turn threads coach_mode into classify + commentary", async () => {
+    /** Mirrors server.mjs: normalize → classify context + commentary body. */
+    function handleTurnLikeProduction(body) {
+      const replyMode = normalizeReplyMode(body.coach_mode);
+      const img = { type: "image", mimeType: "image/png", data: "aa" };
+      const classifyCtx = speakGateContext(
+        body.app_label || "editor",
+        body.window_title ?? null,
+        img,
+        body.user_question ?? null,
+        body.your_place ?? null,
+        replyMode,
+      );
+      const commentary = commentaryBody(
+        body.image_data_url || "data:image/png;base64,x",
+        body.app_label || "editor",
+        "stuck",
+        true,
+        false,
+        body.user_question ?? null,
+        body.your_place ?? null,
+        replyMode,
+      );
+      return { replyMode, classifyCtx, commentary, gate: { speak: true }, commentaryText: "ok" };
+    }
+
+    let seen = null;
+    const server = http.createServer(
+      createRequestHandler({
+        handleTurn: async (body) => {
+          seen = handleTurnLikeProduction(body);
+          return { gate: seen.gate, commentary: seen.commentaryText };
+        },
+      }),
+    );
+    await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+    const { port } = server.address();
+    try {
+      const res = await fetch(`http://127.0.0.1:${port}/v1/coach/turn`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          image_data_url: "data:image/png;base64,x",
+          app_label: "Zed",
+          coach_mode: "just_the_answer",
+        }),
+      });
+      assert.equal(res.status, 200);
+      assert.ok(seen, "handleTurn must run");
+      assert.equal(seen.replyMode, "just_the_answer");
+      assert.equal(seen.classifyCtx.state.coach_mode, "just_the_answer");
+      assert.match(seen.classifyCtx.questions.worth_commenting.instructions, /Just the answer/);
+      assert.match(seen.commentary.input[0].content, /Just the answer/);
+      // Would fail if mode were dropped before classify/commentary:
+      const ignored = handleTurnLikeProduction({
+        image_data_url: "data:image/png;base64,x",
+        app_label: "Zed",
+        // coach_mode omitted on purpose
+      });
+      assert.notEqual(
+        ignored.classifyCtx.questions.worth_commenting.instructions,
+        seen.classifyCtx.questions.worth_commenting.instructions,
+      );
+    } finally {
+      await new Promise((resolve, reject) =>
+        server.close((err) => (err ? reject(err) : resolve())),
+      );
+    }
   });
 });
 

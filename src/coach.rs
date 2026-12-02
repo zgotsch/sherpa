@@ -1,4 +1,4 @@
-//! Background coach loop: allowlist gate → event cadence → capture → Decisions.
+//! Background decide loop: allowlist gate → event cadence → capture → Decisions.
 //!
 //! Features: F5 (allowlist), F6 (cadence), F7 (comment), F8 (speech), F11 (pause).
 
@@ -13,7 +13,7 @@ use crate::capture::{
     self, CaptureBackend, CaptureError, CaptureFrame, PlatformCaptureBackend, is_allowed,
 };
 use crate::harness;
-use crate::openai::{CoachReply, SpeakDecision};
+use crate::openai::{SherpaReply, SpeakDecision};
 use crate::overlay::AttentionOverlay;
 use crate::portrait;
 use crate::secrets;
@@ -22,7 +22,7 @@ use crate::speech;
 use crate::ui::{PrivacyStatus, State};
 
 type DecideFn<'a> =
-    dyn Fn(&CaptureFrame) -> Result<(SpeakDecision, Option<CoachReply>), String> + 'a;
+    dyn Fn(&CaptureFrame) -> Result<(SpeakDecision, Option<SherpaReply>), String> + 'a;
 
 /// Shared pause / dogfood force-speak flags toggled by the UI / tray.
 ///
@@ -94,11 +94,11 @@ pub enum CommentNowUiDecision {
     RefusePaused,
     /// No API key — open Settings, do not queue force-speak.
     OpenSettingsMissingKey,
-    /// Queue `force_speak` for the next allowlisted coach turn.
+    /// Queue `force_speak` for the next allowlisted decide turn.
     QueueForceSpeak,
 }
 
-/// Decide what the Comment now control should do before touching the coach loop.
+/// Decide what the Comment now control should do before touching the decide loop.
 pub fn comment_now_ui_decision(paused: bool, api_key_present: bool) -> CommentNowUiDecision {
     if paused {
         CommentNowUiDecision::RefusePaused
@@ -119,7 +119,7 @@ pub fn requeue_force_speak_after_capture_failure(
     }
 }
 
-/// Whether the coach loop may start an outbound capture+network turn.
+/// Whether the decide loop may start an outbound capture+network turn.
 ///
 /// Ground rule: off-allowlist or paused ⇒ no capture and no network.
 /// Live loop capture + model calls must go through [`attempt_outbound_turn`],
@@ -148,7 +148,7 @@ pub enum OutboundTurnOutcome {
     CaptureFailed(CaptureError),
     Decided {
         decision: SpeakDecision,
-        reply: Option<CoachReply>,
+        reply: Option<SherpaReply>,
         frame: CaptureFrame,
     },
     DecideFailed(String),
@@ -189,7 +189,7 @@ pub fn attempt_outbound_turn(
     }
 }
 
-/// Coach-loop step after cadence yields a trigger: consult interrupt level, then
+/// Decide-loop step after cadence yields a trigger: consult interrupt level, then
 /// optionally run the outbound capture + classifier path.
 ///
 /// Returns `None` when interrupt suppresses the turn (no capture, no network).
@@ -225,7 +225,7 @@ pub fn spawn(
     settings: SettingsBridge,
 ) {
     std::thread::Builder::new()
-        .name("sherpa-coach".into())
+        .name("sherpa-decide".into())
         .spawn(move || run_loop(handle, flags, attention, settings))
         .ok();
 }
@@ -567,7 +567,7 @@ fn run_loop(
                 cadence.note_decide_attempted(now);
             }
             OutboundTurnOutcome::DecideFailed(err) => {
-                eprintln!("sherpa: coach turn failed: {err}");
+                eprintln!("sherpa: decide turn failed: {err}");
                 let msg = format!("Something went wrong: {err}");
                 handle.update(move |s, _| {
                     s.privacy = PrivacyStatus::Watching;
@@ -783,7 +783,7 @@ mod tests {
                     reason: "test".into(),
                     highlight: false,
                 },
-                None::<CoachReply>,
+                None::<SherpaReply>,
             ))
         };
         attempt_outbound_turn(&is_paused, allowlisted, backend, &decide)
@@ -843,7 +843,7 @@ mod tests {
                     reason: "test-classifier".into(),
                     highlight: false,
                 },
-                None::<CoachReply>,
+                None::<SherpaReply>,
             ))
         };
         continue_after_cadence_trigger(
@@ -858,7 +858,7 @@ mod tests {
     }
 
     #[test]
-    fn coach_loop_honors_interrupt_level_unless_force_speak() {
+    fn decide_loop_honors_interrupt_level_unless_force_speak() {
         use crate::cadence::Trigger;
         use crate::prefs::InterruptLevel;
 

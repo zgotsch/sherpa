@@ -425,9 +425,9 @@ impl State {
     }
 
     /// Persist the place line after every edit (not only Return).
+    /// Does **not** rewrite `place_edit` — replacing the buffer resets the caret
+    /// and collapses trailing spaces while the user is still typing.
     pub fn commit_place_edit(&mut self) {
-        let trimmed = self.your_place().to_string();
-        self.place_edit = TextEdit::new(trimmed);
         self.place_user_set = !self.your_place().is_empty();
         self.place_prompted = true;
         self.persist_place();
@@ -569,12 +569,12 @@ pub(crate) fn queue_ask(s: &mut State) {
                     s.ask_draft = blank_ask_draft();
                     s.flags.set_pending_ask(None);
                     s.set_notice(PLACE_GOT_IT);
-                    // Place-only tell — no forced coach turn required.
+                    // Place-only tell — no forced decide turn required.
                     return;
                 }
                 let context = s.last_frontmost.clone().unwrap_or_else(|| "Ask".into());
                 s.push_history(context, format!("You asked: {draft}"), false);
-                // Typed question must reach the next coach turn.
+                // Typed question must reach the next decide turn.
                 s.flags.set_pending_ask(Some(draft));
                 s.ask_draft = blank_ask_draft();
             } else {
@@ -1982,7 +1982,7 @@ mod tests {
             assert!(s.ask_draft.text.trim().is_empty());
             assert_eq!(s.history.len(), 1);
             assert!(s.history[0].body.contains("Why is this Result swallowed?"));
-            // take_pending_ask hands the question to the coach turn (model request).
+            // take_pending_ask hands the question to the decide turn (model request).
             assert_eq!(
                 s.flags.take_pending_ask().as_deref(),
                 Some("Why is this Result swallowed?")
@@ -2016,6 +2016,40 @@ mod tests {
         assert_eq!(prefs::current().coach_mode, CoachMode::JustTheAnswer);
         assert!(!CoachMode::ExplainAsWeGo.help().is_empty());
         assert!(!CoachMode::JustTheAnswer.help().is_empty());
+    }
+
+    #[test]
+    fn place_save_on_edit_keeps_space_and_caret_while_typing() {
+        // Regression: rewriting TextEdit::new(trim) on every keystroke ate the
+        // trailing space in "foo bar" and reset the caret to the end of trim.
+        let mut s = sample_state();
+        let mut caret = 0usize;
+        for ch in "foo bar".chars() {
+            let mut buf = s.place_edit.text.clone();
+            buf.insert(caret, ch);
+            caret += ch.len_utf8();
+            s.place_edit.text = buf;
+            s.place_edit.anchor = caret;
+            s.place_edit.focus = caret;
+            s.commit_place_edit();
+            assert_eq!(
+                s.place_edit.focus, caret,
+                "caret must survive save-on-edit after inserting {ch:?}"
+            );
+            assert_eq!(
+                s.place_edit.text.chars().count(),
+                caret,
+                "buffer length must match typed prefix"
+            );
+        }
+        assert_eq!(s.place_edit.text, "foo bar");
+        assert!(
+            s.place_edit.text.contains(' '),
+            "space between foo and bar must remain while typing"
+        );
+        assert_eq!(s.place_edit.focus, "foo bar".len());
+        assert!(s.place_user_set);
+        assert!(s.place_prompted);
     }
 
     #[test]

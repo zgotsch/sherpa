@@ -9,5 +9,5 @@ pub mod decisions;
 #[cfg(test)]
 pub mod types;
 
-pub use commentary::CoachReply;
+pub use commentary::SherpaReply;
 pub use decisions::SpeakDecision;

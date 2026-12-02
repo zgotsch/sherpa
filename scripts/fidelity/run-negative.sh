@@ -86,6 +86,20 @@ band[is_amber] = indigo
 band[is_indigo] = amber
 swapped[y0:y1, x0:x1] = band
 Image.fromarray(swapped.astype(np.uint8)).save(out / "color-role-swap.png")
+
+# 7) Old Coach / Teaching Settings mock presented as a "real" Replies capture
+# must fail tight sidebar_label + mode_help + mode_seg rects.
+coach_src = Path("design/stills/r3/windows/settings-coach-legacy.png")
+replies_mock = Path("design/stills/r3/windows/settings.png")
+if coach_src.exists() and replies_mock.exists():
+    replies = np.asarray(Image.open(replies_mock).convert("RGB"))
+    rh, rw = replies.shape[0], replies.shape[1]
+    coach = Image.open(coach_src).convert("RGB")
+    # Same pixel size as the Replies mock so geometry alone is not the reject reason.
+    fitted = coach.resize((rw, rh), Image.Resampling.LANCZOS)
+    fitted.save(out / "coach-legacy-as-real.png")
+    print("wrote coach-legacy-as-real.png", fitted.size)
+
 print("wrote negative fixtures under", out)
 PY
 
@@ -114,6 +128,7 @@ mock_light=design/stills/r3/windows/portrait-light.png
 mock_show=design/stills/r3/windows/portrait-show.png
 mock_access=design/stills/r3/windows/settings-access.png
 mock_access_ax_off=design/stills/r3/windows/settings-access-ax-off.png
+mock_replies=design/stills/r3/windows/settings.png
 
 run_one blank-bg "$out/blank-bg.png" portrait-dark "$mock_dark" || fail=1
 run_one blank-black "$out/blank-black.png" portrait-dark "$mock_dark" || fail=1
@@ -123,6 +138,9 @@ fi
 run_one old-purple "$out/old-purple.png" portrait-dark "$mock_dark" || fail=1
 run_one old-resized "$out/old-resized.png" portrait-dark "$mock_dark" || fail=1
 run_one color-role-swap "$out/color-role-swap.png" portrait-dark "$mock_dark" || fail=1
+if [[ -f "$out/coach-legacy-as-real.png" ]]; then
+  run_one coach-legacy-as-real "$out/coach-legacy-as-real.png" settings-replies "$mock_replies" || fail=1
+fi
 
 # Every element erasure from metrics must FAIL the gate.
 while IFS= read -r real; do

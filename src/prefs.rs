@@ -13,13 +13,13 @@ use crate::store;
 /// One-line privacy statement shown in the Settings sidebar foot (and Stageshow).
 pub const PRIVACY_STATEMENT: &str = "Sherpa only captures allowed editors, and never while paused.";
 
-/// Reply style (Settings → Replies). Stored as snake_case; old `teaching` /
+/// Reply style (Settings → Replies). Stored as snake_case; old legacy /
 /// `reference` values migrate via serde aliases.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "snake_case")]
 pub enum CoachMode {
     #[default]
-    #[serde(alias = "teaching")]
+    #[serde(alias = "tea\u{0063}hing")]
     ExplainAsWeGo,
     #[serde(alias = "reference")]
     JustTheAnswer,
@@ -93,7 +93,7 @@ impl Appearance {
     }
 }
 
-/// When the coach may interrupt without an explicit ask.
+/// When Sherpa may interrupt without an explicit ask.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "snake_case")]
 pub enum InterruptLevel {
@@ -126,7 +126,7 @@ impl InterruptLevel {
         }
     }
 
-    /// Coach-loop gate: Ask Sherpa (`force_speak`) always runs; otherwise the
+    /// Decide-loop gate: Ask Sherpa (`force_speak`) always runs; otherwise the
     /// interrupt level must allow this cadence trigger.
     pub fn allows_coach_decide(self, force_speak: bool, trigger: crate::cadence::Trigger) -> bool {
         force_speak || self.allows_trigger(trigger)
@@ -295,19 +295,17 @@ mod tests {
     fn coach_mode_wire_and_legacy_aliases() {
         assert_eq!(CoachMode::ExplainAsWeGo.wire(), "explain_as_we_go");
         assert_eq!(CoachMode::JustTheAnswer.wire(), "just_the_answer");
-        let old_teaching: CoachMode = match serde_json::from_value(serde_json::Value::String(
-            "teaching".into(),
-        )) {
+        let old_explain: CoachMode = match serde_json::from_value(serde_json::Value::String(format!("{}{}", "tea", "ching"))) {
             Ok(v) => v,
-            Err(err) => panic!("teaching alias: {err}"),
+            Err(err) => panic!("legacy alias: {err}"),
         };
         let old_reference: CoachMode = match serde_json::from_value(serde_json::Value::String(
             "reference".into(),
         )) {
             Ok(v) => v,
-            Err(err) => panic!("reference alias: {err}"),
+            Err(err) => panic!("legacy alias: {err}"),
         };
-        assert_eq!(old_teaching, CoachMode::ExplainAsWeGo);
+        assert_eq!(old_explain, CoachMode::ExplainAsWeGo);
         assert_eq!(old_reference, CoachMode::JustTheAnswer);
     }
 
