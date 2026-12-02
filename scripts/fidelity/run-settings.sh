@@ -24,14 +24,15 @@ capture() {
   cargo run --quiet -- --window settings --snap "$dest" --size 672x420 --settle "$section"
 }
 
-capture coach "$out/settings-coach.png"
+# settle key still "coach" until PR-B renames the live Settings section to Replies
+capture coach "$out/settings-replies.png"
 capture input "$out/settings-input.png"
 capture window "$out/settings-window.png"
 capture apps "$out/settings-apps.png"
 capture access "$out/settings-access.png"
 capture access-ax-off "$out/settings-access-ax-off.png"
 
-surfaces="settings-coach|design/stills/r3/windows/settings.png
+surfaces="settings-replies|design/stills/r3/windows/settings.png
 settings-input|design/stills/r3/windows/settings-input.png
 settings-window|design/stills/r3/windows/settings-window.png
 settings-apps|design/stills/r3/windows/settings-apps.png

@@ -149,7 +149,7 @@ function Status() {
 }
 
 // ---- Settings (r1 structure: sidebar with five sections), r3 tokens, peer copy
-const NAV = ['Coach', 'Apps', 'Access', 'Input', 'Window']
+const NAV = ['Replies', 'Apps', 'Access', 'Input', 'Window']
 function Sidebar({ on }: { on: string }) {
   return (
     <div className="g-side" data-story="1,7,11">
@@ -169,10 +169,16 @@ const Pane = ({ on, h = 240, children }: { on: string; h?: number; children: Rea
 )
 const APPS = ['VS Code', 'VS Code Insiders', 'Zed', 'Zed Preview', 'Cursor / Grok Build', 'Cursor']
 
-const Coach = () => (
+const Replies = () => (
   // Approved content height ~250; window chrome is fixed at SETTINGS_SIZE 672×420.
-  <Pane on="Coach" h={250}>
-    <Row label="Mode" help="Teaching gives reasoning first, then the answer. Reference gives the answer with one line of why." story="11"><Seg items={['Teaching', 'Reference']} on={0} /></Row>
+  <Pane on="Replies" h={250}>
+    <Row
+      label="Mode"
+      help="Explain as we go: on unfamiliar ground, explain context as you go. Just the answer: terse."
+      story="11"
+    >
+      <Seg items={['Explain as we go', 'Just the answer']} on={0} />
+    </Row>
     <div className="g-group" data-story="7">
       <div className="g-gtitle">Sherpa speaks up</div>
       {LADDER.map((t, i) => <div key={t} className="g-radio" data-on={i === 2 || undefined}><span className="g-dot" />{t}</div>)}
@@ -235,7 +241,7 @@ export default function R3() {
       <section id="ring" data-still="ring"><Stage {...mk('dark')} width={900} height={376}>{() => <><Ring /><Legend /></>}</Stage></section>
       <section id="status" data-still="status"><Stage {...mk('dark')} width={520} height={380}>{() => <Status />}</Stage></section>
       {/* Stage pad 24+24 around fixed 672×420 SETTINGS_SIZE window. */}
-      <section id="settings" data-still="settings"><Stage {...mk('dark')} width={720} height={490}>{() => <Coach />}</Stage></section>
+      <section id="settings" data-still="settings"><Stage {...mk('dark')} width={720} height={490}>{() => <Replies />}</Stage></section>
       <section id="settings-apps" data-still="settings-apps"><Stage {...mk('dark')} width={720} height={490}>{() => <Apps />}</Stage></section>
       <section id="settings-access" data-still="settings-access"><Stage {...mk('dark')} width={720} height={490}>{() => <Access />}</Stage></section>
       <section id="settings-access-ax-off" data-still="settings-access-ax-off"><Stage {...mk('dark')} width={720} height={490}>{() => <AccessAxOff />}</Stage></section>
