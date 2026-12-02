@@ -7,12 +7,13 @@ import {
   SHERPA_NOTE,
   SHERPA_PLACE,
 } from './copy'
-import { SherpaShell, type Mode, type StatusTone } from './shell'
+import { SherpaShell, type StatusTone } from './shell'
 
 // Sherpa portrait: Ask Sherpa (voice path) → Thinking → Sherpa history with place.
 // Typed composer lives on additive sherpa-thinking still. No Speak/TTS surface.
 // Gold: ai-chat + close-up framing. One Pause control.
 // Beats: Watching → Ask → Thinking → Sherpa note+attention → Pause → unpause → idle.
+// Reply modes live in Settings → Replies (not portrait chips).
 
 const WORDS = SHERPA_NOTE.split(' ').length
 
@@ -21,7 +22,6 @@ type S = {
   phase: Phase
   words: number
   paused: boolean
-  mode: Mode
   showPrior: boolean
   showLatest: boolean
   pressed: 'ask' | 'pause' | null
@@ -31,7 +31,6 @@ const initial: S = {
   phase: 'idle',
   words: 0,
   paused: false,
-  mode: 'teaching',
   showPrior: true,
   showLatest: false,
   pressed: null,
@@ -41,7 +40,6 @@ const poster: S = {
   phase: 'reply',
   words: WORDS,
   paused: false,
-  mode: 'teaching',
   showPrior: true,
   showLatest: true,
   pressed: null,
@@ -106,7 +104,6 @@ export default function SherpaDemo() {
           yourPlace="auth.rs"
           status={statusKey(s)}
           paused={s.paused}
-          mode={s.mode}
           pressed={s.pressed}
           historyBody={
             <>

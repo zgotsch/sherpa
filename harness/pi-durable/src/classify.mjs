@@ -8,15 +8,32 @@
  * @see https://docs.pi.dev/latest/models (Use decision models)
  */
 
+/** Settings → Replies mode line for classify + commentary. */
+export function replyModeLine(mode) {
+  if (mode === "just_the_answer") {
+    return "Reply mode: Just the answer — terse. Stay quiet unless asked or clearly blocked.";
+  }
+  return "Reply mode: Explain as we go — on unfamiliar ground, explain context as you go. Stay quiet in flow.";
+}
+
 /** Classifier questions for one allowlisted editor screenshot. */
-export function speakGateContext(appLabel, windowTitle, image, userQuestion = null, yourPlace = null) {
+export function speakGateContext(
+  appLabel,
+  windowTitle,
+  image,
+  userQuestion = null,
+  yourPlace = null,
+  coachMode = "explain_as_we_go",
+) {
   const state = {
     app: appLabel,
     window_title: windowTitle ?? null,
     role: "sherpa_peer",
     your_place: yourPlace ?? null,
     user_question: userQuestion ?? null,
+    coach_mode: coachMode || "explain_as_we_go",
   };
+  const modeLine = replyModeLine(state.coach_mode);
   return {
     state,
     images: [image],
@@ -24,7 +41,7 @@ export function speakGateContext(appLabel, windowTitle, image, userQuestion = nu
       worth_commenting: {
         type: "bool",
         instructions:
-          "Sherpa is a principal engineer pairing as a peer. Is this worth a short comment (focus change, error, unfamiliar code, or an explicit user question) — or stay silent in flow? If user_question is set, prefer commenting to answer it. Never invent a hint for the sake of teaching.",
+          `Sherpa is a principal engineer pairing as a peer. ${modeLine} Is this worth a short comment (focus change, error, unfamiliar code, or an explicit user question) — or stay silent in flow? If user_question is set, prefer commenting to answer it.`,
         criteria: {
           true: "Worth a short peer comment",
           false: "Stay quiet; flow or nothing useful to say",
@@ -33,7 +50,7 @@ export function speakGateContext(appLabel, windowTitle, image, userQuestion = nu
       worth_highlighting: {
         type: "bool",
         instructions:
-          "Should Sherpa briefly highlight a region of this window (error text, suspicious diff hunk, confusing control flow)? Prefer no highlight during flow or when nothing specific stands out. No tutoring.",
+          "Should Sherpa briefly highlight a region of this window (error text, suspicious diff hunk, confusing control flow)? Prefer no highlight during flow or when nothing specific stands out.",
         criteria: {
           true: "Highlight a specific on-screen region",
           false: "No highlight",

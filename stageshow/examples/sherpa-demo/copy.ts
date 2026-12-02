@@ -1,6 +1,6 @@
 // Portrait / tray strings mirrored from src/ui.rs + permission hints.
 // Keep in sync when Rune copy changes. Agent name is only ever "Sherpa".
-// Peer tone: principal engineer — not tutor / hand-holding.
+// Peer tone: principal engineer companion.
 
 export const IDLE_COPY = 'Watching the editor. Ask Sherpa if you want a take.'
 
@@ -31,11 +31,11 @@ export const PERMISSION_MISMATCH =
 export const FIRST_RUN_COPY =
   "Sherpa. Principal-engineer peer on allowlisted editors. Ask Sherpa — or ask what you're missing."
 
-export const MODE_TEACHING = 'Teaching'
-export const MODE_REFERENCE = 'Reference'
+export const MODE_EXPLAIN = 'Explain as we go'
+export const MODE_ANSWER = 'Just the answer'
 
-export const MODE_HINT_TEACHING = 'Teaching — more why when it matters.'
-export const MODE_HINT_REFERENCE = 'Reference — short pointers.'
+export const MODE_HINT_EXPLAIN = 'Explain as we go — on unfamiliar ground, explain context as you go.'
+export const MODE_HINT_ANSWER = 'Just the answer — terse.'
 
 export const PLACE_ASK = 'What are you working on?'
 export const PLACE_PLACEHOLDER = 'Your place'

@@ -1,6 +1,6 @@
 ---
 name: verify-sherpa
-description: Drive and prove Sherpa (macOS Rune pair-coach) via CLI harnesses, smoke-fake, cargo tests, and the Pi Durable sidecar contract. Use when verifying privacy gates, Comment now, Screen Recording CLI, packaging stamps, or any mapped feature before shipping.
+description: Drive and prove Sherpa (macOS Rune companion) via CLI harnesses, smoke-fake, cargo tests, and the Pi Durable sidecar contract. Use when verifying privacy gates, Comment now, Screen Recording CLI, packaging stamps, or any mapped feature before shipping.
 ---
 
 # Verify Sherpa

@@ -1,8 +1,8 @@
 //! Dedicated Settings window — r1 sidebar, five sections:
-//! Coach · Apps · Access · Input · Window (Appearance lives under Window).
+//! Replies · Apps · Access · Input · Window (Appearance lives under Window).
 //!
 //! Opened from the portrait **Settings** control or the menu-bar tray.
-//! Always-on-top and Appearance live here. Teaching / Reference only here
+//! Always-on-top and Appearance live here. Reply modes only here
 //! (not on the portrait). Strings are the source of truth for Stageshow copy.
 
 use std::sync::{Arc, Mutex};
@@ -30,7 +30,7 @@ const SIDEBAR_W: f32 = 168.0;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SettingsSection {
-    Coach,
+    Replies,
     Apps,
     Access,
     Input,
@@ -39,7 +39,7 @@ pub enum SettingsSection {
 
 impl SettingsSection {
     const ALL: [SettingsSection; 5] = [
-        Self::Coach,
+        Self::Replies,
         Self::Apps,
         Self::Access,
         Self::Input,
@@ -48,7 +48,7 @@ impl SettingsSection {
 
     fn label(self) -> &'static str {
         match self {
-            Self::Coach => "Coach",
+            Self::Replies => "Replies",
             Self::Apps => "Apps",
             Self::Access => "Access",
             Self::Input => "Input",
@@ -515,7 +515,7 @@ fn sidebar(s: &SettingsState, dark: bool) -> El {
         )
 }
 
-fn coach_pane(s: &SettingsState, dark: bool) -> El {
+fn replies_pane(s: &SettingsState, dark: bool) -> El {
     let t = theme::get(dark);
     let mode = s.prefs.coach_mode;
     let interrupt = s.prefs.interrupt_level;
@@ -525,38 +525,28 @@ fn coach_pane(s: &SettingsState, dark: bool) -> El {
             "Mode",
             Some(&format!(
                 "{} {}",
-                CoachMode::Teaching.help(),
-                CoachMode::Reference.help()
+                CoachMode::ExplainAsWeGo.help(),
+                CoachMode::JustTheAnswer.help()
             )),
             dark,
             segmented(
                 dark,
                 [
                     seg_item(
-                        CoachMode::Teaching.label(),
-                        mode == CoachMode::Teaching,
+                        CoachMode::ExplainAsWeGo.label(),
+                        mode == CoachMode::ExplainAsWeGo,
                         dark,
                         |s| {
-                            s.prefs.coach_mode = CoachMode::Teaching;
-                            if let Some(portrait) = &s.portrait {
-                                portrait.update(|st, _| {
-                                    st.mode = CoachMode::Teaching;
-                                });
-                            }
+                            s.prefs.coach_mode = CoachMode::ExplainAsWeGo;
                             persist(s);
                         },
                     ),
                     seg_item(
-                        CoachMode::Reference.label(),
-                        mode == CoachMode::Reference,
+                        CoachMode::JustTheAnswer.label(),
+                        mode == CoachMode::JustTheAnswer,
                         dark,
                         |s| {
-                            s.prefs.coach_mode = CoachMode::Reference;
-                            if let Some(portrait) = &s.portrait {
-                                portrait.update(|st, _| {
-                                    st.mode = CoachMode::Reference;
-                                });
-                            }
+                            s.prefs.coach_mode = CoachMode::JustTheAnswer;
                             persist(s);
                         },
                     ),
@@ -1041,7 +1031,7 @@ fn appearance_chip(value: Appearance, selected: Appearance, dark: bool) -> El {
 
 fn pane_for(s: &SettingsState, dark: bool) -> El {
     match s.section {
-        SettingsSection::Coach => coach_pane(s, dark),
+        SettingsSection::Replies => replies_pane(s, dark),
         SettingsSection::Apps => apps_pane(s, dark),
         SettingsSection::Access => access_pane(s, dark),
         SettingsSection::Input => input_pane(s, dark),
@@ -1137,7 +1127,7 @@ pub fn attach(
     let scheme = prefs::appearance().color_scheme();
 
     let mut bootstrap = SettingsState {
-        section: SettingsSection::Coach,
+        section: SettingsSection::Replies,
         api_key_present,
         api_key_source,
         api_key_draft: blank_secure_draft(),
@@ -1174,7 +1164,7 @@ pub fn attach(
         "Sherpa Settings",
         SETTINGS_SIZE,
         || SettingsState {
-            section: SettingsSection::Coach,
+            section: SettingsSection::Replies,
             api_key_present: false,
             api_key_source: None,
             api_key_draft: blank_secure_draft(),
@@ -1219,7 +1209,8 @@ pub fn attach(
     let settings_for_self = settings_handle.clone();
     let snap_seed = if snap_settings {
         let seed = args.iter().find_map(|a| match a.to_ascii_lowercase().as_str() {
-            "coach" => Some(("coach", SettingsSection::Coach)),
+            "replies" => Some(("replies", SettingsSection::Replies)),
+            "coach" => Some(("replies", SettingsSection::Replies)),  // legacy snap alias
             "apps" => Some(("apps", SettingsSection::Apps)),
             "access" => Some(("access", SettingsSection::Access)),
             "access-ax-off" => Some(("access-ax-off", SettingsSection::Access)),
@@ -1283,7 +1274,7 @@ mod tests {
 
     fn sample_settings_state() -> SettingsState {
         SettingsState {
-            section: SettingsSection::Coach,
+            section: SettingsSection::Replies,
             api_key_present: false,
             api_key_source: None,
             api_key_draft: blank_secure_draft(),
@@ -1314,7 +1305,7 @@ mod tests {
     fn settings_sections_are_sidebar_order() {
         assert_eq!(
             SettingsSection::ALL.map(SettingsSection::label),
-            ["Coach", "Apps", "Access", "Input", "Window"]
+            ["Replies", "Apps", "Access", "Input", "Window"]
         );
     }
 

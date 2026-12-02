@@ -8,7 +8,7 @@ Pause hard-stops capture, network, speech, and new comments. Outside the allowli
 - `pause-tray` toggles Pause from the menu-bar check item.
 - `allowlist-gate` only images six editor bundle ids.
 - `status-pill` never claims Watching while paused.
-- `network-trap` asserts zero outbound coach calls when paused or off-list.
+- `network-trap` asserts zero outbound decide-path calls when paused or off-list.
 
 ## How to get to it (user POV)
 

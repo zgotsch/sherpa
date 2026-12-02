@@ -2,7 +2,7 @@
 
 Gold: `panel-annotation` (settings surface) + `sherpa-demo` dark tokens. Additive example folder — does **not** modify `sherpa-demo` (Portrait UX owns variants there).
 
-Beats: Teaching → Reference · Only when asked → Also when stuck · Always on top On · loop resets.
+Beats: Explain as we go → Just the answer · Only when asked → Also when stuck · Always on top On · loop resets.
 
 Captured: still + loop at playground width and `--width 390`; reduced-motion poster; host capture `?capture=sherpa-settings`.
 
@@ -37,7 +37,7 @@ film: no-issues-detected; watch the motion and inspect every image before approv
 rehearsal passed (necessary, not sufficient: references/verify.md and the fresh eye in review.md still stand)
 ```
 
-Film: contact sheets in `stageshow/rehearsal/settings-*.png` (gitignored). Compact redesign: landscape 400×300 stage, quiet Access/Input + Add-frontmost chip hidden so Coach/Window actions stay inside the crop.
+Film: contact sheets in `stageshow/rehearsal/settings-*.png` (gitignored). Compact redesign: landscape 400×300 stage, quiet Access/Input + Add-frontmost chip hidden so Replies/Window actions stay inside the crop.
 
 ## Re-film
 
@@ -55,8 +55,8 @@ node scripts/film.mjs "http://127.0.0.1:5188/?capture=sherpa-settings" --out reh
 ## Review
 
 - Framing: equal top/left gutter; right+bottom bleed of empty chrome; compact landscape redesign.
-- Hierarchy: real words on Coach dial, interrupt, Apps names, Window always-on-top; Access/Input quieter.
-- Motion: Reference → Also when stuck → Always on top; loop resets with cause.
+- Hierarchy: real words on Replies dial, interrupt, Apps names, Window always-on-top; Access/Input quieter.
+- Motion: Just the answer → Also when stuck → Always on top; loop resets with cause.
 - Copy shared with Rune `src/settings.rs` / `src/prefs.rs`.
 
 Unresolved: none blocking gate. TTS / voice deferred (Input shows typing-for-now only).

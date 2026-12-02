@@ -71,6 +71,11 @@ jobs:
           command -v rg >/dev/null || brew install ripgrep || sudo apt-get install -y ripgrep || true
           bash scripts/fidelity/check-no-rune-defaults.sh
 
+      - name: ban coaching language in product copy
+        run: |
+          command -v rg >/dev/null || brew install ripgrep || sudo apt-get install -y ripgrep || true
+          bash scripts/check-coaching-language.sh
+
       - name: UI changes require design/sheet updates
         run: |
           export FIDELITY_BASE_REF="${{ github.event.pull_request.base.sha || 'origin/main' }}"

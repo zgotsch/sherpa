@@ -5,7 +5,7 @@ const curated = [
     id: 'sherpa-demo',
     name: 'Sherpa portrait',
     kind: 'Scene',
-    note: 'Ask Sherpa → Thinking → conversation history; quiet your-place line; Pause. Teaching mode.',
+    note: 'Ask Sherpa → Thinking → conversation history; quiet your-place line; Pause. Explain-as-we-go reply style (Settings → Replies).',
   },
   {
     id: 'sherpa-first-run',
@@ -39,9 +39,9 @@ const curated = [
   },
   {
     id: 'sherpa-reference',
-    name: 'Reference mode',
+    name: 'Just the answer',
     kind: 'Scene',
-    note: 'Reference mode conversation history; attention mark on the latest note.',
+    note: 'Just-the-answer conversation history; attention mark on the latest note.',
   },
 ] as const
 
@@ -56,7 +56,7 @@ const extra = Object.keys(import.meta.glob('../examples/*/index.tsx'))
       .split('-')
       .map((word) => word[0].toUpperCase() + word.slice(1))
       .join(' '),
-    kind: 'Reference',
+    kind: 'Example',
     group: 'Kit',
     note: 'A new example, not yet listed in the catalog.',
   }))

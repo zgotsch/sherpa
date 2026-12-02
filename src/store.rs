@@ -608,6 +608,22 @@ mod tests {
     }
 
     #[test]
+    fn coach_mode_migrates_legacy_teaching_reference() {
+        let _lock = TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let (path, conn) = open_temp("mode-migrate");
+        must_ok(setting_set(&conn, "coach_mode", "teaching"), "set teaching");
+        let prefs = must_ok(load_prefs_conn(&conn), "load teaching");
+        assert_eq!(prefs.coach_mode, CoachMode::ExplainAsWeGo);
+        must_ok(setting_set(&conn, "coach_mode", "reference"), "set reference");
+        let prefs = must_ok(load_prefs_conn(&conn), "load reference");
+        assert_eq!(prefs.coach_mode, CoachMode::JustTheAnswer);
+        must_ok(save_prefs_conn(&conn, &prefs), "rewrite");
+        let raw = must_ok(setting_get(&conn, "coach_mode"), "read wire");
+        assert_eq!(raw.as_deref(), Some("just_the_answer"));
+        let _ = fs::remove_file(&path);
+    }
+
+    #[test]
     fn round_trip_settings_allowlist_and_your_place() {
         let _lock = TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let (path, conn) = open_temp("round");
@@ -615,7 +631,7 @@ mod tests {
         let mut allowlist = Prefs::default().allowlist;
         allowlist.push(AllowedApp::new("Demo", "com.example.Demo"));
         let prefs = Prefs {
-            coach_mode: CoachMode::Reference,
+            coach_mode: CoachMode::JustTheAnswer,
             interrupt_level: InterruptLevel::AlsoWhenStuck,
             always_on_top: true,
             window_position: WindowPosition::TopLeft,
@@ -636,7 +652,7 @@ mod tests {
         drop(conn);
         let conn = open_at(&path, None).unwrap_or_else(|e| panic!("reopen: {e}"));
         let loaded = must_ok(load_prefs_conn(&conn), "load prefs");
-        assert_eq!(loaded.coach_mode, CoachMode::Reference);
+        assert_eq!(loaded.coach_mode, CoachMode::JustTheAnswer);
         assert_eq!(loaded.interrupt_level, InterruptLevel::AlsoWhenStuck);
         assert!(loaded.always_on_top);
         assert_eq!(loaded.window_position, WindowPosition::TopLeft);
@@ -711,7 +727,7 @@ mod tests {
         let mut allowlist = Prefs::default().allowlist;
         allowlist.push(AllowedApp::new("Imported", "com.example.Imported"));
         let prefs = Prefs {
-            coach_mode: CoachMode::Reference,
+            coach_mode: CoachMode::JustTheAnswer,
             interrupt_level: InterruptLevel::AlsoWhenIErr,
             always_on_top: true,
             allowlist,
@@ -727,7 +743,7 @@ mod tests {
             "settings.json must be retired after import"
         );
         let loaded = must_ok(load_prefs_conn(&conn), "load");
-        assert_eq!(loaded.coach_mode, CoachMode::Reference);
+        assert_eq!(loaded.coach_mode, CoachMode::JustTheAnswer);
         assert_eq!(loaded.interrupt_level, InterruptLevel::AlsoWhenIErr);
         assert!(loaded.always_on_top);
         assert!(
@@ -741,7 +757,7 @@ mod tests {
         drop(conn);
         let conn = open_at(&db_path, Some(&json_path)).unwrap_or_else(|e| panic!("reopen: {e}"));
         let loaded2 = must_ok(load_prefs_conn(&conn), "load again");
-        assert_eq!(loaded2.coach_mode, CoachMode::Reference);
+        assert_eq!(loaded2.coach_mode, CoachMode::JustTheAnswer);
 
         let _ = fs::remove_dir_all(&dir);
     }

@@ -1,6 +1,6 @@
 # Ask Sherpa
 
-Ask Sherpa replaces Comment now: it forces the next allowlisted coach turn to Speak (bypasses the 25s rate-limit wait and a Decisions Skip). It refuses while paused and opens Settings when no API key is present. Portrait opens a text panel (typed Send); tray queues immediately. TTS/`say` is deferred to v2 — assert Sherpa card text. The agent is only ever called **Sherpa** (never “the lead” / “Lead”).
+Ask Sherpa replaces Comment now: it forces the next allowlisted decide turn to Speak (bypasses the 25s rate-limit wait and a Decisions Skip). It refuses while paused and opens Settings when no API key is present. Portrait opens a text panel (typed Send); tray queues immediately. TTS/`say` is deferred to v2 — assert Sherpa card text. The agent is only ever called **Sherpa** (never “the lead” / “Lead”).
 
 ## Sub-features
 
@@ -8,9 +8,9 @@ Ask Sherpa replaces Comment now: it forces the next allowlisted coach turn to Sp
 
 - `ask-refuse-paused` shows Unpause copy and does not queue force-speak.
 - `ask-missing-key` opens Settings without queueing.
-- `ask-queue` sets `force_speak` for the coach loop (Send) and forwards typed text as `user_question`.
+- `ask-queue` sets `force_speak` for the decide loop (Send) and forwards typed text as `user_question`.
 - `ask-requeue` re-arms force-speak after capture failure / leave-allowlist.
-- `ask-bypass-cooldown` skips the coach cooldown when force-speak is taken.
+- `ask-bypass-cooldown` skips the decide-loop cooldown when force-speak is taken.
 - `conversation-history` keeps plain ask/reply turns with optional editor context + attention — not a task list.
 - `thinking-status` shows Thinking (not Sending) while an outbound turn runs.
 
@@ -30,7 +30,7 @@ Preconditions:
 - **Copy / history / place.** Run `cargo test thinking_label_replaces_sending conversation_history_keeps infer_place_from_file_title extract_working_on_statement ask_paused_copy`.
 - **Requeue.** Run `cargo test she20_force_speak_take_and_requeue`.
 - **Smoke rows.** `cargo run -- --smoke-fake` → PASS `comment_now_paused` / `comment_now_no_key`.
-- **Live (Mac).** Unpaused + key present + Zed focused → **Ask Sherpa** → conversation history gains a note (or coach error); your-place line may fill from the window title. Paused → Sherpa card shows Unpause copy. Proof: screenshot + Sherpa card transcript. Do not assert `say`.
+- **Live (Mac).** Unpaused + key present + Zed focused → **Ask Sherpa** → conversation history gains a note (or decide-path error); your-place line may fill from the window title. Paused → Sherpa card shows Unpause copy. Proof: screenshot + Sherpa card transcript. Do not assert `say`.
 
 ## Gotchas
 

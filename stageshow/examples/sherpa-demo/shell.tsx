@@ -1,11 +1,5 @@
 import type { ReactNode } from 'react'
 import { Bar, Collapse, States, Text, Window } from '../../kit'
-import {
-  MODE_HINT_REFERENCE,
-  MODE_HINT_TEACHING,
-  MODE_REFERENCE,
-  MODE_TEACHING,
-} from './copy'
 import './sherpa.css'
 
 export type StatusTone =
@@ -14,8 +8,6 @@ export type StatusTone =
   | 'paused'
   | 'needs'
   | 'idle'
-
-export type Mode = 'teaching' | 'reference'
 
 export type HistoryEntry = {
   context: string
@@ -26,8 +18,7 @@ export type HistoryEntry = {
 type ShellProps = {
   status: StatusTone
   paused?: boolean
-  mode?: Mode
-  pressed?: 'ask' | 'pause' | 'send' | 'mode' | null
+  pressed?: 'ask' | 'pause' | 'send' | null
   askOpen?: boolean
   askDraft?: string
   yourPlace?: string
@@ -40,7 +31,6 @@ type ShellProps = {
 export function SherpaShell({
   status,
   paused = false,
-  mode = 'teaching',
   pressed = null,
   askOpen = false,
   askDraft = '',
@@ -56,10 +46,9 @@ export function SherpaShell({
         <div className="sh-intro">
           <Text className="sh-title">Sherpa</Text>
           <Text className="sh-sub">
-            {mode === 'teaching' ? MODE_HINT_TEACHING : MODE_HINT_REFERENCE}
+            Companion for unfamiliar ground — terse or explanatory in Settings → Replies.
           </Text>
         </div>
-
         <div className="sh-status" data-phase={status}>
           <States
             className="sh-status-states"
@@ -99,26 +88,6 @@ export function SherpaShell({
           <Text className="sh-place-text">
             {yourPlace || 'Your place'}
           </Text>
-        </div>
-
-        <div className="sh-modes" data-mode={mode}>
-          <span
-            className="sh-mode"
-            data-on={mode === 'teaching' || undefined}
-            data-target="mode-teaching"
-            data-cursor="pointer"
-          >
-            {MODE_TEACHING}
-          </span>
-          <span
-            className="sh-mode"
-            data-on={mode === 'reference' || undefined}
-            data-target="mode-reference"
-            data-cursor="pointer"
-            data-pressed={pressed === 'mode' || undefined}
-          >
-            {MODE_REFERENCE}
-          </span>
         </div>
 
         <div className="sh-actions">

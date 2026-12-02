@@ -8,7 +8,8 @@ import assert from "node:assert/strict";
 import http from "node:http";
 import { describe, it } from "node:test";
 
-import { gateFromClassify } from "../src/classify.mjs";
+import { gateFromClassify, replyModeLine, speakGateContext } from "../src/classify.mjs";
+import { commentaryBody } from "../src/openai.mjs";
 import { applyForceSpeakOverride } from "../src/force_speak.mjs";
 import { createRequestHandler, healthPayload } from "../src/http_routes.mjs";
 
@@ -143,3 +144,35 @@ describe("GET /health via production handler", () => {
     }
   });
 });
+
+describe("reply modes", () => {
+  it("prompt lines differ for explain vs just-the-answer", () => {
+    const explain = replyModeLine("explain_as_we_go");
+    const terse = replyModeLine("just_the_answer");
+    assert.match(explain, /Explain as we go/);
+    assert.match(terse, /Just the answer/);
+    assert.notEqual(explain, terse);
+  });
+
+  it("speakGateContext embeds the active reply mode", () => {
+    const img = { type: "image", mimeType: "image/png", data: "aa" };
+    const ctx = speakGateContext("Zed", "a.rs", img, null, null, "just_the_answer");
+    assert.equal(ctx.state.coach_mode, "just_the_answer");
+    assert.match(ctx.questions.worth_commenting.instructions, /Just the answer/);
+    const ctx2 = speakGateContext("Zed", "a.rs", img, null, null, "explain_as_we_go");
+    assert.match(ctx2.questions.worth_commenting.instructions, /Explain as we go/);
+    assert.notEqual(
+      ctx.questions.worth_commenting.instructions,
+      ctx2.questions.worth_commenting.instructions,
+    );
+  });
+
+  it("commentaryBody developer prompt differs by mode", () => {
+    const a = commentaryBody("data:image/png;base64,x", "Zed", "stuck", true, false, null, null, "explain_as_we_go");
+    const b = commentaryBody("data:image/png;base64,x", "Zed", "stuck", true, false, null, null, "just_the_answer");
+    assert.match(a.input[0].content, /Explain as we go/);
+    assert.match(b.input[0].content, /Just the answer/);
+    assert.notEqual(a.input[0].content, b.input[0].content);
+  });
+});
+

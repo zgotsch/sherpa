@@ -4,7 +4,7 @@ version = "0.1.0"
 edition = "2024"
 license = "MIT"
 publish = false
-description = "macOS pair-coach companion (Project sherpa)"
+description = "macOS companion (Project sherpa)"
 
 [dependencies]
 rune = { git = "https://github.com/anomalyco/rune.git", rev = "5aeff50b6f12fa250a6658939ac82fab9c7cfb10" }

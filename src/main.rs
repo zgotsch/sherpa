@@ -108,7 +108,6 @@ fn placeholder_state() -> State {
         notice: Some(ui::FIRST_RUN_COPY.to_string()),
         history: Vec::new(),
         history_expanded: false,
-        mode: prefs::CoachMode::Teaching,
         place_edit: rune::TextEdit::new(""),
         place_prompted: false,
         place_user_set: false,
@@ -116,7 +115,7 @@ fn placeholder_state() -> State {
         api_key_present: false,
         api_key_source: None,
         last_frontmost: None,
-        last_editor_pid: None,
+            last_editor_pid: None,
         ix: interactions::InteractionState::default(),
         attention: None,
         window: Arc::new(Mutex::new(None)),
@@ -171,7 +170,6 @@ fn main() {
     let api_key_present = api_key_source.is_some();
     let always_on_top = prefs.always_on_top;
     let window_position = prefs.window_position;
-    let coach_mode = prefs.coach_mode;
     let color_scheme = prefs.appearance.color_scheme();
 
     let mut app = App::new(AppSpec {
@@ -211,7 +209,6 @@ fn main() {
             notice: first_run_notice,
             history: saved_history,
             history_expanded: false,
-            mode: coach_mode,
             place_edit: rune::TextEdit::new(saved_place.place.clone()),
             place_prompted: saved_place.prompted,
             place_user_set: saved_place.user_set,
@@ -219,7 +216,7 @@ fn main() {
             api_key_present,
             api_key_source,
             last_frontmost: None,
-        last_editor_pid: None,
+            last_editor_pid: None,
             ix,
             attention: None,
             window: window_for_init,

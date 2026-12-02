@@ -8,7 +8,7 @@
 //! Design r3 shell: status + Pause + Settings in the titlebar; one "Your place"
 //! row; history as one-liners with “N earlier” collapse and latest Sherpa
 //! comment expanded; always-visible Ask composer. No mode chips, timestamps,
-//! or route-line spine. Teaching / Reference live in Settings → Coach only.
+//! or route-line spine. Reply modes live in Settings → Replies only.
 //! Always-on-top + Appearance live in Settings → Window. TTS / `say` deferred.
 //! Agent name is only ever "Sherpa".
 
@@ -25,7 +25,7 @@ use crate::coach::ControlFlags;
 use crate::editor_bridge;
 use crate::interactions::{self, ComposerMode, InteractionState, OpenCard, SpeakTag};
 use crate::overlay::AttentionOverlay;
-use crate::prefs::{self, CoachMode, InterruptLevel};
+use crate::prefs::{self, InterruptLevel};
 use crate::secrets::{self, ApiKeySource};
 use crate::settings::SettingsBridge;
 use crate::store::{self, YourPlace};
@@ -314,7 +314,6 @@ pub struct State {
     pub history: Vec<HistoryEntry>,
     /// When true, show all earlier turns (not just the last few).
     pub history_expanded: bool,
-    pub mode: CoachMode,
     /// Quiet correctable "your place" line (persisted in SQLite; empty is fine).
     pub place_edit: TextEdit,
     /// Once we asked "What are you working on?" — don't nag.
@@ -425,7 +424,7 @@ impl State {
         }
     }
 
-    /// Persist the place line after a direct edit (Return on the field).
+    /// Persist the place line after every edit (not only Return).
     pub fn commit_place_edit(&mut self) {
         let trimmed = self.your_place().to_string();
         self.place_edit = TextEdit::new(trimmed);
@@ -836,6 +835,9 @@ fn place_row(s: &State, dark: bool) -> El {
                         .placeholder("…", t.t3)
                         .label(PLACE_LABEL)
                         .on_edit(|s: &mut State| &mut s.place_edit)
+                        .on_input_change(|s: &mut State, _tx| {
+                            s.commit_place_edit();
+                        })
                         .on_submit(|s: &mut State, _tx| {
                             s.commit_place_edit();
                         }),
@@ -1701,6 +1703,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
 mod tests {
     //! Features: F1 portrait chrome; SHE-15 overflow copy stays wrappable; Ask Sherpa.
     use super::*;
+    use crate::prefs::CoachMode;
 
     fn sample_state() -> State {
         State {
@@ -1710,7 +1713,6 @@ mod tests {
             notice: Some(FIRST_RUN_COPY.into()),
             history: Vec::new(),
             history_expanded: false,
-            mode: CoachMode::Teaching,
             place_edit: TextEdit::new(""),
             place_prompted: false,
             place_user_set: false,
@@ -2006,17 +2008,14 @@ mod tests {
     }
 
     #[test]
-    fn coach_mode_persists_via_prefs_for_settings_coach() {
-        // Design r3: Teaching / Reference only in Settings → Coach (no portrait chips).
-        let mut s = sample_state();
-        s.mode = CoachMode::Teaching;
-        prefs::update(|p| p.coach_mode = CoachMode::Teaching);
-        s.mode = CoachMode::Reference;
-        prefs::update(|p| p.coach_mode = CoachMode::Reference);
-        assert_eq!(prefs::current().coach_mode, CoachMode::Reference);
-        assert_eq!(s.mode, CoachMode::Reference);
-        assert!(!CoachMode::Teaching.help().is_empty());
-        assert!(!CoachMode::Reference.help().is_empty());
+    fn coach_mode_persists_via_prefs_for_settings_replies() {
+        // Design r3: reply modes only in Settings → Replies (no portrait chips).
+        prefs::update(|p| p.coach_mode = CoachMode::ExplainAsWeGo);
+        assert_eq!(prefs::current().coach_mode, CoachMode::ExplainAsWeGo);
+        prefs::update(|p| p.coach_mode = CoachMode::JustTheAnswer);
+        assert_eq!(prefs::current().coach_mode, CoachMode::JustTheAnswer);
+        assert!(!CoachMode::ExplainAsWeGo.help().is_empty());
+        assert!(!CoachMode::JustTheAnswer.help().is_empty());
     }
 
     #[test]

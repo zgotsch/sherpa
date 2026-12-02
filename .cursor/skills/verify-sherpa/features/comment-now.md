@@ -1,14 +1,14 @@
 # Comment now
 
-Comment now forces the next allowlisted coach turn to Speak: it bypasses the 25s rate-limit wait and overrides a Decisions Skip on the sidecar. It refuses while paused and opens Settings when no API key is present.
+Comment now forces the next allowlisted decide turn to Speak: it bypasses the 25s rate-limit wait and overrides a Decisions Skip on the sidecar. It refuses while paused and opens Settings when no API key is present.
 
 ## Sub-features
 
 - `comment-refuse-paused` shows Unpause copy and does not queue force-speak.
 - `comment-missing-key` opens Settings without queueing.
-- `comment-queue` sets `force_speak` for the coach loop.
+- `comment-queue` sets `force_speak` for the decide loop.
 - `comment-requeue` re-arms force-speak after capture failure / leave-allowlist.
-- `comment-bypass-cooldown` skips the coach cooldown when force-speak is taken.
+- `comment-bypass-cooldown` skips the decide-loop cooldown when force-speak is taken.
 
 ## How to get to it (user POV)
 
@@ -25,7 +25,7 @@ Preconditions:
 - **UI gate.** Run `cargo test she20_comment_now_ui`. Expect RefusePaused / OpenSettingsMissingKey / QueueForceSpeak cases green.
 - **Requeue.** Run `cargo test she20_force_speak_take_and_requeue`.
 - **Smoke rows.** `cargo run -- --smoke-fake` → PASS `comment_now_paused`, `comment_now_no_key`.
-- **Live (Mac).** Unpaused + key present + Zed focused → **Comment now** → Sherpa card shows a comment (or coach error). Paused → Sherpa card shows Unpause copy. Proof: screenshot + Sherpa card text transcript.
+- **Live (Mac).** Unpaused + key present + Zed focused → **Comment now** → Sherpa card shows a comment (or decide-path error). Paused → Sherpa card shows Unpause copy. Proof: screenshot + Sherpa card text transcript.
 
 ## Gotchas
 

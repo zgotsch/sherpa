@@ -1,10 +1,10 @@
 # Settings five sections
 
-Settings is a dedicated sidebar window with five sections in order — **Coach**, **Apps**, **Access**, **Input**, **Window** — plus a privacy one-liner in the sidebar foot. Always-on-top and **Appearance** (Dark / Light / System) live under Window (not on the portrait). Teaching / Reference live only in Coach. Input shows modality + hold-to-talk key with deferred-voice copy. The privacy gate reads the persisted Apps allowlist on every capture path. Appearance persists in SQLite and drives Rune `ColorScheme`.
+Settings is a dedicated sidebar window with five sections in order — **Replies**, **Apps**, **Access**, **Input**, **Window** — plus a privacy one-liner in the sidebar foot. Always-on-top and **Appearance** (Dark / Light / System) live under Window (not on the portrait). Explain as we go / Just the answer live only in Replies. Input shows modality + hold-to-talk key with deferred-voice copy. The privacy gate reads the persisted Apps allowlist on every capture path. Appearance persists in SQLite and drives Rune `ColorScheme`.
 
 ## Sub-features
 
-- Coach: Teaching / Reference dial; interrupt ladder “Sherpa speaks up” (Only when asked / Also when stuck / Also when I err); Ask Sherpa always allowed
+- Replies: Explain as we go / Just the answer; interrupt ladder “Sherpa speaks up” (Only when asked / Also when stuck / Also when I err); Ask Sherpa always allowed
 - Apps: editable allowlist (defaults = six editors); Add frontmost app; Reset to the six editors; persisted
 - Access: API key + Screen Recording with plain-language fix steps (no Microphone row until hold-to-talk ships; no “preflight” jargon)
 - Input: Talk to Sherpa modality + Hold to talk key (Right Option default); deferred voice note until wired
@@ -16,7 +16,7 @@ Settings is a dedicated sidebar window with five sections in order — **Coach**
 
 1. Launch Sherpa (`cargo run` or `open dist/Sherpa.app`).
 2. Click portrait **Settings** (or tray → Settings).
-3. Confirm sidebar order Coach → Apps → Access → Input → Window and the privacy one-liner in the sidebar foot.
+3. Confirm sidebar order Replies → Apps → Access → Input → Window and the privacy one-liner in the sidebar foot.
 4. Portrait shows Pause / Ask Sherpa / Settings — no mode chips, no **On top** chip.
 5. Window → Appearance toggles Dark / Light / System; both themes paint.
 
@@ -46,11 +46,11 @@ Expect:
 - `settings::tests::access_copy_is_plain_and_hides_deferred_voice` PASS (drives `apply_access_status` → `access_input_view_model`)
 - `settings::tests::appearance_view_model_tracks_prefs_selection` PASS
 - `settings::tests::settings_sections_are_sidebar_order` PASS
-- `coach::tests::coach_loop_honors_interrupt_level_unless_force_speak` PASS (fake trigger + fake classifier via `continue_after_cadence_trigger`)
+- `coach::tests::coach_loop_honors_interrupt_level_unless_force_speak` (module id deferred) PASS (fake trigger + fake classifier via `continue_after_cadence_trigger`)
 - `capture::allowlist::tests::add_and_remove_frontmost_style_entry` PASS
 - smoke-fake still enforces F5 off-list / on-list capture
 
-Live (Tier C): open Settings sidebar, toggle Teaching→Reference, change interrupt, Add frontmost, set Appearance Light then Dark, toggle Always on top, confirm portrait has no mode chips / no On top.
+Live (Tier C): open Settings sidebar, toggle Explain as we go → Just the answer, change interrupt, Add frontmost, set Appearance Light then Dark, toggle Always on top, confirm portrait has no mode chips / no On top.
 
 ## Gotchas
 

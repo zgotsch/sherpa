@@ -44,6 +44,7 @@ impl CoachBrain for PiDurableBrain {
             Err(err) => eprintln!("sherpa: sidecar /health failed: {err}"),
         }
 
+        let coach_mode = crate::prefs::current().coach_mode;
         let body = serde_json::json!({
             "image_data_url": image_data_url,
             "app_label": app_label,
@@ -52,11 +53,13 @@ impl CoachBrain for PiDurableBrain {
             "force_speak": force_speak,
             "user_question": user_question,
             "your_place": your_place,
+            "coach_mode": coach_mode.wire(),
         });
         let url = format!("{}/v1/coach/turn", self.base_url);
         eprintln!(
             "sherpa: POST {url} app={app_label:?} title={window_title:?} force_speak={force_speak} \
-             ask={user_question:?} place={your_place:?}"
+             ask={user_question:?} place={your_place:?} mode={}",
+            coach_mode.wire()
         );
         let mut response = ureq::post(&url)
             .header("Content-Type", "application/json")
