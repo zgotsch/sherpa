@@ -5,7 +5,7 @@
 
 use std::sync::OnceLock;
 
-use rune::{Color, TextStyle, Theme};
+use rune::{Color, TextStyle, Theme, oklch};
 
 /// `AppSpec::fonts` — Inter + IBM Plex Mono (bundled under `assets/fonts/`).
 pub const FONTS: &[&[u8]] = &[
@@ -109,10 +109,34 @@ pub mod ty {
     pub const ROW: TextStyle = TextStyle::new(12.5, 400.0).features(FEATURES);
     /// Meta / status / help — 12 / 400.
     pub const META: TextStyle = TextStyle::new(12.0, 400.0).features(FEATURES);
+    /// Mistake / Edit tags — mock `.p-tag` is 11.5 Inter (sans), not mono.
+    pub const TAG: TextStyle = TextStyle::new(11.5, 400.0).features(FEATURES);
     /// Line refs, diff, inline code — 11.5 mono.
     pub const MONO: TextStyle = TextStyle::new(11.5, 400.0).mono();
     /// Key chips — 10.5 mono.
     pub const KBD: TextStyle = TextStyle::new(10.5, 400.0).mono();
+}
+
+/// macOS traffic-light colours for fidelity chrome (Stageshow stills paint these
+/// into the window bitmap; headless snaps do not get real OS lights).
+pub fn traffic_light_colors() -> (Color, Color, Color) {
+    (
+        oklch(0.68, 0.19, 25.0),  // close
+        oklch(0.84, 0.16, 85.0),  // minimize
+        oklch(0.78, 0.17, 145.0), // zoom
+    )
+}
+
+/// When set (`1`/`true`), draw Stageshow traffic lights into the custom titlebar
+/// so mock|real sheets show title after lights (headless OS chrome is absent).
+pub fn fidelity_chrome() -> bool {
+    matches!(
+        std::env::var("SHERPA_FIDELITY_CHROME")
+            .unwrap_or_default()
+            .to_ascii_lowercase()
+            .as_str(),
+        "1" | "true" | "yes" | "on"
+    )
 }
 
 #[cfg(test)]

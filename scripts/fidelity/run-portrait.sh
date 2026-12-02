@@ -6,6 +6,7 @@ cd "$root"
 out="${FIDELITY_OUT:-dist/fidelity}"
 mkdir -p "$out"
 export SHERPA_TEST_MODE=1
+export SHERPA_FIDELITY_CHROME=1
 
 metrics="$root/design/metrics.json"
 sim_min="$(python3 -c "import json;print(json.load(open('$metrics'))['fidelity']['similarity_min'])")"

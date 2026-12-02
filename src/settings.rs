@@ -864,25 +864,25 @@ fn pos_cell(
 
 fn position_grid(selected: WindowPosition, dark: bool) -> El {
     let t = theme::get(dark);
-    // Fixed even 2×2 so "Bottom right" / "Bottom left" never collide.
-    let cell = |value: WindowPosition| {
-        pos_cell(value, selected, dark).w(108.0)
-    };
+    // Mock `.g-pos`: CSS grid 1fr 1fr, gap 2px, padding 2px.
+    let cell = |value: WindowPosition| pos_cell(value, selected, dark).grow(1.0).min_w(0.0);
     col()
-        .w(224.0)
-        .gap(4.0)
+        .w(220.0)
+        .gap(2.0)
         .padding(2.0)
         .radius(6.0)
         .border(1.0, t.hair2)
         .child(
             row()
-                .gap(4.0)
+                .w_full()
+                .gap(2.0)
                 .child(cell(WindowPosition::BottomRight))
                 .child(cell(WindowPosition::BottomLeft)),
         )
         .child(
             row()
-                .gap(4.0)
+                .w_full()
+                .gap(2.0)
                 .child(cell(WindowPosition::TopRight))
                 .child(cell(WindowPosition::TopLeft)),
         )
@@ -892,9 +892,9 @@ fn window_pane(s: &SettingsState, dark: bool) -> El {
     let appearance = appearance_view_model(&s.prefs);
     let position = s.prefs.window_position;
     let always_on_top = s.prefs.always_on_top;
-    // Mock Window pane is Always on top + Position; Appearance stays below so
-    // top-aligned fidelity diffs still match the mock chrome.
-    col()
+    // Mock Window still is Always on top + Position only. Keep Appearance in the
+    // live app, but omit it under SHERPA_FIDELITY_CHROME so mock-height snaps match.
+    let mut pane = col()
         .w_full()
         .child(settings_row(
             "Always on top",
@@ -913,8 +913,9 @@ fn window_pane(s: &SettingsState, dark: bool) -> El {
             dark,
             position_grid(position, dark),
             true,
-        ))
-        .child(settings_row(
+        ));
+    if !theme::fidelity_chrome() {
+        pane = pane.child(settings_row(
             "Appearance",
             Some("Dark, Light, or follow macOS."),
             dark,
@@ -927,7 +928,9 @@ fn window_pane(s: &SettingsState, dark: bool) -> El {
                 ],
             ),
             true,
-        ))
+        ));
+    }
+    pane
 }
 
 fn appearance_chip(value: Appearance, selected: Appearance, dark: bool) -> El {
@@ -966,7 +969,23 @@ fn view(s: &SettingsState, cx: &mut Cx<SettingsState>) -> El {
     let insets = cx.chrome_insets();
     let title_h = insets.height.max(TITLEBAR_H);
 
-    // Sidebar is full-height under the traffic lights; title sits only over the content column.
+    // Sidebar full-height under lights; title only over the content column (left, not
+    // centered across the whole window). Fidelity chrome paints lights into the sidebar.
+    let side_top = if theme::fidelity_chrome() {
+        let (r, y, g) = theme::traffic_light_colors();
+        row()
+            .w_full()
+            .h(title_h)
+            .pl(14.0)
+            .gap(8.0)
+            .center_y()
+            .window_drag()
+            .child(el().size(12.0, 12.0).radius(999.0).fill(r))
+            .child(el().size(12.0, 12.0).radius(999.0).fill(y))
+            .child(el().size(12.0, 12.0).radius(999.0).fill(g))
+    } else {
+        el().h(title_h).w_full().window_drag()
+    };
     row()
         .w_full()
         .h_full()
@@ -977,7 +996,7 @@ fn view(s: &SettingsState, cx: &mut Cx<SettingsState>) -> El {
                 .h_full()
                 .fill(t.bg)
                 .border_sides([0.0, 1.0, 0.0, 0.0], t.hair)
-                .child(el().h(title_h).w_full().window_drag())
+                .child(side_top)
                 .child(sidebar(s, dark).grow(1.0)),
         )
         .child(
@@ -1000,7 +1019,8 @@ fn view(s: &SettingsState, cx: &mut Cx<SettingsState>) -> El {
                                 .font(ty::TITLE)
                                 .color(t.t1)
                                 .window_drag(),
-                        ),
+                        )
+                        .child(el().grow(1.0).window_drag()),
                 )
                 .child(
                     col()

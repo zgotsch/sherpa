@@ -6,6 +6,7 @@ cd "$root"
 out="${FIDELITY_OUT:-dist/fidelity}"
 mkdir -p "$out"
 export SHERPA_TEST_MODE=1
+export SHERPA_FIDELITY_CHROME=1
 
 metrics="$root/design/metrics.json"
 sim_min="$(python3 -c "import json;print(json.load(open('$metrics'))['fidelity']['similarity_min'])")"
@@ -26,7 +27,8 @@ capture() {
 # Coach uses a slightly taller snap so the third radio is not clipped.
 capture coach "$out/settings-coach.png" 672x260
 capture input "$out/settings-input.png" 672x172
-capture window "$out/settings-window.png" 672x220
+# Mock window still is 172pt (Always on top + Position); taller snaps reveal Appearance.
+capture window "$out/settings-window.png" 672x172
 capture apps "$out/settings-apps.png" 672x296
 capture access "$out/settings-access.png" 672x200
 

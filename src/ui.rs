@@ -631,28 +631,28 @@ fn icon_tool_button(
         .child(glyph)
 }
 
-/// Lucide Pause (14 viewBox), stroke ~1.6 — thin bars, not filled rects.
+/// Lucide Pause at 24 viewBox — thin strokes (scaled down via icon_stroke_scale).
 static PAUSE_ICON: Icon = Icon {
     name: "pause",
-    view: 14.0,
-    body: r#"<path d="M5.2 3.8v6.4M8.8 3.8v6.4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>"#,
+    view: 24.0,
+    body: r#"<path d="M8 5v14M16 5v14" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round"/>"#,
 };
 
-/// Thin gear matching mock — Lucide `settings` scaled to 16 viewBox.
+/// Lucide `settings` (24 viewBox) — thin continuous gear outline.
 static GEAR_ICON: Icon = Icon {
     name: "gear",
-    view: 16.0,
+    view: 24.0,
     body: concat!(
-        r#"<circle cx="8" cy="8" r="2" fill="none" stroke="currentColor" stroke-width="1.4"/>"#,
-        r#"<path fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" d="M12.933 10a1.1 1.1 0 0 0 .22 1.213l.04.04a1.333 1.333 0 1 1-1.886 1.886l-.04-.04a1.1 1.1 0 0 0-1.213-.22 1.1 1.1 0 0 0-.667 1.007V14a1.333 1.333 0 1 1-2.667 0v-.06A1.1 1.1 0 0 0 6 12.933a1.1 1.1 0 0 0-1.213.22l-.04.04a1.333 1.333 0 1 1-1.886-1.886l.04-.04A1.1 1.1 0 0 0 3.12 10a1.1 1.1 0 0 0-1.007-.667H2a1.333 1.333 0 1 1 0-2.667h.06A1.1 1.1 0 0 0 3.067 6a1.1 1.1 0 0 0-.22-1.213l-.04-.04a1.333 1.333 0 1 1 1.886-1.886l.04.04A1.1 1.1 0 0 0 6 3.067a1.1 1.1 0 0 0 .667-1.007V2a1.333 1.333 0 1 1 2.667 0v.06A1.1 1.1 0 0 0 10 3.067a1.1 1.1 0 0 0 1.213-.22l.04-.04a1.333 1.333 0 1 1 1.886 1.886l-.04.04A1.1 1.1 0 0 0 12.933 6a1.1 1.1 0 0 0 1.007.667H14a1.333 1.333 0 1 1 0 2.667h-.06A1.1 1.1 0 0 0 12.933 10z"/>"#,
+        r#"<circle cx="12" cy="12" r="3" fill="none" stroke="currentColor" stroke-width="1.75"/>"#,
+        r#"<path fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/>"#,
     ),
 };
 
-/// Lucide ChevronDown (10 viewBox) for Mistake tag.
+/// Lucide ChevronDown at 24 — open V, never a filled ▾.
 static CHEVRON_DOWN_ICON: Icon = Icon {
     name: "chevron-down",
-    view: 10.0,
-    body: r#"<path d="M2.2 3.5L5 6.3l2.8-2.8" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>"#,
+    view: 24.0,
+    body: r#"<path d="M6 9l6 6 6-6" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"/>"#,
 };
 
 /// Lucide ChevronRight (12 viewBox) for “N earlier”.
@@ -663,19 +663,38 @@ static CHEVRON_RIGHT_ICON: Icon = Icon {
 };
 
 fn pause_glyph(color: Color) -> El {
-    icon(&PAUSE_ICON, 13.0).color(color)
+    // Mock tool icons read thin; keep stroke light at 13pt.
+    icon(&PAUSE_ICON, 13.0)
+        .color(color)
+        .icon_stroke_scale(0.72)
 }
 
 fn gear_glyph(color: Color) -> El {
-    icon(&GEAR_ICON, 13.0).color(color)
+    icon(&GEAR_ICON, 13.0)
+        .color(color)
+        .icon_stroke_scale(0.72)
 }
 
 fn chevron_down(color: Color) -> El {
-    icon(&CHEVRON_DOWN_ICON, 10.0).color(color)
+    icon(&CHEVRON_DOWN_ICON, 10.0)
+        .color(color)
+        .icon_stroke_scale(0.8)
 }
 
 fn chevron_right(color: Color) -> El {
     icon(&CHEVRON_RIGHT_ICON, 12.0).color(color)
+}
+
+/// Stageshow paints traffic lights into the window; headless snaps do not.
+fn fidelity_traffic_lights() -> El {
+    let (r, y, g) = theme::traffic_light_colors();
+    row()
+        .gap(8.0)
+        .center_y()
+        .child(el().size(12.0, 12.0).radius(999.0).fill(r))
+        .child(el().size(12.0, 12.0).radius(999.0).fill(y))
+        .child(el().size(12.0, 12.0).radius(999.0).fill(g))
+        .a11y_hidden()
 }
 
 /// Approximate CSS `border-bottom: 1px dotted` (Rune has no dotted stroke).
@@ -700,24 +719,29 @@ fn titlebar(s: &State, dark: bool, insets: ChromeInsets) -> El {
         )
     };
     let pause_label = if s.paused { "Go" } else { "Pause" };
-    // Match mock title x (~75pt after lights). Headless still reports a leading inset
-    // without painting lights — don't add a second +12 pad on top of it.
-    let leading = if insets.leading < 1.0 {
+    let paint_lights = theme::fidelity_chrome();
+    // After lights (~14+12*3+8*2 ≈ 66) + 12pt gap ≈ 78pt to title — matches mock.
+    let leading = if paint_lights {
+        14.0
+    } else if insets.leading < 1.0 {
         75.0
     } else {
         insets.leading.max(75.0)
     };
-    row()
+    let mut bar = row()
         .w_full()
         .h(insets.height.max(TITLEBAR_H))
         .pl(leading)
         .pr(10.0)
         .center_y()
-        .gap(4.0)
         .fill(t.panel)
         .border_sides([0.0, 0.0, 1.0, 0.0], t.hair)
-        .window_drag()
-        .child(
+        .window_drag();
+    if paint_lights {
+        // pl(14)+lights(52)+pr(8) ≈ 74pt to title (mock ~75).
+        bar = bar.child(fidelity_traffic_lights().pr(8.0));
+    }
+    bar.child(
             text("Sherpa")
                 .font(ty::TITLE)
                 .color(t.t1)
@@ -987,7 +1011,7 @@ fn action_chip_with_key(
 
 fn tag_chip(label: &str, dark: bool) -> El {
     let t = theme::get(dark);
-    // Mock `.p-tag`: Inter meta + chevron — not mono + filled ▾.
+    // Mock `.p-tag`: 11.5 Inter + line chevron — never mono + filled ▾.
     el().h(20.0)
         .px(7.0)
         .radius(4.0)
@@ -997,7 +1021,7 @@ fn tag_chip(label: &str, dark: bool) -> El {
             row()
                 .gap(4.0)
                 .center_y()
-                .child(text(label).font(ty::META).color(t.t1))
+                .child(text(label).font(ty::TAG).color(t.t1))
                 .child(chevron_down(t.t2)),
         )
 }
@@ -1019,7 +1043,7 @@ fn mistake_tag_button(dark: bool) -> El {
             row()
                 .gap(4.0)
                 .center_y()
-                .child(text("Mistake").font(ty::META).color(t.t1))
+                .child(text("Mistake").font(ty::TAG).color(t.t1))
                 .child(chevron_down(t.t2)),
         )
 }
