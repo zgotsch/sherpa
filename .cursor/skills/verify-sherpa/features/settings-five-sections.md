@@ -37,11 +37,11 @@ cargo run -- --smoke-fake
 Expect:
 
 - `prefs::tests::interrupt_level_gates_cadence_triggers` PASS
-- `prefs::tests::coach_loop_honors_interrupt_level_unless_force_speak` PASS
 - `prefs::tests::settings_path_override_requires_test_mode` PASS
 - `prefs::tests::defaults_include_six_editors_and_privacy_copy` PASS
 - `prefs::tests::round_trip_settings_json` PASS
-- `settings::tests::access_copy_is_plain_and_hides_deferred_voice` PASS
+- `settings::tests::access_copy_is_plain_and_hides_deferred_voice` PASS (drives `apply_access_status` → `access_input_view_model`)
+- `coach::tests::coach_loop_honors_interrupt_level_unless_force_speak` PASS (fake trigger + fake classifier via `continue_after_cadence_trigger`)
 - `capture::allowlist::tests::add_and_remove_frontmost_style_entry` PASS
 - smoke-fake still enforces F5 off-list / on-list capture
 

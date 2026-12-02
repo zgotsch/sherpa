@@ -303,23 +303,6 @@ mod tests {
     }
 
     #[test]
-    fn coach_loop_honors_interrupt_level_unless_force_speak() {
-        let stuck = Trigger::IdleAfterErrorHint;
-        let focus = Trigger::FocusEnteredAllowlist;
-        assert!(
-            !InterruptLevel::OnlyWhenAsked.allows_coach_decide(false, stuck),
-            "Only when asked must suppress proactive cadence"
-        );
-        assert!(
-            InterruptLevel::OnlyWhenAsked.allows_coach_decide(true, stuck),
-            "Ask Sherpa / force_speak must bypass interrupt gating"
-        );
-        assert!(InterruptLevel::AlsoWhenStuck.allows_coach_decide(false, stuck));
-        assert!(!InterruptLevel::AlsoWhenStuck.allows_coach_decide(false, focus));
-        assert!(InterruptLevel::AlsoWhenIErr.allows_coach_decide(false, focus));
-    }
-
-    #[test]
     fn settings_path_override_requires_test_mode() {
         let home = PathBuf::from("/tmp/sherpa-home-fixture");
         let spoof = "/tmp/sherpa-spoof-settings.json";
