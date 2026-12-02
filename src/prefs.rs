@@ -33,11 +33,16 @@ impl CoachMode {
         }
     }
 
-    /// One-line gloss for Settings → Replies.
+    /// Combined Mode-row help (Settings → Replies). Signed-off copy.
+    pub const MODE_ROW_HELP: &'static str =
+        "Explain as we go adds context when you're in unfamiliar code. Just the answer stays brief.";
+
+    /// One-line gloss parts of [`Self::MODE_ROW_HELP`] (tests / future per-mode UI).
+    #[allow(dead_code)]
     pub fn help(self) -> &'static str {
         match self {
-            Self::ExplainAsWeGo => "On unfamiliar ground, explain context as you go.",
-            Self::JustTheAnswer => "Terse answers.",
+            Self::ExplainAsWeGo => "Explain as we go adds context when you're in unfamiliar code.",
+            Self::JustTheAnswer => "Just the answer stays brief.",
         }
     }
 
@@ -272,6 +277,18 @@ mod tests {
         assert!(!InterruptLevel::AlsoWhenStuck.allows_trigger(Trigger::Heartbeat));
         assert!(InterruptLevel::AlsoWhenStuck.allows_trigger(Trigger::IdleAfterErrorHint));
         assert!(InterruptLevel::AlsoWhenIErr.allows_trigger(Trigger::Heartbeat));
+    }
+
+    #[test]
+    fn mode_row_help_matches_signed_off_copy() {
+        assert_eq!(
+            format!("{} {}", CoachMode::ExplainAsWeGo.help(), CoachMode::JustTheAnswer.help()),
+            CoachMode::MODE_ROW_HELP
+        );
+        assert_eq!(
+            CoachMode::MODE_ROW_HELP,
+            "Explain as we go adds context when you're in unfamiliar code. Just the answer stays brief."
+        );
     }
 
     #[test]

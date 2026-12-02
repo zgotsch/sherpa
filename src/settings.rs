@@ -523,11 +523,7 @@ fn replies_pane(s: &SettingsState, dark: bool) -> El {
         .w_full()
         .child(settings_row(
             "Mode",
-            Some(&format!(
-                "{} {}",
-                CoachMode::ExplainAsWeGo.help(),
-                CoachMode::JustTheAnswer.help()
-            )),
+            Some(CoachMode::MODE_ROW_HELP),
             dark,
             segmented(
                 dark,

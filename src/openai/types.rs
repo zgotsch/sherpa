@@ -106,6 +106,10 @@ mod tests {
             CoachMode::JustTheAnswer.help()
         );
         assert!(CoachMode::ExplainAsWeGo.help().contains("unfamiliar"));
-        assert!(CoachMode::JustTheAnswer.help().contains("Terse"));
+        assert!(CoachMode::JustTheAnswer.help().contains("brief"));
+        assert_eq!(
+            format!("{} {}", CoachMode::ExplainAsWeGo.help(), CoachMode::JustTheAnswer.help()),
+            CoachMode::MODE_ROW_HELP
+        );
     }
 }
