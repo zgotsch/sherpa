@@ -110,9 +110,12 @@
         "titlebar": { "rect_pt": [0, 0, 372, 38], "min": 92.0 },
         "place": { "rect_pt": [0, 38, 372, 32], "min": 92.0, "require_ink": true },
         "thread": { "rect_pt": [0, 70, 372, 140], "min": 90.0, "require_ink": true },
-        "comment": { "rect_pt": [0, 210, 372, 100], "min": 90.0, "require_ink": true },
-        "actions": { "rect_pt": [8, 300, 220, 28], "min": 88.0, "require_ink": true },
-        "composer": { "rect_pt": [10, 335, 352, 40], "min": 92.0, "require_ink": true }
+        "comment": { "rect_pt": [0, 210, 372, 70], "min": 90.0, "require_ink": true },
+        "actions": { "rect_pt": [8, 280, 100, 28], "min": 88.0, "require_ink": true },
+        "back": { "rect_pt": [100, 280, 110, 28], "min": 88.0, "require_ink": true },
+        "dismiss": { "rect_pt": [210, 280, 100, 28], "min": 88.0, "require_ink": true },
+        "jump_notice": { "rect_pt": [14, 308, 300, 20], "min": 88.0, "require_ink": true },
+        "composer": { "rect_pt": [10, 350, 352, 40], "min": 92.0, "require_ink": true }
       },
       "voice-composer": {
         "titlebar": { "rect_pt": [0, 0, 372, 38], "min": 92.0 },
@@ -158,10 +161,11 @@
       "settings-access": {
         "sidebar": { "rect_pt": [0, 0, 168, 420], "min": 92.0, "require_ink": true },
         "title": { "rect_pt": [168, 0, 200, 38], "min": 90.0, "require_ink": true },
-        "api_key": { "rect_pt": [188, 52, 460, 40], "min": 90.0, "require_ink": true },
-        "screen": { "rect_pt": [188, 92, 460, 40], "min": 90.0, "require_ink": true },
-        "microphone": { "rect_pt": [188, 132, 460, 40], "min": 88.0, "require_ink": true },
-        "mic_tip": { "rect_pt": [188, 172, 460, 28], "min": 88.0, "require_ink": true }
+        "api_key": { "rect_pt": [188, 52, 460, 48], "min": 90.0, "require_ink": true },
+        "screen": { "rect_pt": [188, 100, 460, 40], "min": 90.0, "require_ink": true },
+        "accessibility": { "rect_pt": [188, 140, 460, 40], "min": 90.0, "require_ink": true },
+        "microphone": { "rect_pt": [188, 184, 460, 40], "min": 88.0, "require_ink": true },
+        "mic_tip": { "rect_pt": [188, 220, 460, 28], "min": 88.0, "require_ink": true }
       }
     }
   }

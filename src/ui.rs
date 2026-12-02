@@ -325,6 +325,8 @@ pub struct State {
     pub api_key_present: bool,
     pub api_key_source: Option<ApiKeySource>,
     pub last_frontmost: Option<String>,
+    /// Last allowlisted editor pid (Show line targets this — not frontmost).
+    pub last_editor_pid: Option<i32>,
     /// Show line / edit request / hold-to-talk / interrupt menu.
     pub ix: InteractionState,
     /// Ring re-show for Show line (set after overlay attach).
@@ -470,12 +472,18 @@ fn sync_privacy_from_toggles(s: &mut State) {
     s.tray.refresh_menu(s.paused);
 }
 
+fn jump_ctx(s: &State) -> editor_bridge::JumpContext {
+    editor_bridge::JumpContext::new(s.paused, s.last_editor_pid)
+}
+
 pub(crate) fn action_show_line(s: &mut State) {
     if !interactions::open_has_line(s.ix.open.as_ref()) {
         // Hidden/disabled path — never a silent success.
         return;
     }
-    let ring_reshown = if let Some(ring) = s.ix.last_ring
+    // Ring re-show is UI-only; AX reads still respect pause inside the bridge.
+    let ring_reshown = if !s.paused
+        && let Some(ring) = s.ix.last_ring
         && let Some(overlay) = s.attention.as_ref()
     {
         overlay.highlight(ring);
@@ -483,10 +491,14 @@ pub(crate) fn action_show_line(s: &mut State) {
     } else {
         false
     };
-    if let Some(notice) = interactions::show_line(&mut s.ix, editor_bridge::bridge()) {
+    let ctx = jump_ctx(s);
+    if let Some(notice) = interactions::show_line(&mut s.ix, editor_bridge::bridge(), ctx) {
         let notice = if ring_reshown {
             if notice.to_ascii_lowercase().contains("moved to line") {
-                format!("Ring shown and cursor moved{}", notice.trim_start_matches("Cursor moved"))
+                format!(
+                    "Ring shown and cursor moved{}",
+                    notice.trim_start_matches("Cursor moved")
+                )
             } else if editor_bridge::notice_needs_accessibility(&notice)
                 || notice == editor_bridge::EDITOR_NOT_CONNECTED
             {
@@ -504,7 +516,8 @@ pub(crate) fn action_show_line(s: &mut State) {
 }
 
 pub(crate) fn action_back_from_jump(s: &mut State) {
-    if let Some(notice) = interactions::back_from_jump(&mut s.ix, editor_bridge::bridge()) {
+    let ctx = jump_ctx(s);
+    if let Some(notice) = interactions::back_from_jump(&mut s.ix, editor_bridge::bridge(), ctx) {
         s.set_notice(notice);
     }
 }
@@ -1170,16 +1183,14 @@ fn open_card_panel(s: &State, card: &OpenCard, dark: bool) -> El {
                     .and_then(|j| j.was_line)
                     .unwrap_or(0);
                 let back_label = format!("Back to Ln {back_n}");
-                acts = acts.child(
-                    el().h(24.0)
-                        .px(6.0)
-                        .radius(5.0)
-                        .role("button")
-                        .label(back_label.clone())
-                        .focusable(true)
-                        .on_press(action_back_from_jump)
-                        .child(text(back_label).font(ty::META).color(t.t2)),
-                );
+                // Same quiet text-button chrome / baseline as Show line + Dismiss.
+                acts = acts.child(action_chip_with_key(
+                    back_label.as_str(),
+                    None,
+                    dark,
+                    false,
+                    action_back_from_jump,
+                ));
             }
             acts = acts.child(action_chip_with_key(
                 "Dismiss",
@@ -1529,10 +1540,13 @@ pub fn scene_edit_request(s: &mut State) {
     });
 }
 
-/// Headless `--scene show-line` still: Mistake card after a successful jump + Back.
+/// Headless `--scene show-line` still: drive real `action_show_line` via a recording bridge.
 pub fn scene_show_line(s: &mut State) {
     s.privacy = PrivacyStatus::Watching;
     s.last_frontmost = Some("Zed".into());
+    // Synthetic pid for the recording bridge — real path uses last allowlisted editor.
+    s.last_editor_pid = Some(4242);
+    s.paused = false;
     s.notice = None;
     s.place_edit = TextEdit::new("Day 7 · part 2, J as joker");
     s.place_user_set = true;
@@ -1575,13 +1589,15 @@ pub fn scene_show_line(s: &mut State) {
         SpeakTag::Mistake,
     );
     scene_attach_mistake_ref(&mut s.ix);
-    // Headless stills present the connected success UI (live AX needs a focused editor).
-    s.ix.jump_back = Some(editor_bridge::JumpResult {
-        file: "day07.ml".into(),
-        line: 8,
-        was_line: Some(13),
+    // Real action path — recording bridge starts at line 13 so Back + notice are genuine.
+    static SCENE_BRIDGE: std::sync::OnceLock<editor_bridge::RecordingEditorBridge> =
+        std::sync::OnceLock::new();
+    let bridge = SCENE_BRIDGE.get_or_init(|| {
+        editor_bridge::RecordingEditorBridge::new(13).with_open_file("day07.ml")
     });
-    s.ix.jump_notice = Some("Cursor moved to line 8 (was line 13)".into());
+    editor_bridge::set_bridge_override(Some(bridge));
+    action_show_line(s);
+    // Leave override installed for the snap process lifetime.
     s.notice = None;
 }
 
@@ -1702,6 +1718,7 @@ mod tests {
             api_key_present: false,
             api_key_source: None,
             last_frontmost: None,
+            last_editor_pid: None,
             ix: InteractionState::default(),
             attention: None,
             window: Arc::new(Mutex::new(None)),

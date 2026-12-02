@@ -1,8 +1,8 @@
 //! macOS Accessibility (AX) seam for editor cursor jumps.
 //!
-//! Show line reads the focused allowlisted editor's text view, records the prior
-//! caret line, then moves the selection to the requested line. Requires
-//! Accessibility permission — never claims a jump when trust or AX fails.
+//! Targets the last allowlisted editor pid (not frontmost — Sherpa may be front
+//! after a click). Verifies AXDocument / AXTitle against the requested file
+//! before moving anything. Uses a collapsed caret and scrolls the line into view.
 
 #![cfg(target_os = "macos")]
 
@@ -13,16 +13,13 @@ use core_foundation::base::{CFTypeRef, TCFType};
 use core_foundation::boolean::CFBoolean;
 use core_foundation::dictionary::CFDictionary;
 use core_foundation::string::CFString;
+use objc2_app_kit::{NSApplicationActivationOptions, NSRunningApplication};
 
-use crate::capture::{frontmost, is_allowed};
-use crate::editor_bridge::JumpResult;
+use crate::editor_bridge::{JumpResult, SelectionRange, FILE_NOT_OPEN, NO_EDITOR};
 
 /// Honest copy when Accessibility is off. UI paints this amber (`theme.you`).
 pub const NEEDS_ACCESSIBILITY: &str =
     "Needs Accessibility — turn on Sherpa in Privacy & Security › Accessibility, then retry Show line.";
-
-pub const NO_EDITOR: &str =
-    "No allowlisted editor in front. Focus VS Code, Zed, or Cursor, then Show line.";
 
 pub const NO_TEXT_VIEW: &str =
     "Couldn't reach the editor text. Click into the file, then retry Show line.";
@@ -44,7 +41,6 @@ unsafe extern "C" {
         attribute: CFTypeRef,
         value: CFTypeRef,
     ) -> i32;
-    fn AXUIElementPerformAction(element: CFTypeRef, action: CFTypeRef) -> i32;
     fn AXValueCreate(value_type: u32, value: *const c_void) -> CFTypeRef;
     fn AXValueGetValue(value: CFTypeRef, value_type: u32, value_ptr: *mut c_void) -> u8;
     fn AXValueGetType(value: CFTypeRef) -> u32;
@@ -58,6 +54,24 @@ const AX_VALUE_CF_RANGE: u32 = 4; // kAXValueTypeCFRange
 struct CfRange {
     location: i64,
     length: i64,
+}
+
+impl From<CfRange> for SelectionRange {
+    fn from(r: CfRange) -> Self {
+        SelectionRange {
+            location: r.location,
+            length: r.length,
+        }
+    }
+}
+
+impl From<SelectionRange> for CfRange {
+    fn from(r: SelectionRange) -> Self {
+        CfRange {
+            location: r.location,
+            length: r.length,
+        }
+    }
 }
 
 fn ax_attr(name: &str) -> CFString {
@@ -102,12 +116,13 @@ pub fn open_accessibility_settings() {
     }
 }
 
+pub use crate::editor_bridge::file_matches_window;
+
 fn copy_attr(element: CFTypeRef, name: &str) -> Option<CFTypeRef> {
     let mut out: CFTypeRef = ptr::null();
     let attr = ax_attr(name);
-    let err = unsafe {
-        AXUIElementCopyAttributeValue(element, attr.as_CFTypeRef(), &mut out)
-    };
+    let err =
+        unsafe { AXUIElementCopyAttributeValue(element, attr.as_CFTypeRef(), &mut out) };
     if err != AX_ERROR_SUCCESS || out.is_null() {
         None
     } else {
@@ -164,7 +179,6 @@ fn children(element: CFTypeRef) -> Vec<CFTypeRef> {
     let Some(value) = copy_attr(element, "AXChildren") else {
         return Vec::new();
     };
-    // AXChildren is a CFArray of AXUIElementRef.
     use core_foundation::array::CFArray;
     let array: CFArray = unsafe { CFArray::wrap_under_create_rule(value as _) };
     let mut out = Vec::with_capacity(array.len() as usize);
@@ -172,7 +186,6 @@ fn children(element: CFTypeRef) -> Vec<CFTypeRef> {
         if ptr.is_null() {
             continue;
         }
-        // Retain so dropping the array does not invalidate children we keep.
         unsafe {
             core_foundation::base::CFRetain(ptr);
         }
@@ -255,7 +268,26 @@ fn release(el: CFTypeRef) {
     }
 }
 
-fn focused_or_window_text(app: CFTypeRef) -> Option<CFTypeRef> {
+fn activate_editor(pid: i32) {
+    if let Some(app) = NSRunningApplication::runningApplicationWithProcessIdentifier(pid) {
+        let _ = app.activateWithOptions(NSApplicationActivationOptions::ActivateAllWindows);
+    }
+}
+
+fn focused_window(app: CFTypeRef) -> Option<CFTypeRef> {
+    if let Some(window) = copy_attr(app, "AXFocusedWindow") {
+        return Some(window);
+    }
+    copy_attr(app, "AXMainWindow")
+}
+
+fn window_matches_file(window: CFTypeRef, file: &str) -> bool {
+    let document = get_string_attr(window, "AXDocument");
+    let title = get_string_attr(window, "AXTitle");
+    file_matches_window(file, document.as_deref(), title.as_deref())
+}
+
+fn focused_or_window_text(app: CFTypeRef, window: CFTypeRef) -> Option<CFTypeRef> {
     if let Some(focused) = copy_attr(app, "AXFocusedUIElement") {
         if let Some(role) = get_string_attr(focused, "AXRole")
             && role_is_text(&role)
@@ -263,56 +295,19 @@ fn focused_or_window_text(app: CFTypeRef) -> Option<CFTypeRef> {
         {
             return Some(focused);
         }
-        // Walk from focused ancestor / children.
         if let Some(found) = find_text_element(focused, 0) {
             release(focused);
             return Some(found);
         }
         release(focused);
     }
-    if let Some(window) = copy_attr(app, "AXFocusedWindow") {
-        let found = find_text_element(window, 0);
-        release(window);
-        return found;
-    }
-    // Last resort: main window.
-    if let Some(window) = copy_attr(app, "AXMainWindow") {
-        let found = find_text_element(window, 0);
-        release(window);
-        return found;
-    }
-    None
+    find_text_element(window, 0)
 }
 
-fn editor_pid() -> Result<i32, String> {
-    let front = frontmost::frontmost_app().map_err(|e| format!("{e}"))?;
-    if let Some(app) = front
-        && is_allowed(&app.bundle_id).is_some()
-        && let Some(pid) = app.pid
-    {
-        return Ok(pid);
-    }
-    Err(NO_EDITOR.into())
-}
-
-fn jump_in_text_element(text_el: CFTypeRef, file: &str, line: u32) -> Result<JumpResult, String> {
-    let body = get_string_attr(text_el, "AXValue").ok_or_else(|| NO_TEXT_VIEW.to_string())?;
-    let was = get_range_attr(text_el, "AXSelectedTextRange")
-        .map(|r| line_index_for_offset(&body, r.location.max(0) as usize))
-        .unwrap_or(1);
-    let Some(offset) = offset_for_line(&body, line) else {
-        return Err(LINE_OUT_OF_RANGE.into());
-    };
-    // Prefer a collapsed caret; if the line has content, select the first char so
-    // editors that ignore zero-length ranges still move.
-    let line_len = body[offset..]
-        .chars()
-        .take_while(|c| *c != '\n')
-        .count()
-        .min(1);
+fn set_collapsed_caret_and_scroll(text_el: CFTypeRef, offset: usize) -> Result<(), String> {
     let range = CfRange {
         location: offset as i64,
-        length: line_len as i64,
+        length: 0, // collapsed caret — never a 1-char selection
     };
     let value = make_range_value(range).ok_or_else(|| NO_TEXT_VIEW.to_string())?;
     let ok = set_attr(text_el, "AXSelectedTextRange", value);
@@ -320,47 +315,97 @@ fn jump_in_text_element(text_el: CFTypeRef, file: &str, line: u32) -> Result<Jum
     if !ok {
         return Err(NO_TEXT_VIEW.into());
     }
-    // Best-effort scroll / raise without claiming failure if unsupported.
-    let show = ax_attr("AXShowMenu"); // unused; keep action attempt mild
-    let _ = show;
-    let action = ax_attr("AXConfirm");
-    let _ = unsafe { AXUIElementPerformAction(text_el, action.as_CFTypeRef()) };
-    // Prefer AXRaise on the element when present.
-    let raise = ax_attr("AXRaise");
-    let _ = unsafe { AXUIElementPerformAction(text_el, raise.as_CFTypeRef()) };
-
-    Ok(JumpResult {
-        file: file.to_string(),
-        line,
-        was_line: Some(was),
-    })
+    // Best-effort scroll: ask the text view to make that character range visible.
+    if let Some(vis) = make_range_value(range) {
+        let _ = set_attr(text_el, "AXVisibleCharacterRange", vis);
+        release(vis);
+    }
+    Ok(())
 }
 
-/// Jump the focused allowlisted editor caret to `line` (1-based).
-pub fn jump_to_line(file: &str, line: u32) -> Result<JumpResult, String> {
-    if line == 0 {
-        return Err(LINE_OUT_OF_RANGE.into());
+fn ensure_trusted() -> Result<(), String> {
+    if trusted() {
+        return Ok(());
     }
-    if !trusted() {
-        // One system prompt; if still denied, return amber copy.
-        let _ = ensure_accessibility_prompt();
-        if !trusted() {
-            return Err(NEEDS_ACCESSIBILITY.into());
-        }
+    let _ = ensure_accessibility_prompt();
+    if trusted() {
+        Ok(())
+    } else {
+        Err(NEEDS_ACCESSIBILITY.into())
     }
-    let pid = editor_pid()?;
+}
+
+fn with_matched_text_element<T>(
+    file: &str,
+    pid: i32,
+    body: impl FnOnce(CFTypeRef) -> Result<T, String>,
+) -> Result<T, String> {
+    ensure_trusted()?;
+    activate_editor(pid);
     let app = unsafe { AXUIElementCreateApplication(pid) };
     if app.is_null() {
         return Err(NO_EDITOR.into());
     }
     let result = (|| {
-        let text_el = focused_or_window_text(app).ok_or_else(|| NO_TEXT_VIEW.to_string())?;
-        let jump = jump_in_text_element(text_el, file, line);
+        let window = focused_window(app).ok_or_else(|| NO_TEXT_VIEW.to_string())?;
+        // Verify file BEFORE reading or moving the caret.
+        if !window_matches_file(window, file) {
+            release(window);
+            return Err(FILE_NOT_OPEN.into());
+        }
+        let text_el =
+            focused_or_window_text(app, window).ok_or_else(|| NO_TEXT_VIEW.to_string())?;
+        release(window);
+        let out = body(text_el);
         release(text_el);
-        jump
+        out
     })();
     release(app);
     result
+}
+
+/// Jump the last allowlisted editor caret to `line` (1-based) after file verify.
+pub fn jump_to_line(file: &str, line: u32, pid: i32) -> Result<JumpResult, String> {
+    if line == 0 {
+        return Err(LINE_OUT_OF_RANGE.into());
+    }
+    with_matched_text_element(file, pid, |text_el| {
+        let body = get_string_attr(text_el, "AXValue").ok_or_else(|| NO_TEXT_VIEW.to_string())?;
+        let was_cf = get_range_attr(text_el, "AXSelectedTextRange").unwrap_or(CfRange {
+            location: 0,
+            length: 0,
+        });
+        let was_line = line_index_for_offset(&body, was_cf.location.max(0) as usize);
+        let Some(offset) = offset_for_line(&body, line) else {
+            return Err(LINE_OUT_OF_RANGE.into());
+        };
+        set_collapsed_caret_and_scroll(text_el, offset)?;
+        Ok(JumpResult {
+            file: file.to_string(),
+            line,
+            was_line: Some(was_line),
+            was_range: Some(was_cf.into()),
+            editor_pid: Some(pid),
+        })
+    })
+}
+
+/// Restore a prior selection (Back) with the same file / app verification.
+pub fn restore_selection(file: &str, range: SelectionRange, pid: i32) -> Result<(), String> {
+    with_matched_text_element(file, pid, |text_el| {
+        let cf: CfRange = range.into();
+        let value = make_range_value(cf).ok_or_else(|| NO_TEXT_VIEW.to_string())?;
+        let ok = set_attr(text_el, "AXSelectedTextRange", value);
+        release(value);
+        if !ok {
+            return Err(NO_TEXT_VIEW.into());
+        }
+        if let Some(vis) = make_range_value(cf) {
+            let _ = set_attr(text_el, "AXVisibleCharacterRange", vis);
+            release(vis);
+        }
+        Ok(())
+    })
 }
 
 #[cfg(test)]
@@ -379,8 +424,29 @@ mod tests {
     }
 
     #[test]
-    fn needs_accessibility_copy_is_actionable() {
-        assert!(NEEDS_ACCESSIBILITY.contains("Accessibility"));
-        assert!(NEEDS_ACCESSIBILITY.contains("Privacy"));
+    fn file_matches_document_and_title() {
+        assert!(file_matches_window(
+            "day07.ml",
+            Some("file:///Users/z/proj/day07.ml"),
+            None
+        ));
+        assert!(file_matches_window(
+            "day07.ml",
+            None,
+            Some("day07.ml — Advent")
+        ));
+        assert!(!file_matches_window(
+            "day07.ml",
+            Some("file:///Users/z/proj/other.rs"),
+            Some("other.rs — Advent")
+        ));
+    }
+
+    #[test]
+    fn needs_accessibility_copy_mentions_privacy() {
+        let lower = NEEDS_ACCESSIBILITY.to_ascii_lowercase();
+        assert!(lower.contains("accessibility"));
+        assert!(lower.contains("privacy"));
+        assert!(!lower.contains("moved"));
     }
 }
