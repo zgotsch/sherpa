@@ -2,28 +2,28 @@ import { Bar, Roll, Stage, Text, Window, type Act } from '../../kit'
 import './settings.css'
 
 // Sherpa Settings — additive example (do not overwrite sherpa-demo).
-// Five sections: Coach → Apps → Access → Input → Window.
+// Five sections: Replies → Apps → Access → Input → Window.
 // Strings match src/settings.rs / src/prefs.rs. Gold: panel-annotation + sherpa-demo.
 
-type Mode = 'teaching' | 'reference'
+type Mode = 'explain' | 'answer'
 type Interrupt = 'asked' | 'stuck' | 'err'
 
 type S = {
   mode: Mode
   interrupt: Interrupt
   alwaysOnTop: boolean
-  pressed: 'reference' | 'stuck' | 'ontop' | null
+  pressed: 'answer' | 'stuck' | 'ontop' | null
 }
 
 const initial: S = {
-  mode: 'teaching',
+  mode: 'explain',
   interrupt: 'asked',
   alwaysOnTop: false,
   pressed: null,
 }
 
 const poster: S = {
-  mode: 'reference',
+  mode: 'answer',
   interrupt: 'stuck',
   alwaysOnTop: true,
   pressed: null,
@@ -35,8 +35,8 @@ async function script(a: Act<S>) {
   const rest = REST[a.layout === 'compact' ? 'compact' : 'wide']
   await a.wait(700)
   a.mark('mode')
-  await a.click({ at: 'mode-reference', x: 0.88, y: 0.55 })
-  a.put({ pressed: 'reference', mode: 'reference' })
+  await a.click({ at: 'mode-answer', x: 0.88, y: 0.55 })
+  a.put({ pressed: 'answer', mode: 'answer' })
   await a.wait(160)
   a.put({ pressed: null })
   await a.wait(650)
@@ -52,13 +52,13 @@ async function script(a: Act<S>) {
   await a.wait(160)
   a.put({ pressed: null })
   await a.wait(1100)
-  a.put({ mode: 'teaching', interrupt: 'asked', alwaysOnTop: false })
+  a.put({ mode: 'explain', interrupt: 'asked', alwaysOnTop: false })
   await a.move(rest)
   await a.wait(400)
 }
 
 function modeLabel(mode: Mode) {
-  return mode === 'teaching' ? 'Teaching' : 'Reference'
+  return mode === 'explain' ? 'Explain as we go' : 'Just the answer'
 }
 
 function interruptLabel(interrupt: Interrupt) {
@@ -90,31 +90,31 @@ export default function SherpaSettings() {
                 : 'Sherpa only captures allowlisted editors, and never when paused.'}
             </Text>
 
-            <section className="ss-section" data-target="coach">
-              <Text className="ss-h">Coach</Text>
+            <section className="ss-section" data-target="replies">
+              <Text className="ss-h">Replies</Text>
               <div className="ss-setting-row">
                 <Text className="ss-label">Mode</Text>
                 <div className="ss-seg">
                   <span
                     className="ss-seg-btn"
-                    data-target="mode-teaching"
+                    data-target="mode-explain"
                     data-cursor="pointer"
-                    data-on={s.mode === 'teaching' || undefined}
+                    data-on={s.mode === 'explain' || undefined}
                   >
-                    Teaching
+                    Explain as we go
                   </span>
                   <span
                     className="ss-seg-btn"
-                    data-target="mode-reference"
+                    data-target="mode-answer"
                     data-cursor="pointer"
-                    data-on={s.mode === 'reference' || undefined}
-                    data-pressed={s.pressed === 'reference' || undefined}
+                    data-on={s.mode === 'answer' || undefined}
+                    data-pressed={s.pressed === 'answer' || undefined}
                   >
-                    Reference
+                    Just the answer
                   </span>
                 </div>
               </div>
-              <Text className="ss-label">Interrupt</Text>
+              <Text className="ss-label">Sherpa speaks up</Text>
               <div className="ss-seg ss-seg--stack">
                 <span
                   className="ss-seg-btn"

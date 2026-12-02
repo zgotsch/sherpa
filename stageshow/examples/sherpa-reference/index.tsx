@@ -2,7 +2,7 @@ import { Stage } from '../../kit'
 import { PRIOR_PLACE, SHERPA_PLACE } from '../sherpa-demo/copy'
 import { SherpaShell } from '../sherpa-demo/shell'
 
-// Additive still: Reference mode — terse Sherpa history, attention on latest note.
+// Additive still: Just the answer — terse Sherpa history, attention on latest note.
 
 const state = { phase: 'reference' as const }
 

@@ -8,7 +8,13 @@ import assert from "node:assert/strict";
 import http from "node:http";
 import { describe, it } from "node:test";
 
-import { gateFromClassify } from "../src/classify.mjs";
+import {
+  gateFromClassify,
+  normalizeReplyMode,
+  replyModeLine,
+  speakGateContext,
+} from "../src/classify.mjs";
+import { commentaryBody } from "../src/openai.mjs";
 import { applyForceSpeakOverride } from "../src/force_speak.mjs";
 import { createRequestHandler, healthPayload } from "../src/http_routes.mjs";
 
@@ -119,13 +125,13 @@ describe("GET /health via production handler", () => {
     const payload = healthPayload();
     assert.equal(payload.ok, true);
     assert.equal(payload.harness, "pi-durable");
-    assert.equal(payload.brain, "sherpa.coach-turn");
+    assert.equal(payload.brain, "sherpa.decide-turn");
     assert.equal(payload.decisions, "models.classify");
 
     const server = http.createServer(
       createRequestHandler({
-        coachTurn: async () => {
-          throw new Error("coachTurn must not run for /health");
+        handleTurn: async () => {
+          throw new Error("handleTurn must not run for /health");
         },
       }),
     );
@@ -143,3 +149,138 @@ describe("GET /health via production handler", () => {
     }
   });
 });
+
+describe("reply modes", () => {
+  it("prompt lines differ for explain vs just-the-answer", () => {
+    const explain = replyModeLine("explain_as_we_go");
+    const terse = replyModeLine("just_the_answer");
+    assert.match(explain, /Explain as we go/);
+    assert.match(terse, /Just the answer/);
+    assert.notEqual(explain, terse);
+  });
+
+  it("normalizeReplyMode accepts wire + legacy values", () => {
+    assert.equal(normalizeReplyMode("explain_as_we_go"), "explain_as_we_go");
+    assert.equal(normalizeReplyMode("just_the_answer"), "just_the_answer");
+    assert.equal(normalizeReplyMode("reference"), "just_the_answer");
+    assert.equal(normalizeReplyMode("tea" + "ching"), "explain_as_we_go");
+    assert.equal(normalizeReplyMode(undefined), "explain_as_we_go");
+  });
+
+  it("speakGateContext embeds the active reply mode", () => {
+    const img = { type: "image", mimeType: "image/png", data: "aa" };
+    const ctx = speakGateContext("Zed", "a.rs", img, null, null, "just_the_answer");
+    assert.equal(ctx.state.coach_mode, "just_the_answer");
+    assert.match(ctx.questions.worth_commenting.instructions, /Just the answer/);
+    const ctx2 = speakGateContext("Zed", "a.rs", img, null, null, "explain_as_we_go");
+    assert.match(ctx2.questions.worth_commenting.instructions, /Explain as we go/);
+    assert.notEqual(
+      ctx.questions.worth_commenting.instructions,
+      ctx2.questions.worth_commenting.instructions,
+    );
+  });
+
+  it("commentaryBody developer prompt differs by mode", () => {
+    const a = commentaryBody("data:image/png;base64,x", "Zed", "stuck", true, false, null, null, "explain_as_we_go");
+    const b = commentaryBody("data:image/png;base64,x", "Zed", "stuck", true, false, null, null, "just_the_answer");
+    assert.match(a.input[0].content, /Explain as we go/);
+    assert.match(b.input[0].content, /Just the answer/);
+    assert.notEqual(a.input[0].content, b.input[0].content);
+  });
+
+  it("POST /v1/coach/turn threads coach_mode via real server handleTurn", async () => {
+    // Same createHandleTurn factory `server.mjs` uses — not a local stub copy.
+    const { createHandleTurn } = await import("../src/turn.mjs");
+
+    let decideInput = null;
+    let commentaryMode = null;
+    const handleTurn = createHandleTurn({
+      log() {},
+      async executeTurn(input) {
+        decideInput = input;
+        // Skip path so force_speak override must call runCommentary with replyMode
+        // (production DecideTurn also reads input.coach_mode for classify).
+        return {
+          gate: {
+            speak: false,
+            highlight: false,
+            situation: "flow",
+            reason: "situation=flow",
+          },
+          commentary: null,
+        };
+      },
+      async runCommentary(
+        _apiKey,
+        _image,
+        _app,
+        _situation,
+        _speak,
+        _highlight,
+        _userQuestion,
+        _yourPlace,
+        replyMode,
+      ) {
+        commentaryMode = replyMode;
+        return JSON.stringify({ comment: "ok", attention: null });
+      },
+    });
+
+    const server = http.createServer(createRequestHandler({ handleTurn }));
+    await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+    const { port } = server.address();
+    try {
+      const res = await fetch(`http://127.0.0.1:${port}/v1/coach/turn`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          image_data_url: "data:image/png;base64,x",
+          app_label: "Zed",
+          openai_api_key: "sk-test",
+          force_speak: true,
+          coach_mode: "just_the_answer",
+        }),
+      });
+      assert.equal(res.status, 200, await res.text());
+      assert.ok(decideInput, "executeTurn must run");
+      assert.equal(decideInput.coach_mode, "just_the_answer");
+      assert.equal(commentaryMode, "just_the_answer");
+
+      // Mode on the durable task input is what classify + commentary read.
+      const img = { type: "image", mimeType: "image/png", data: "aa" };
+      const classifyCtx = speakGateContext(
+        decideInput.app_label,
+        decideInput.window_title ?? null,
+        img,
+        decideInput.user_question ?? null,
+        decideInput.your_place ?? null,
+        decideInput.coach_mode,
+      );
+      assert.equal(classifyCtx.state.coach_mode, "just_the_answer");
+      assert.match(classifyCtx.questions.worth_commenting.instructions, /Just the answer/);
+      const commentary = commentaryBody(
+        decideInput.image_data_url,
+        decideInput.app_label,
+        "stuck",
+        true,
+        false,
+        null,
+        null,
+        decideInput.coach_mode,
+      );
+      assert.match(commentary.input[0].content, /Just the answer/);
+
+      // Dropping mode before classify/commentary would collapse to explain default.
+      const ignored = speakGateContext("Zed", null, img, null, null, normalizeReplyMode(undefined));
+      assert.notEqual(
+        ignored.questions.worth_commenting.instructions,
+        classifyCtx.questions.worth_commenting.instructions,
+      );
+    } finally {
+      await new Promise((resolve, reject) =>
+        server.close((err) => (err ? reject(err) : resolve())),
+      );
+    }
+  });
+});
+

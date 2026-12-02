@@ -19,19 +19,36 @@ export async function openaiJson(apiKey, pathname, body) {
   return json;
 }
 
-export function commentaryBody(imageDataUrl, appLabel, situation, wantComment, wantHighlight, userQuestion = null, yourPlace = null) {
+function replyModeLine(mode) {
+  if (mode === "just_the_answer") {
+    return "Reply mode: Just the answer — terse. Stay quiet unless asked or clearly blocked.";
+  }
+  return "Reply mode: Explain as we go — on unfamiliar ground, explain context as you go. Stay quiet in flow.";
+}
+
+export function commentaryBody(
+  imageDataUrl,
+  appLabel,
+  situation,
+  wantComment,
+  wantHighlight,
+  userQuestion = null,
+  yourPlace = null,
+  replyMode = "explain_as_we_go",
+) {
   const task =
     wantComment && wantHighlight
       ? "Write a short peer comment AND name the on-screen region that deserves a brief highlight."
       : wantComment
         ? "Write a short peer comment. Set attention to null."
         : wantHighlight
-          ? 'No tutoring. Set comment to an empty string and return only the on-screen region that should be highlighted.'
+          ? "Set comment to an empty string and return only the on-screen region that should be highlighted."
           : 'Return {"comment":"","attention":null}.';
   const askLine = userQuestion
     ? ` User question (answer directly): ${userQuestion}`
     : "";
   const placeLine = yourPlace ? ` Your place: ${yourPlace}.` : "";
+  const modeLine = replyModeLine(replyMode);
   return {
     model: "gpt-4.1-mini",
     store: false,
@@ -39,7 +56,7 @@ export function commentaryBody(imageDataUrl, appLabel, situation, wantComment, w
       {
         role: "developer",
         content:
-          "You are Sherpa, a principal engineer pairing as a peer. 1–3 short sentences. Direct, no tutoring, no 'give me a hint' framing, no shame, no style nits, no lectures. Notice intent and project shape. Do not mention that you are an AI or that you saw a screenshot.\n\nRespond with ONLY compact JSON (no markdown fences):\n{\"comment\":\"...\",\"attention\":null|{\"x\":0-1,\"y\":0-1,\"w\":0-1,\"h\":0-1}}\nattention is a normalized rect in the screenshot (origin top-left) covering the thing you want highlighted, or null.",
+          `You are Sherpa, a principal engineer pairing as a peer. ${modeLine} 1–3 short sentences. Direct, useful, no shame, no style nits, no lectures. Notice intent and project shape. Do not mention that you are an AI or that you saw a screenshot.\n\nRespond with ONLY compact JSON (no markdown fences):\n{\"comment\":\"...\",\"attention\":null|{\"x\":0-1,\"y\":0-1,\"w\":0-1,\"h\":0-1}}\nattention is a normalized rect in the screenshot (origin top-left) covering the thing you want highlighted, or null.`,
       },
       {
         role: "user",
@@ -106,11 +123,21 @@ export async function runCommentaryResponses(
   wantHighlight,
   userQuestion = null,
   yourPlace = null,
+  replyMode = "explain_as_we_go",
 ) {
   const gen = await openaiJson(
     apiKey,
     "/responses",
-    commentaryBody(imageDataUrl, appLabel, situation, wantComment, wantHighlight, userQuestion, yourPlace),
+    commentaryBody(
+      imageDataUrl,
+      appLabel,
+      situation,
+      wantComment,
+      wantHighlight,
+      userQuestion,
+      yourPlace,
+      replyMode,
+    ),
   );
   return extractOutputText(gen) || null;
 }

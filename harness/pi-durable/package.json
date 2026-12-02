@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "Sherpa coach brain sidecar on @earendil-works/pi-durable",
+  "description": "Sherpa decide-brain sidecar on @earendil-works/pi-durable",
   "scripts": {
     "start": "node src/server.mjs",
     "dev": "node --watch src/server.mjs",

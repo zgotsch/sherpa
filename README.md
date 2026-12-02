@@ -1,6 +1,6 @@
 # Sherpa
 
-macOS pair-coach companion for Project sherpa. A tall portrait window that watches
+macOS companion for Project sherpa. A tall portrait window that watches
 **allowlisted coding apps only** (VS Code, Zed, Cursor/Grok Build) and comments like a calm
 Sherpa — sparse by default, pause from day one.
 
@@ -83,7 +83,7 @@ Settings, allowlist, conversation history, and **your place**. A legacy
 
 The capture allowlist defaults to six editors and is **editable in Settings → Apps**
 (persisted in the SQLite state DB). Every capture path
-(`MacCaptureBackend::capture_frame`, coach outbound turn, smoke fake) calls
+(`MacCaptureBackend::capture_frame`, outbound decide turn, smoke fake) calls
 `is_allowed` / refuses `NotAllowlisted` before imaging. Always-on-top lives under
 Settings → Window (not on the portrait).
 
@@ -95,9 +95,9 @@ Settings → Window (not on the portrait).
 ## Layout
 
 ```
-src/main.rs                 Rune entry + coach thread spawn
+src/main.rs                 Rune entry + decide-loop thread spawn
 src/ui.rs                   Portrait chrome + privacy pill
-src/coach.rs                Poll → event cadence → capture → CoachBrain
+src/coach.rs                Poll → event cadence → capture → brain
 src/cadence.rs              Focus/title/error-idle/heartbeat triggers + rate limit
 src/harness/                Always Pi Durable client + sidecar supervisor
 src/capture/                Allowlist, NSWorkspace, ScreenCaptureKit + CGWindowList, TCC helpers
@@ -118,4 +118,3 @@ stageshow/                  Product demo (Stageshow kit + scene)
 - Pause = hard stop on capture, network, speech, and new comments.
 - Status pill: Idle / Watching `{app}` / Thinking / Needs Screen Recording / Paused.
 - Quiet **your place** line (inferred or user-told; empty fine) + plain conversation history — not a task manager.
-- Teaching / Reference chips on the portrait (synced with Settings → Coach).

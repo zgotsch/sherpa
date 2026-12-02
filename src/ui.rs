@@ -8,7 +8,7 @@
 //! Design r3 shell: status + Pause + Settings in the titlebar; one "Your place"
 //! row; history as one-liners with “N earlier” collapse and latest Sherpa
 //! comment expanded; always-visible Ask composer. No mode chips, timestamps,
-//! or route-line spine. Teaching / Reference live in Settings → Coach only.
+//! or route-line spine. Reply modes live in Settings → Replies only.
 //! Always-on-top + Appearance live in Settings → Window. TTS / `say` deferred.
 //! Agent name is only ever "Sherpa".
 
@@ -25,7 +25,7 @@ use crate::coach::ControlFlags;
 use crate::editor_bridge;
 use crate::interactions::{self, ComposerMode, InteractionState, OpenCard, SpeakTag};
 use crate::overlay::AttentionOverlay;
-use crate::prefs::{self, CoachMode, InterruptLevel};
+use crate::prefs::{self, InterruptLevel};
 use crate::secrets::{self, ApiKeySource};
 use crate::settings::SettingsBridge;
 use crate::store::{self, YourPlace};
@@ -314,7 +314,6 @@ pub struct State {
     pub history: Vec<HistoryEntry>,
     /// When true, show all earlier turns (not just the last few).
     pub history_expanded: bool,
-    pub mode: CoachMode,
     /// Quiet correctable "your place" line (persisted in SQLite; empty is fine).
     pub place_edit: TextEdit,
     /// Once we asked "What are you working on?" — don't nag.
@@ -425,10 +424,10 @@ impl State {
         }
     }
 
-    /// Persist the place line after a direct edit (Return on the field).
+    /// Persist the place line after every edit (not only Return).
+    /// Does **not** rewrite `place_edit` — replacing the buffer resets the caret
+    /// and collapses trailing spaces while the user is still typing.
     pub fn commit_place_edit(&mut self) {
-        let trimmed = self.your_place().to_string();
-        self.place_edit = TextEdit::new(trimmed);
         self.place_user_set = !self.your_place().is_empty();
         self.place_prompted = true;
         self.persist_place();
@@ -570,12 +569,12 @@ pub(crate) fn queue_ask(s: &mut State) {
                     s.ask_draft = blank_ask_draft();
                     s.flags.set_pending_ask(None);
                     s.set_notice(PLACE_GOT_IT);
-                    // Place-only tell — no forced coach turn required.
+                    // Place-only tell — no forced decide turn required.
                     return;
                 }
                 let context = s.last_frontmost.clone().unwrap_or_else(|| "Ask".into());
                 s.push_history(context, format!("You asked: {draft}"), false);
-                // Typed question must reach the next coach turn.
+                // Typed question must reach the next decide turn.
                 s.flags.set_pending_ask(Some(draft));
                 s.ask_draft = blank_ask_draft();
             } else {
@@ -836,6 +835,9 @@ fn place_row(s: &State, dark: bool) -> El {
                         .placeholder("…", t.t3)
                         .label(PLACE_LABEL)
                         .on_edit(|s: &mut State| &mut s.place_edit)
+                        .on_input_change(|s: &mut State, _tx| {
+                            s.commit_place_edit();
+                        })
                         .on_submit(|s: &mut State, _tx| {
                             s.commit_place_edit();
                         }),
@@ -1701,6 +1703,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
 mod tests {
     //! Features: F1 portrait chrome; SHE-15 overflow copy stays wrappable; Ask Sherpa.
     use super::*;
+    use crate::prefs::CoachMode;
 
     fn sample_state() -> State {
         State {
@@ -1710,7 +1713,6 @@ mod tests {
             notice: Some(FIRST_RUN_COPY.into()),
             history: Vec::new(),
             history_expanded: false,
-            mode: CoachMode::Teaching,
             place_edit: TextEdit::new(""),
             place_prompted: false,
             place_user_set: false,
@@ -1980,7 +1982,7 @@ mod tests {
             assert!(s.ask_draft.text.trim().is_empty());
             assert_eq!(s.history.len(), 1);
             assert!(s.history[0].body.contains("Why is this Result swallowed?"));
-            // take_pending_ask hands the question to the coach turn (model request).
+            // take_pending_ask hands the question to the decide turn (model request).
             assert_eq!(
                 s.flags.take_pending_ask().as_deref(),
                 Some("Why is this Result swallowed?")
@@ -2006,17 +2008,48 @@ mod tests {
     }
 
     #[test]
-    fn coach_mode_persists_via_prefs_for_settings_coach() {
-        // Design r3: Teaching / Reference only in Settings → Coach (no portrait chips).
+    fn coach_mode_persists_via_prefs_for_settings_replies() {
+        // Design r3: reply modes only in Settings → Replies (no portrait chips).
+        prefs::update(|p| p.coach_mode = CoachMode::ExplainAsWeGo);
+        assert_eq!(prefs::current().coach_mode, CoachMode::ExplainAsWeGo);
+        prefs::update(|p| p.coach_mode = CoachMode::JustTheAnswer);
+        assert_eq!(prefs::current().coach_mode, CoachMode::JustTheAnswer);
+        assert!(!CoachMode::ExplainAsWeGo.help().is_empty());
+        assert!(!CoachMode::JustTheAnswer.help().is_empty());
+    }
+
+    #[test]
+    fn place_save_on_edit_keeps_space_and_caret_while_typing() {
+        // Regression: rewriting TextEdit::new(trim) on every keystroke ate the
+        // trailing space in "foo bar" and reset the caret to the end of trim.
         let mut s = sample_state();
-        s.mode = CoachMode::Teaching;
-        prefs::update(|p| p.coach_mode = CoachMode::Teaching);
-        s.mode = CoachMode::Reference;
-        prefs::update(|p| p.coach_mode = CoachMode::Reference);
-        assert_eq!(prefs::current().coach_mode, CoachMode::Reference);
-        assert_eq!(s.mode, CoachMode::Reference);
-        assert!(!CoachMode::Teaching.help().is_empty());
-        assert!(!CoachMode::Reference.help().is_empty());
+        let mut caret = 0usize;
+        for ch in "foo bar".chars() {
+            let mut buf = s.place_edit.text.clone();
+            buf.insert(caret, ch);
+            caret += ch.len_utf8();
+            s.place_edit.text = buf;
+            s.place_edit.anchor = caret;
+            s.place_edit.focus = caret;
+            s.commit_place_edit();
+            assert_eq!(
+                s.place_edit.focus, caret,
+                "caret must survive save-on-edit after inserting {ch:?}"
+            );
+            assert_eq!(
+                s.place_edit.text.chars().count(),
+                caret,
+                "buffer length must match typed prefix"
+            );
+        }
+        assert_eq!(s.place_edit.text, "foo bar");
+        assert!(
+            s.place_edit.text.contains(' '),
+            "space between foo and bar must remain while typing"
+        );
+        assert_eq!(s.place_edit.focus, "foo bar".len());
+        assert!(s.place_user_set);
+        assert!(s.place_prompted);
     }
 
     #[test]

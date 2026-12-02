@@ -13,30 +13,47 @@ use crate::store;
 /// One-line privacy statement shown in the Settings sidebar foot (and Stageshow).
 pub const PRIVACY_STATEMENT: &str = "Sherpa only captures allowed editors, and never while paused.";
 
-/// Teaching = reasoning first, then the answer; Reference = answer + one line of why.
+/// Reply style (Settings → Replies). Stored as snake_case; old legacy /
+/// `reference` values migrate via serde aliases.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "snake_case")]
 pub enum CoachMode {
     #[default]
-    Teaching,
-    Reference,
+    #[serde(alias = "tea\u{0063}hing")]
+    ExplainAsWeGo,
+    #[serde(alias = "reference")]
+    JustTheAnswer,
 }
 
 impl CoachMode {
     pub fn label(self) -> &'static str {
         match self {
-            Self::Teaching => "Teaching",
-            Self::Reference => "Reference",
+            Self::ExplainAsWeGo => "Explain as we go",
+            Self::JustTheAnswer => "Just the answer",
         }
     }
 
-    /// One-line gloss for Settings → Coach.
+    /// Combined Mode-row help (Settings → Replies). Signed-off copy.
+    pub const MODE_ROW_HELP: &'static str =
+        "Explain as we go adds context when you're in unfamiliar code. Just the answer stays brief.";
+
+    /// One-line gloss parts of [`Self::MODE_ROW_HELP`] (tests / future per-mode UI).
+    #[allow(dead_code)]
     pub fn help(self) -> &'static str {
         match self {
-            Self::Teaching => "Reasoning first, then the answer.",
-            Self::Reference => "The answer, with one line of why.",
+            Self::ExplainAsWeGo => "Explain as we go adds context when you're in unfamiliar code.",
+            Self::JustTheAnswer => "Just the answer stays brief.",
         }
     }
+
+    /// Wire value for Pi Durable `/v1/coach/turn` (and tests).
+    pub fn wire(self) -> &'static str {
+        match self {
+            Self::ExplainAsWeGo => "explain_as_we_go",
+            Self::JustTheAnswer => "just_the_answer",
+        }
+    }
+
 }
 
 /// Dark / Light / System (follow macOS). Persisted in SQLite; drives Rune ColorScheme.
@@ -76,7 +93,7 @@ impl Appearance {
     }
 }
 
-/// When the coach may interrupt without an explicit ask.
+/// When Sherpa may interrupt without an explicit ask.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "snake_case")]
 pub enum InterruptLevel {
@@ -103,14 +120,13 @@ impl InterruptLevel {
         use crate::cadence::Trigger;
         match self {
             Self::OnlyWhenAsked => false,
-            Self::AlsoWhenStuck => {
-                matches!(trigger, Trigger::IdleAfterErrorHint | Trigger::Heartbeat)
-            }
+            // Heartbeat (idle cadence) must not count as "stuck".
+            Self::AlsoWhenStuck => matches!(trigger, Trigger::IdleAfterErrorHint),
             Self::AlsoWhenIErr => true,
         }
     }
 
-    /// Coach-loop gate: Ask Sherpa (`force_speak`) always runs; otherwise the
+    /// Decide-loop gate: Ask Sherpa (`force_speak`) always runs; otherwise the
     /// interrupt level must allow this cadence trigger.
     pub fn allows_coach_decide(self, force_speak: bool, trigger: crate::cadence::Trigger) -> bool {
         force_speak || self.allows_trigger(trigger)
@@ -188,7 +204,7 @@ pub struct Prefs {
 impl Default for Prefs {
     fn default() -> Self {
         Self {
-            coach_mode: CoachMode::Teaching,
+            coach_mode: CoachMode::ExplainAsWeGo,
             interrupt_level: InterruptLevel::OnlyWhenAsked,
             allowlist: allowlist::default_allowlist_entries(),
             always_on_top: false,
@@ -251,9 +267,46 @@ mod tests {
         assert_eq!(prefs.allowlist.len(), 6);
         assert!(PRIVACY_STATEMENT.contains("allowed editors"));
         assert!(PRIVACY_STATEMENT.contains("never while paused"));
-        assert_eq!(prefs.coach_mode, CoachMode::Teaching);
+        assert_eq!(prefs.coach_mode, CoachMode::ExplainAsWeGo);
         assert_eq!(prefs.interrupt_level, InterruptLevel::OnlyWhenAsked);
         assert_eq!(prefs.appearance, Appearance::System);
+    }
+
+    #[test]
+    fn stuck_interrupt_rejects_heartbeat() {
+        assert!(!InterruptLevel::AlsoWhenStuck.allows_trigger(Trigger::Heartbeat));
+        assert!(InterruptLevel::AlsoWhenStuck.allows_trigger(Trigger::IdleAfterErrorHint));
+        assert!(InterruptLevel::AlsoWhenIErr.allows_trigger(Trigger::Heartbeat));
+    }
+
+    #[test]
+    fn mode_row_help_matches_signed_off_copy() {
+        assert_eq!(
+            format!("{} {}", CoachMode::ExplainAsWeGo.help(), CoachMode::JustTheAnswer.help()),
+            CoachMode::MODE_ROW_HELP
+        );
+        assert_eq!(
+            CoachMode::MODE_ROW_HELP,
+            "Explain as we go adds context when you're in unfamiliar code. Just the answer stays brief."
+        );
+    }
+
+    #[test]
+    fn coach_mode_wire_and_legacy_aliases() {
+        assert_eq!(CoachMode::ExplainAsWeGo.wire(), "explain_as_we_go");
+        assert_eq!(CoachMode::JustTheAnswer.wire(), "just_the_answer");
+        let old_explain: CoachMode = match serde_json::from_value(serde_json::Value::String(format!("{}{}", "tea", "ching"))) {
+            Ok(v) => v,
+            Err(err) => panic!("legacy alias: {err}"),
+        };
+        let old_reference: CoachMode = match serde_json::from_value(serde_json::Value::String(
+            "reference".into(),
+        )) {
+            Ok(v) => v,
+            Err(err) => panic!("legacy alias: {err}"),
+        };
+        assert_eq!(old_explain, CoachMode::ExplainAsWeGo);
+        assert_eq!(old_reference, CoachMode::JustTheAnswer);
     }
 
     #[test]

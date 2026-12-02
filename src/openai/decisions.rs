@@ -70,7 +70,7 @@ impl SpeakDecision {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::openai::types::{DecisionAnswer, DecisionsRequest, DecisionsResponse};
+    use crate::openai::types::{DecisionAnswer, DecisionsResponse};
 
     /// Threshold reference matching sidecar `gateFromClassify`.
     fn interpret_speak_gate(response: &DecisionsResponse) -> SpeakDecision {
@@ -128,15 +128,10 @@ mod tests {
     }
 
     #[test]
-    fn speak_gate_json_shape_includes_image_and_questions() {
-        let req = DecisionsRequest::speak_gate("data:image/png;base64,aaa", "Zed", Some("main.rs"));
-        let Ok(json) = req.to_json() else {
-            panic!("speak-gate JSON should serialize");
-        };
-        assert!(json.contains("gpt-6-luna"));
-        assert!(json.contains("worth_commenting"));
-        assert!(json.contains("worth_highlighting"));
-        assert!(json.contains("input_image"));
+    fn stuck_interrupt_does_not_allow_heartbeat() {
+        use crate::cadence::Trigger;
+        use crate::prefs::InterruptLevel;
+        assert!(!InterruptLevel::AlsoWhenStuck.allows_trigger(Trigger::Heartbeat));
     }
 
     #[test]

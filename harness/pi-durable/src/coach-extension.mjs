@@ -16,7 +16,12 @@ import {
   section,
 } from "@earendil-works/pi-durable";
 
-import { gateFromClassify, resolveLuna, speakGateContext } from "./classify.mjs";
+import {
+  gateFromClassify,
+  replyModeLine,
+  resolveLuna,
+  speakGateContext,
+} from "./classify.mjs";
 import { applyForceSpeakOverride } from "./force_speak.mjs";
 import {
   assistantMessageText,
@@ -33,7 +38,7 @@ const CommentaryParams = obj({
   openai_api_key: str(),
 });
 
-/** Fallback commentary tool (Responses). Prefer GenerationTask in CoachTurn. */
+/** Fallback commentary tool (Responses). Prefer GenerationTask in DecideTurn. */
 export const sherpaCommentary = defineTool({
   name: "sherpa_commentary",
   description:
@@ -61,14 +66,21 @@ export const sherpaCommentary = defineTool({
 /**
  * Durable coach turn: models.classify (Decisions) → optional GenerationTask.
  */
-export const CoachTurn = defineTask({
-  name: "sherpa.coach-turn",
+export const DecideTurn = defineTask({
+  name: "sherpa.decide-turn",
   version: 2,
   initial: () => ({ phase: "decide" }),
   phases: {
     decide: async (task, runtime, context) => {
-      const { image_data_url, app_label, window_title, force_speak, user_question, your_place } =
-        task.input;
+      const {
+        image_data_url,
+        app_label,
+        window_title,
+        force_speak,
+        user_question,
+        your_place,
+        coach_mode,
+      } = task.input;
       const image = parseDataUrl(image_data_url);
       const luna = resolveLuna(runtime.models);
       const classifyContext = speakGateContext(
@@ -77,6 +89,7 @@ export const CoachTurn = defineTask({
         { type: "image", mimeType: image.mimeType, data: image.data },
         user_question ?? null,
         your_place ?? null,
+        coach_mode ?? "explain_as_we_go",
       );
 
       // Idiomatic Pi Decisions path (same as Codemode `models.classify`).
@@ -96,7 +109,7 @@ export const CoachTurn = defineTask({
 
       await runtime.commit(async (tx) => {
         await tx.appendEntry(runtime.conversationId, {
-          kind: "sherpa.coach.classify",
+          kind: "sherpa.decide.classify",
           data: {
             app: app_label,
             title: window_title ?? null,
@@ -133,7 +146,14 @@ export const CoachTurn = defineTask({
     },
 
     comment: async (task, runtime, context) => {
-      const { image_data_url, app_label, openai_api_key, user_question, your_place } = task.input;
+      const {
+        image_data_url,
+        app_label,
+        openai_api_key,
+        user_question,
+        your_place,
+        coach_mode,
+      } = task.input;
       const { gate } = task.state.checkpoint;
 
       let commentary = null;
@@ -148,6 +168,7 @@ export const CoachTurn = defineTask({
           gate,
           user_question ?? null,
           your_place ?? null,
+          coach_mode ?? "explain_as_we_go",
         );
       } catch (err) {
         console.warn(
@@ -165,12 +186,13 @@ export const CoachTurn = defineTask({
           gate.highlight,
           user_question ?? null,
           your_place ?? null,
+          coach_mode ?? "explain_as_we_go",
         );
       }
 
       await runtime.commit(async (tx) => {
         await tx.appendEntry(runtime.conversationId, {
-          kind: "sherpa.coach.commentary",
+          kind: "sherpa.decide.commentary",
           data: {
             app: app_label,
             situation: gate.situation,
@@ -210,6 +232,7 @@ async function generateCommentaryViaGeneration(
   gate,
   userQuestion = null,
   yourPlace = null,
+  replyMode = "explain_as_we_go",
 ) {
   const handle = await runtime.conversation(runtime.conversationId, context);
   if (!handle) throw new Error("coach conversation missing");
@@ -223,12 +246,13 @@ async function generateCommentaryViaGeneration(
       : wantComment
         ? "Write a short peer comment. Set attention to null."
         : wantHighlight
-          ? "No tutoring. Set comment to an empty string and return only the on-screen region that should be highlighted."
+          ? "Set comment to an empty string and return only the on-screen region that should be highlighted."
           : 'Return {"comment":"","attention":null}.';
   const askLine = userQuestion
     ? ` User question (answer directly): ${userQuestion}`
     : "";
   const placeLine = yourPlace ? ` Your place: ${yourPlace}.` : "";
+  const modeLine = replyModeLine(replyMode);
 
   const requestId = `sherpa-comment-${runtime.taskId}-${runtime.now()}`;
   const submission = await handle.submit(
@@ -238,7 +262,7 @@ async function generateCommentaryViaGeneration(
       content: [
         {
           type: "text",
-          text: `App: ${appLabel}. Situation class: ${gate.situation}.${placeLine}${askLine} ${taskText}`,
+          text: `App: ${appLabel}. Situation class: ${gate.situation}. ${modeLine}.${placeLine}${askLine} ${taskText}`,
         },
         { type: "image", mimeType, data },
       ],
@@ -257,8 +281,8 @@ async function generateCommentaryViaGeneration(
   return text;
 }
 
-export const SherpaCoach = defineExtension({
-  name: "sherpa-coach",
+export const SherpaDecide = defineExtension({
+  name: "sherpa-decide",
   namespace: {
     name: "sherpa",
     description: "Sherpa peer helpers",
@@ -267,10 +291,10 @@ export const SherpaCoach = defineExtension({
     section(
       "sherpa-preamble",
       () =>
-        "You are Sherpa, a principal engineer pairing as a peer. When asked for commentary, respond with ONLY compact JSON: {\"comment\":\"...\",\"attention\":null|{\"x\":0-1,\"y\":0-1,\"w\":0-1,\"h\":0-1}}. No markdown fences. Direct takes — no tutoring, no 'give me a hint' framing, no lectures. Do not mention screenshots or that you are an AI. Prefer Codemode `models.classify` for decision/classifier work — do not invent bespoke HTTP Decisions clients.",
+        "You are Sherpa, a principal engineer pairing as a peer. When asked for commentary, respond with ONLY compact JSON: {\"comment\":\"...\",\"attention\":null|{\"x\":0-1,\"y\":0-1,\"w\":0-1,\"h\":0-1}}. No markdown fences. Direct, useful takes — match the active reply mode. Do not mention screenshots or that you are an AI. Prefer Codemode `models.classify` for decision/classifier work — do not invent bespoke HTTP Decisions clients.",
       { tag: false },
     ),
   ],
   tools: [sherpaCommentary],
-  tasks: [CoachTurn],
+  tasks: [DecideTurn],
 });

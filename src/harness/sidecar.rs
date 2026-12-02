@@ -228,7 +228,7 @@ fn spawn_sidecar(port: u16, api_key: Option<&str>) -> Result<(Child, PathBuf), S
     if let Some(key) = api_key.filter(|k| !k.is_empty()) {
         cmd.env("OPENAI_API_KEY", key);
     } else if std::env::var_os("OPENAI_API_KEY").is_none() {
-        // Leave unset; Rust still forwards the key per coach turn.
+        // Leave unset; Rust still forwards the key per decide turn.
     }
 
     let mut child = cmd.spawn().map_err(|err| {

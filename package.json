@@ -1,7 +1,7 @@
 {
   "name": "sherpa",
   "private": true,
-  "description": "Sherpa macOS pair-coach; Stageshow demo lives under stageshow/",
+  "description": "Sherpa macOS companion; Stageshow demo lives under stageshow/",
   "scripts": {
     "postinstall": "npm --prefix stageshow install --include=optional",
     "dev": "npm --prefix stageshow run dev",
