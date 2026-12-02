@@ -181,7 +181,7 @@ impl PrivacyStatus {
         }
     }
 
-    fn permission_blocked(self) -> bool {
+    pub(crate) fn permission_blocked(self) -> bool {
         matches!(self, Self::NeedsPermission | Self::PermissionMismatch)
     }
 
@@ -369,10 +369,12 @@ impl State {
         }
     }
 
-    #[allow(dead_code)]
     pub fn offer_edit_request(&mut self, proposal: editor_bridge::EditProposal) {
         self.notice = None;
-        self.ix.open = Some(OpenCard::EditRequest { proposal });
+        self.ix.open = Some(OpenCard::EditRequest {
+            proposal,
+            allow_note: None,
+        });
         self.ix.interrupt_menu_open = false;
     }
 
@@ -468,12 +470,23 @@ fn sync_privacy_from_toggles(s: &mut State) {
 }
 
 pub(crate) fn action_show_line(s: &mut State) {
+    let ring_reshown = if let Some(ring) = s.ix.last_ring
+        && let Some(overlay) = s.attention.as_ref()
+    {
+        overlay.highlight(ring);
+        true
+    } else {
+        false
+    };
     if let Some(notice) = interactions::show_line(&mut s.ix, editor_bridge::bridge()) {
-        if let Some(ring) = s.ix.last_ring
-            && let Some(overlay) = s.attention.as_ref()
+        // Ring re-show is real; cursor jump may honestly report not connected.
+        let notice = if ring_reshown
+            && notice == editor_bridge::EDITOR_NOT_CONNECTED
         {
-            overlay.highlight(ring);
-        }
+            format!("Ring shown. {notice}")
+        } else {
+            notice
+        };
         s.set_notice(notice);
     }
 }
@@ -949,7 +962,10 @@ fn open_card_panel(s: &State, card: &OpenCard, dark: bool) -> El {
                 open_col = open_col.child(muted_line(notice, t.text_secondary));
             }
         }
-        OpenCard::EditRequest { proposal } => {
+        OpenCard::EditRequest {
+            proposal,
+            allow_note,
+        } => {
             open_col = open_col
                 .child(
                     row()
@@ -1017,8 +1033,12 @@ fn open_card_panel(s: &State, card: &OpenCard, dark: bool) -> El {
                         ))
                         .child(action_chip("Show line", dark, action_show_line)),
                 );
+            if let Some(note) = allow_note.as_deref() {
+                open_col = open_col.child(muted_line(note, t.text_secondary));
+            }
         }
         OpenCard::Applied { line, note, .. } => {
+            // Only reached when the editor bridge reported applied: true.
             open_col = open_col
                 .child(
                     text(format!("Applied to line {line}"))
@@ -1103,10 +1123,10 @@ fn muted_line(content: impl Into<String>, color: Color) -> El {
 fn composer(s: &State, dark: bool) -> El {
     let t = tok::theme(dark);
     let modality = prefs::current().input_modality;
-    let mode = interactions::composer_mode(modality, s.ix.listening, &s.ix.heard);
+    let mode = interactions::composer_mode(modality, &s.ix);
 
     match mode {
-        ComposerMode::Listening { heard } => row()
+        ComposerMode::DemoListening { heard } => row()
             .w_full()
             .h(40.0)
             .mx(10.0)
@@ -1119,14 +1139,14 @@ fn composer(s: &State, dark: bool) -> El {
             .fill(tok::accent(3, dark).alpha(0.12))
             .child(status_mark("listening", dark))
             .child(
-                text(if heard.is_empty() { "Listening…" } else { &heard })
+                text(heard)
                     .font(type_::BODY)
                     .color(t.text)
                     .grow(1.0)
                     .max_lines(1),
             )
             .child(
-                text("Release to send")
+                text("Demo — never sends")
                     .font(type_::LABEL)
                     .color(t.text_secondary)
                     .max_lines(1),
@@ -1205,6 +1225,71 @@ fn permission_actions(dark: bool, mismatch: bool) -> El {
             }
             capture::open_screen_recording_settings();
         }))
+}
+
+/// Headless `--scene edit-request` still: write-with-permission card (not Applied).
+pub fn scene_edit_request(s: &mut State) {
+    s.privacy = PrivacyStatus::Watching;
+    s.last_frontmost = Some("Zed".into());
+    s.notice = None;
+    s.history = vec![
+        HistoryEntry {
+            context: "Ask".into(),
+            body: "You asked: Can you fix that?".into(),
+            attention: false,
+        },
+    ];
+    s.offer_edit_request(editor_bridge::EditProposal {
+        file: "day07.ml".into(),
+        line: 8,
+        rationale: "Change the branch to return compare s1 s2 so List.sort gets an int."
+            .into(),
+        scope: "edits line 8 only".into(),
+        before: "if s1 <> s2 then b1".into(),
+        after: "if s1 <> s2 then compare s1 s2".into(),
+    });
+}
+
+/// Headless `--scene show-line` still: open comment + honest editor-not-connected notice.
+pub fn scene_show_line(s: &mut State) {
+    s.privacy = PrivacyStatus::Watching;
+    s.last_frontmost = Some("Zed".into());
+    s.notice = None;
+    s.history = vec![HistoryEntry {
+        context: "Zed".into(),
+        body: "Line 8 returns b1, the bid. See day07.ml:8.".into(),
+        attention: true,
+    }];
+    s.ix = InteractionState::from_history_tail(
+        "Line 8 returns b1, the bid. See day07.ml:8.",
+        true,
+        SpeakTag::Mistake,
+    );
+    // Simulate Show line with the honest stub.
+    let _ = interactions::show_line(&mut s.ix, editor_bridge::bridge());
+    if let Some(n) = s.ix.jump_notice.clone() {
+        s.set_notice(n);
+    }
+}
+
+/// Headless `--scene voice-honest` still: Voice+typing with honest “not connected” composer.
+pub fn scene_voice_honest(s: &mut State) {
+    prefs::update(|p| p.input_modality = prefs::InputModality::VoiceAndTyping);
+    s.privacy = PrivacyStatus::Watching;
+    s.last_frontmost = Some("Zed".into());
+    s.ix = InteractionState::default();
+    s.set_notice("Voice input not connected yet. Typing still works.");
+}
+
+/// Headless `--scene voice-demo` still: labelled demo listening (SHERPA_VOICE_DEMO must be set by caller).
+pub fn scene_voice_demo(s: &mut State) {
+    prefs::update(|p| p.input_modality = prefs::InputModality::VoiceAndTyping);
+    s.privacy = PrivacyStatus::Watching;
+    s.last_frontmost = Some("Zed".into());
+    s.ix.listening = true;
+    s.ix.demo_preview = true;
+    s.ix.heard = "Sort by a custom comparison".into();
+    s.set_notice("Voice demo — preview only; release does not Ask Sherpa.");
 }
 
 pub fn view(s: &State, cx: &mut Cx<State>) -> El {

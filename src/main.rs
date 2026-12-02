@@ -38,6 +38,8 @@ use crate::ui::{PrivacyStatus, State, view};
 
 fn on_portrait_key(s: &mut State, ev: &KeyEvent, _tx: &mut Tx) -> bool {
     // Hold-to-talk: Right Option press/release (gated by Input modality).
+    // Production: honest “not connected” — never invents transcript or queues Ask.
+    // SHERPA_VOICE_DEMO=1: labelled demo listening that never sends.
     if let Key::Modifier {
         modifier: Modifier::AltRight,
         pressed,
@@ -45,18 +47,33 @@ fn on_portrait_key(s: &mut State, ev: &KeyEvent, _tx: &mut Tx) -> bool {
     {
         let modality = prefs::current().input_modality;
         if *pressed {
-            if interactions::set_listening(&mut s.ix, modality, true) {
-                interactions::mock_hear_progress(&mut s.ix, 12);
+            let blocked = s.flags.blocks_outbound() || s.privacy.permission_blocked();
+            if interactions::begin_hold(
+                &mut s.ix,
+                modality,
+                s.paused,
+                blocked,
+                interactions::voice_demo_enabled(),
+            ) {
+                if s.ix.demo_preview {
+                    interactions::demo_hear_progress(&mut s.ix, 12);
+                }
+                if let Some(notice) = s.ix.voice_notice.clone() {
+                    s.set_notice(notice);
+                }
                 return true;
             }
             return false;
         }
-        if let Some(heard) = interactions::finish_listening(&mut s.ix) {
-            s.ask_draft = rune::TextEdit::new(heard);
-            ui::queue_ask(s);
-            return true;
+        let release = interactions::finish_listening(&mut s.ix);
+        // Hard rule: never queue_ask from hold-to-talk until real STT exists.
+        debug_assert!(!interactions::may_send_heard_as_ask(&release));
+        match release {
+            interactions::ListenRelease::DemoPreview { .. } => {
+                s.set_notice("Voice demo ended — nothing was sent.");
+            }
+            interactions::ListenRelease::Nothing => {}
         }
-        let _ = interactions::set_listening(&mut s.ix, modality, false);
         return true;
     }
 
@@ -155,6 +172,12 @@ fn main() {
 
     let mut app = App::new(AppSpec {
         on_key: Some(on_portrait_key),
+        scenes: &[
+            ("edit-request", ui::scene_edit_request),
+            ("show-line", ui::scene_show_line),
+            ("voice-honest", ui::scene_voice_honest),
+            ("voice-demo", ui::scene_voice_demo),
+        ],
         ..AppSpec::new("Sherpa", ui::PORTRAIT_SIZE, placeholder_state, view)
     })
     .init(move || {

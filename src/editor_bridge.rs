@@ -1,7 +1,9 @@
 //! Editor integration seam for Show line jumps and write-with-permission applies.
 //!
-//! Real Accessibility / AX writes land later. Callers go through [`EditorBridge`] so the
-//! portrait UI and permission flow stay wired even when the stub only records intent.
+//! Production uses [`StubEditorBridge`], which does **not** move the caret or write the
+//! buffer. Callers must surface honest notices (`Editor control not connected yet`) and
+//! must never claim “Applied” / “cursor moved” unless a future real backend returns
+//! `applied: true` / a real prior line.
 
 use std::sync::{Mutex, OnceLock};
 
@@ -17,12 +19,12 @@ pub struct EditProposal {
     pub after: String,
 }
 
-/// Result of jumping the editor cursor to a target line.
+/// Result of a successful editor cursor jump (real backends only).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct JumpResult {
     pub file: String,
     pub line: u32,
-    /// Prior caret line when known (for Back).
+    /// Prior caret line when the backend actually read it (for Back).
     pub was_line: Option<u32>,
 }
 
@@ -31,48 +33,51 @@ pub struct JumpResult {
 pub struct ApplyResult {
     pub file: String,
     pub line: u32,
+    /// True only when the buffer was actually written.
     pub applied: bool,
-    /// Human-readable note when the seam stubbed the write.
+    /// Honest status for the UI (never claim success when `applied` is false).
     pub note: String,
 }
 
-/// Editor-facing operations. Production uses [`StubEditorBridge`] until AX lands.
+pub const EDITOR_NOT_CONNECTED: &str = "Editor control not connected yet";
+pub const EDIT_NOT_APPLIED: &str =
+    "Allow recorded. Editor write is not connected yet — nothing was changed in the buffer.";
+
+/// Editor-facing operations.
 pub trait EditorBridge: Send + Sync {
     fn jump_to_line(&self, file: &str, line: u32) -> Result<JumpResult, String>;
     fn apply_edit(&self, proposal: &EditProposal) -> Result<ApplyResult, String>;
     fn undo_last_apply(&self) -> Result<(), String>;
 }
 
-/// Records jumps/applies without touching the focused editor buffer.
+/// Honest stub: refuses jumps and does not write the buffer.
 #[derive(Debug, Default)]
 pub struct StubEditorBridge {
-    last_jump: Mutex<Option<JumpResult>>,
-    last_apply: Mutex<Option<EditProposal>>,
-    /// Simulated prior caret line for Show line → Back demos.
-    pub simulated_was_line: Mutex<Option<u32>>,
+    /// Last proposal that was Allowed (not applied). Cleared on Decline semantics by UI.
+    last_allowed: Mutex<Option<EditProposal>>,
+    /// Only set when a future real backend sets `applied: true`.
+    last_applied: Mutex<Option<EditProposal>>,
 }
 
 impl StubEditorBridge {
     pub fn new() -> Self {
         Self {
-            last_jump: Mutex::new(None),
-            last_apply: Mutex::new(None),
-            simulated_was_line: Mutex::new(Some(13)),
+            last_allowed: Mutex::new(None),
+            last_applied: Mutex::new(None),
         }
     }
 
     #[cfg(test)]
-    #[allow(dead_code)]
-    pub fn last_jump(&self) -> Option<JumpResult> {
-        self.last_jump
+    pub fn last_allowed(&self) -> Option<EditProposal> {
+        self.last_allowed
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .clone()
     }
 
     #[cfg(test)]
-    pub fn last_apply(&self) -> Option<EditProposal> {
-        self.last_apply
+    pub fn last_applied(&self) -> Option<EditProposal> {
+        self.last_applied
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .clone()
@@ -80,44 +85,91 @@ impl StubEditorBridge {
 }
 
 impl EditorBridge for StubEditorBridge {
-    fn jump_to_line(&self, file: &str, line: u32) -> Result<JumpResult, String> {
-        let was = self
-            .simulated_was_line
+    fn jump_to_line(&self, _file: &str, _line: u32) -> Result<JumpResult, String> {
+        Err(EDITOR_NOT_CONNECTED.into())
+    }
+
+    fn apply_edit(&self, proposal: &EditProposal) -> Result<ApplyResult, String> {
+        *self
+            .last_allowed
+            .lock()
+            .unwrap_or_else(|e| e.into_inner()) = Some(proposal.clone());
+        // Do not touch last_applied — nothing was written.
+        Ok(ApplyResult {
+            file: proposal.file.clone(),
+            line: proposal.line,
+            applied: false,
+            note: EDIT_NOT_APPLIED.into(),
+        })
+    }
+
+    fn undo_last_apply(&self) -> Result<(), String> {
+        let applied = self
+            .last_applied
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .take();
+        if applied.is_some() {
+            Ok(())
+        } else {
+            Err("Nothing to undo — no edit was applied to the buffer.".into())
+        }
+    }
+}
+
+/// Test-only bridge that actually records jumps/applies so Undo / Back can be verified.
+#[cfg(test)]
+#[derive(Debug, Default)]
+pub struct RecordingEditorBridge {
+    pub jumps: Mutex<Vec<JumpResult>>,
+    pub caret: Mutex<u32>,
+    last_applied: Mutex<Option<EditProposal>>,
+}
+
+#[cfg(test)]
+impl RecordingEditorBridge {
+    pub fn new(initial_caret: u32) -> Self {
+        Self {
+            jumps: Mutex::new(Vec::new()),
+            caret: Mutex::new(initial_caret),
+            last_applied: Mutex::new(None),
+        }
+    }
+}
+
+#[cfg(test)]
+impl EditorBridge for RecordingEditorBridge {
+    fn jump_to_line(&self, file: &str, line: u32) -> Result<JumpResult, String> {
+        let mut caret = self.caret.lock().unwrap_or_else(|e| e.into_inner());
+        let was = *caret;
+        *caret = line;
         let result = JumpResult {
             file: file.to_string(),
             line,
-            was_line: was,
+            was_line: Some(was),
         };
-        *self
-            .last_jump
+        self.jumps
             .lock()
-            .unwrap_or_else(|e| e.into_inner()) = Some(result.clone());
-        // Remember target as the new "was" for a subsequent Show line.
-        *self
-            .simulated_was_line
-            .lock()
-            .unwrap_or_else(|e| e.into_inner()) = Some(line);
+            .unwrap_or_else(|e| e.into_inner())
+            .push(result.clone());
         Ok(result)
     }
 
     fn apply_edit(&self, proposal: &EditProposal) -> Result<ApplyResult, String> {
         *self
-            .last_apply
+            .last_applied
             .lock()
             .unwrap_or_else(|e| e.into_inner()) = Some(proposal.clone());
         Ok(ApplyResult {
             file: proposal.file.clone(),
             line: proposal.line,
-            applied: false,
-            note: "Editor write seam: Allow recorded; AX apply lands in a follow-up.".into(),
+            applied: true,
+            note: format!("Applied to line {}", proposal.line),
         })
     }
 
     fn undo_last_apply(&self) -> Result<(), String> {
-        let mut slot = self.last_apply.lock().unwrap_or_else(|e| e.into_inner());
+        let mut slot = self.last_applied.lock().unwrap_or_else(|e| e.into_inner());
         if slot.take().is_some() {
             Ok(())
         } else {
@@ -128,7 +180,7 @@ impl EditorBridge for StubEditorBridge {
 
 static BRIDGE: OnceLock<StubEditorBridge> = OnceLock::new();
 
-/// Process-wide editor bridge (stub until a real AX backend is installed).
+/// Process-wide editor bridge (honest stub until a real AX backend is installed).
 pub fn bridge() -> &'static StubEditorBridge {
     BRIDGE.get_or_init(StubEditorBridge::new)
 }
@@ -138,10 +190,7 @@ pub fn parse_line_ref(text: &str) -> Option<(String, u32)> {
     let bytes = text.as_bytes();
     let mut i = 0;
     while i < bytes.len() {
-        if bytes[i] == b':'
-            && i > 0
-            && bytes[i - 1].is_ascii_alphanumeric()
-        {
+        if bytes[i] == b':' && i > 0 && bytes[i - 1].is_ascii_alphanumeric() {
             let mut line_end = i + 1;
             while line_end < bytes.len() && bytes[line_end].is_ascii_digit() {
                 line_end += 1;
@@ -155,7 +204,8 @@ pub fn parse_line_ref(text: &str) -> Option<(String, u32)> {
                 let mut start = i;
                 while start > 0 {
                     let c = bytes[start - 1];
-                    if c.is_ascii_alphanumeric() || c == b'.' || c == b'_' || c == b'-' || c == b'/' {
+                    if c.is_ascii_alphanumeric() || c == b'.' || c == b'_' || c == b'-' || c == b'/'
+                    {
                         start -= 1;
                     } else {
                         break;
@@ -185,24 +235,16 @@ mod tests {
     }
 
     #[test]
-    fn stub_jump_reports_was_line_then_updates() {
+    fn stub_jump_is_honestly_disconnected() {
         let b = StubEditorBridge::new();
-        *b.simulated_was_line
-            .lock()
-            .unwrap_or_else(|e| e.into_inner()) = Some(13);
-        let Ok(jump) = b.jump_to_line("day07.ml", 8) else {
-            panic!("jump to line 8 should succeed");
+        let Err(err) = b.jump_to_line("day07.ml", 8) else {
+            panic!("stub must refuse jump");
         };
-        assert_eq!(jump.line, 8);
-        assert_eq!(jump.was_line, Some(13));
-        let Ok(back) = b.jump_to_line("day07.ml", 13) else {
-            panic!("jump back to line 13 should succeed");
-        };
-        assert_eq!(back.was_line, Some(8));
+        assert_eq!(err, EDITOR_NOT_CONNECTED);
     }
 
     #[test]
-    fn stub_apply_records_without_claiming_buffer_write() {
+    fn stub_apply_never_claims_buffer_write() {
         let b = StubEditorBridge::new();
         let proposal = EditProposal {
             file: "day07.ml".into(),
@@ -213,14 +255,31 @@ mod tests {
             after: "if s1 <> s2 then compare s1 s2".into(),
         };
         let Ok(result) = b.apply_edit(&proposal) else {
-            panic!("apply_edit should succeed on stub");
+            panic!("apply_edit should return Ok with applied:false");
         };
         assert!(!result.applied);
-        assert_eq!(b.last_apply().as_ref(), Some(&proposal));
-        assert!(
-            b.undo_last_apply().is_ok(),
-            "undo after apply should succeed"
-        );
-        assert!(b.last_apply().is_none());
+        assert!(!result.note.to_ascii_lowercase().starts_with("applied to"));
+        assert!(b.last_applied().is_none());
+        assert_eq!(b.last_allowed().as_ref(), Some(&proposal));
+        assert!(b.undo_last_apply().is_err(), "undo without apply must fail");
+    }
+
+    #[test]
+    fn recording_bridge_undo_requires_real_apply() {
+        let b = RecordingEditorBridge::new(13);
+        let proposal = EditProposal {
+            file: "day07.ml".into(),
+            line: 8,
+            rationale: "fix".into(),
+            scope: "edits line 8 only".into(),
+            before: "b1".into(),
+            after: "compare".into(),
+        };
+        let Ok(applied) = b.apply_edit(&proposal) else {
+            panic!("record apply");
+        };
+        assert!(applied.applied);
+        assert!(b.undo_last_apply().is_ok());
+        assert!(b.undo_last_apply().is_err());
     }
 }
