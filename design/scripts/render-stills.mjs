@@ -1,0 +1,75 @@
+#!/usr/bin/env node
+/**
+ * Re-render design-r3 stills via Stageshow film.mjs.
+ *
+ * Expects the Stageshow playground (or a host page) to expose the sherpa-design
+ * scene. Until the scene is registered in stageshow/examples, this script can
+ * still film an already-served URL:
+ *
+ *   DESIGN_STAGE_URL=http://127.0.0.1:5173/… node design/scripts/render-stills.mjs
+ *
+ * Default: writes under design/stills/r3/ using --still at 2×, width ≈ 420
+ * (stage padding around the 372pt window).
+ */
+import { spawnSync } from "node:child_process";
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
+const film = path.join(root, "stageshow/scripts/film.mjs");
+const outDir = path.join(root, "design/stills/r3");
+const url = process.env.DESIGN_STAGE_URL;
+
+if (!url) {
+  console.error(
+    "Set DESIGN_STAGE_URL to a Stageshow page that mounts design/scene (Inter @ 372pt).",
+  );
+  console.error("Example: DESIGN_STAGE_URL=http://127.0.0.1:5173/?example=sherpa-design-r3");
+  process.exit(2);
+}
+
+const shots = [
+  { name: "portrait", select: '[data-still="portrait"]' },
+  { name: "portrait-light", select: '[data-still="portrait-light"]', dark: false },
+  { name: "portrait-edit", select: '[data-still="portrait-edit"]' },
+  { name: "portrait-listening", select: '[data-still="portrait-listening"]' },
+  { name: "settings", select: '[data-still="settings"]' },
+  { name: "settings-input", select: '[data-still="settings-input"]' },
+  { name: "settings-window", select: '[data-still="settings-window"]' },
+  { name: "settings-access", select: '[data-still="settings-access"]' },
+  { name: "settings-apps", select: '[data-still="settings-apps"]' },
+  { name: "ring", select: '[data-still="ring"]' },
+  { name: "status", select: '[data-still="status"]' },
+];
+
+fs.mkdirSync(outDir, { recursive: true });
+
+let failed = 0;
+for (const shot of shots) {
+  const out = path.join(outDir, `${shot.name}.png`);
+  const args = [
+    film,
+    url,
+    "--still",
+    "--out",
+    out,
+    "--width",
+    "420",
+    "--select",
+    shot.select,
+  ];
+  if (shot.dark !== false) args.push("--dark");
+  console.log(`→ ${shot.name}`);
+  const r = spawnSync(process.execPath, args, { cwd: root, stdio: "inherit" });
+  if (r.status !== 0) {
+    failed += 1;
+    console.error(`failed: ${shot.name}`);
+  }
+}
+
+if (failed) {
+  console.error(`${failed} still(s) failed`);
+  process.exit(1);
+}
+console.log(`wrote stills under ${path.relative(root, outDir)}`);

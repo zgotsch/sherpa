@@ -1,0 +1,11 @@
+still -> /workspace/sherpa-design/stills/r3/ring.png
+coverage stage-1: 1 frames, 0.00s, largest gap 0.0ms (complete)
+[stage-1] uneven inset: div.ss-window__bar holds its children 15px from its left edge and 51px from its right; a bar, pill or row of controls keeps one inset at both ends (still)
+[stage-1] tight inset: div.r-menutitle "Sherpa speaks up" sits 4.0px from the left edge of div.r-menu; words keep the container's inset (12px or more on a row, card or window), only filler bleeds (still)
+[stage-1] uneven gutters: div.ss-window sits 24px from the left of div.ss-stage, 400px from the right and 64px from the bottom; bleed it off an edge, or keep one gutter on every side it doesn't bleed (still)
+[stage-1] uneven gutters: div.r-note sits 520px from the left of div.ss-stage, 24px from the right and 186px from the bottom; bleed it off an edge, or keep one gutter on every side it doesn't bleed (still)
+[stage-1] tight stack: div.r-menutitle "Sherpa speaks up" sits 2.4px of ink above div.r-item "Only when I ask"; a name over its preview, a title over its description, wants 4 to 6px of ink between the lines (a 1.3 line height and a 2px gap), with the row's padding carrying the air (still)
+[stage-1] framing: div.ss-window floats whole in the stage with 24/400/24/64px of air around it; a hero's window bleeds off one or two edges with one gutter, or fills the stage, so the product carries the frame (see examples/hero-demo, examples/chat-diff) (still)
+[stage-1] framing: div.ss-window is whole but off center (left 24, right 400, top 24, bottom 64px in the visible crop); a whole window gets even margins (still)
+film: issues; still capture only, motion was not judged
+rehearsal failed: 7 never-intentional line(s) above

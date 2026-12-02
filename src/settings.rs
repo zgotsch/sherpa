@@ -7,7 +7,6 @@
 
 use std::sync::{Arc, Mutex};
 
-use rune::tok::{self, type_};
 use rune::{
     App, AppHandle, AppSpec, Color, ColorScheme, Cx, DisplayTarget, El, ScrollSpec, TextEdit, Tx,
     WindowHandle, WindowOptions, WindowSpec, col, el, row, text, text_input,
@@ -19,6 +18,7 @@ use crate::prefs::{
     WindowPosition,
 };
 use crate::secrets::{self, ApiKeySource};
+use crate::theme::{self, ty};
 use crate::ui;
 
 pub const SETTINGS_SIZE: (f32, f32) = (720.0, 420.0);
@@ -175,24 +175,24 @@ fn key_hint(s: &SettingsState) -> String {
 
 fn meta(content: impl Into<String>, color: Color) -> El {
     text(content)
-        .font(type_::LABEL)
+        .font(ty::META)
         .color(color)
         .w_full()
         .wrap()
 }
 
 fn action_chip(label: &str, dark: bool, on_press: impl Fn(&mut SettingsState) + 'static) -> El {
-    let t = tok::theme(dark);
-    el().px(10.0)
-        .py(6.0)
-        .radius(6.0)
-        .fill(t.control_track)
-        .border(1.0, t.card_border)
+    let t = theme::get(dark);
+    // Quiet text button; Settings polish (segmented/switch) lands in PR3.
+    el().h(24.0)
+        .px(9.0)
+        .radius(5.0)
+        .border(1.0, t.hair2)
         .role("button")
         .label(label)
         .focusable(true)
         .on_press(on_press)
-        .child(text(label).font(type_::LABEL).color(t.text_secondary))
+        .child(text(label).font(ty::META).color(t.t2))
 }
 
 fn toggle_chip(
@@ -201,14 +201,14 @@ fn toggle_chip(
     dark: bool,
     on_press: impl Fn(&mut SettingsState) + 'static,
 ) -> El {
-    let t = tok::theme(dark);
+    let t = theme::get(dark);
     let fill = if on {
-        tok::accent(0, dark).alpha(0.22)
+        theme::get(dark).sherpa.alpha(0.22)
     } else {
         t.control_track
     };
     let border = if on {
-        tok::accent(0, dark)
+        theme::get(dark).sherpa
     } else {
         t.card_border
     };
@@ -222,7 +222,7 @@ fn toggle_chip(
         .label(label)
         .focusable(true)
         .on_press(on_press)
-        .child(text(label).font(type_::LABEL).color(color))
+        .child(text(label).font(ty::META).color(color))
 }
 
 fn radio_row(
@@ -231,14 +231,14 @@ fn radio_row(
     dark: bool,
     on_press: impl Fn(&mut SettingsState) + 'static,
 ) -> El {
-    let t = tok::theme(dark);
+    let t = theme::get(dark);
     let dot_fill = if on {
-        tok::accent(0, dark)
+        theme::get(dark).sherpa
     } else {
         Color::TRANSPARENT
     };
     let dot_border = if on {
-        tok::accent(0, dark)
+        theme::get(dark).sherpa
     } else {
         t.card_border
     };
@@ -259,7 +259,7 @@ fn radio_row(
                 .fill(dot_fill.alpha(if on { 1.0 } else { 0.0 }))
                 .a11y_hidden(),
         )
-        .child(text(label).font(type_::BODY).color(color))
+        .child(text(label).font(ty::BODY).color(color))
 }
 
 fn apply_window_prefs(s: &SettingsState) {
@@ -320,7 +320,7 @@ fn nav_item(
     dark: bool,
     attention: bool,
 ) -> El {
-    let t = tok::theme(dark);
+    let t = theme::get(dark);
     let on = section == selected;
     let fill = if on { t.hover } else { Color::TRANSPARENT };
     let color = if on { t.text } else { t.text_secondary };
@@ -341,12 +341,12 @@ fn nav_item(
                 refresh_access(s);
             }
         })
-        .child(text(section.label()).font(type_::LABEL).color(color));
+        .child(text(section.label()).font(ty::META).color(color));
     if attention {
         row = row.child(
             el().size(6.0, 6.0)
                 .radius(3.0)
-                .fill(tok::accent(3, dark))
+                .fill(theme::get(dark).you)
                 .label("Needs attention")
                 .a11y_hidden(),
         );
@@ -355,7 +355,7 @@ fn nav_item(
 }
 
 fn sidebar(s: &SettingsState, dark: bool) -> El {
-    let t = tok::theme(dark);
+    let t = theme::get(dark);
     let access_attention =
         !s.api_key_present || s.screen_status.contains("off") || s.screen_status.contains("reset");
     let mut nav = col().w_full().gap(2.0);
@@ -377,7 +377,7 @@ fn sidebar(s: &SettingsState, dark: bool) -> El {
         .child(nav.grow(1.0))
         .child(
             text(PRIVACY_STATEMENT)
-                .font(type_::LABEL)
+                .font(ty::META)
                 .color(t.text_secondary)
                 .w_full()
                 .wrap()
@@ -386,7 +386,7 @@ fn sidebar(s: &SettingsState, dark: bool) -> El {
 }
 
 fn coach_pane(s: &SettingsState, dark: bool) -> El {
-    let t = tok::theme(dark);
+    let t = theme::get(dark);
     let mode = s.prefs.coach_mode;
     let interrupt = s.prefs.interrupt_level;
     col()
@@ -402,14 +402,14 @@ fn coach_pane(s: &SettingsState, dark: bool) -> El {
                     col()
                         .gap(2.0)
                         .grow(1.0)
-                        .child(text("Mode").font(type_::BODY).color(t.text))
+                        .child(text("Mode").font(ty::BODY).color(t.text))
                         .child(
                             text(format!(
                                 "{} {}",
                                 CoachMode::Teaching.help(),
                                 CoachMode::Reference.help()
                             ))
-                            .font(type_::LABEL)
+                            .font(ty::META)
                             .color(t.text_secondary)
                             .w_full()
                             .wrap(),
@@ -457,7 +457,7 @@ fn coach_pane(s: &SettingsState, dark: bool) -> El {
                 .gap(4.0)
                 .child(
                     text("Sherpa speaks up")
-                        .font(type_::LABEL)
+                        .font(ty::META)
                         .color(t.text_secondary),
                 )
                 .child(radio_row(
@@ -495,7 +495,7 @@ fn coach_pane(s: &SettingsState, dark: bool) -> El {
 }
 
 fn apps_pane(s: &SettingsState, dark: bool) -> El {
-    let t = tok::theme(dark);
+    let t = theme::get(dark);
     let allowlist = s.prefs.allowlist.clone();
     let mut apps_col = col()
         .w_full()
@@ -511,7 +511,7 @@ fn apps_pane(s: &SettingsState, dark: bool) -> El {
             .px(10.0)
             .center_y()
             .justify_between()
-            .child(text(name).font(type_::LABEL).color(t.text).grow(1.0).wrap())
+            .child(text(name).font(ty::META).color(t.text).grow(1.0).wrap())
             .child(action_chip("Remove", dark, move |s| {
                 let removed = prefs::update(|p| {
                     let _ = capture::allowlist::remove_bundle(&bundle);
@@ -573,7 +573,7 @@ fn apps_pane(s: &SettingsState, dark: bool) -> El {
 }
 
 fn access_pane(s: &SettingsState, dark: bool) -> El {
-    let t = tok::theme(dark);
+    let t = theme::get(dark);
     let access = access_input_view_model(s);
     let mut pane = col()
         .w_full()
@@ -588,7 +588,7 @@ fn access_pane(s: &SettingsState, dark: bool) -> El {
                     col()
                         .gap(2.0)
                         .grow(1.0)
-                        .child(text("OpenAI API key").font(type_::BODY).color(t.text))
+                        .child(text("OpenAI API key").font(ty::BODY).color(t.text))
                         .child(meta(key_hint(s), t.text_secondary)),
                 )
                 .child(
@@ -619,7 +619,7 @@ fn access_pane(s: &SettingsState, dark: bool) -> El {
                 ),
         )
         .child(
-            text_input(&s.api_key_draft, type_::BODY)
+            text_input(&s.api_key_draft, ty::BODY)
                 .key("settings-api-key")
                 .single_line()
                 .secure()
@@ -690,7 +690,7 @@ fn access_pane(s: &SettingsState, dark: bool) -> El {
 }
 
 fn input_pane(s: &SettingsState, dark: bool) -> El {
-    let t = tok::theme(dark);
+    let t = theme::get(dark);
     let modality = s.prefs.input_modality;
     let (talk_help, hold_help) = crate::interactions::input_settings_copy(modality);
     let voice_on = matches!(modality, InputModality::VoiceAndTyping);
@@ -707,7 +707,7 @@ fn input_pane(s: &SettingsState, dark: bool) -> El {
                     col()
                         .gap(2.0)
                         .grow(1.0)
-                        .child(text("Talk to Sherpa").font(type_::BODY).color(t.text))
+                        .child(text("Talk to Sherpa").font(ty::BODY).color(t.text))
                         .child(meta(talk_help, t.text_secondary)),
                 )
                 .child(
@@ -747,7 +747,7 @@ fn input_pane(s: &SettingsState, dark: bool) -> El {
                     col()
                         .gap(2.0)
                         .grow(1.0)
-                        .child(text("Hold to talk").font(type_::BODY).color(t.text))
+                        .child(text("Hold to talk").font(ty::BODY).color(t.text))
                         .child(meta(hold_help, t.text_secondary)),
                 )
                 .children(voice_on.then(|| {
@@ -757,7 +757,7 @@ fn input_pane(s: &SettingsState, dark: bool) -> El {
                         .border(1.0, t.card_border)
                         .child(
                             text(s.prefs.push_to_talk_key.as_str())
-                                .font(type_::LABEL)
+                                .font(ty::META)
                                 .color(t.text),
                         )
                 })),
@@ -765,7 +765,7 @@ fn input_pane(s: &SettingsState, dark: bool) -> El {
 }
 
 fn window_pane(s: &SettingsState, dark: bool) -> El {
-    let t = tok::theme(dark);
+    let t = theme::get(dark);
     let appearance = appearance_view_model(&s.prefs);
     let position = s.prefs.window_position;
     let always_on_top = s.prefs.always_on_top;
@@ -782,7 +782,7 @@ fn window_pane(s: &SettingsState, dark: bool) -> El {
                     col()
                         .gap(2.0)
                         .grow(1.0)
-                        .child(text("Appearance").font(type_::BODY).color(t.text))
+                        .child(text("Appearance").font(ty::BODY).color(t.text))
                         .child(meta("Dark, Light, or follow macOS.", t.text_secondary)),
                 )
                 .child(
@@ -809,7 +809,7 @@ fn window_pane(s: &SettingsState, dark: bool) -> El {
                 .w_full()
                 .justify_between()
                 .center_y()
-                .child(text("Always on top").font(type_::BODY).color(t.text))
+                .child(text("Always on top").font(ty::BODY).color(t.text))
                 .child(toggle_chip("Always on top", always_on_top, dark, |s| {
                     s.prefs.always_on_top = !s.prefs.always_on_top;
                     persist(s);
@@ -820,7 +820,7 @@ fn window_pane(s: &SettingsState, dark: bool) -> El {
             col()
                 .w_full()
                 .gap(6.0)
-                .child(text("Position").font(type_::BODY).color(t.text))
+                .child(text("Position").font(ty::BODY).color(t.text))
                 .child(
                     row()
                         .w_full()
@@ -871,14 +871,11 @@ fn window_pane(s: &SettingsState, dark: bool) -> El {
 }
 
 fn appearance_chip(value: Appearance, selected: Appearance, dark: bool) -> El {
-    let t = tok::theme(dark);
+    let t = theme::get(dark);
     let on = value == selected;
-    let fill = if on {
-        t.indicator.alpha(0.9)
-    } else {
-        Color::TRANSPARENT
-    };
-    let color = if on { t.text } else { t.text_secondary };
+    // Mock segmented selected fill is `--hair`.
+    let fill = if on { t.hair } else { Color::TRANSPARENT };
+    let color = if on { t.t1 } else { t.t2 };
     el().px(10.0)
         .py(6.0)
         .radius(4.0)
@@ -890,7 +887,7 @@ fn appearance_chip(value: Appearance, selected: Appearance, dark: bool) -> El {
         .on_press_tx(move |s: &mut SettingsState, tx| {
             apply_appearance(s, value, tx);
         })
-        .child(text(value.label()).font(type_::LABEL).color(color))
+        .child(text(value.label()).font(ty::META).color(color))
 }
 
 fn pane_for(s: &SettingsState, dark: bool) -> El {
@@ -905,7 +902,7 @@ fn pane_for(s: &SettingsState, dark: bool) -> El {
 
 fn view(s: &SettingsState, cx: &mut Cx<SettingsState>) -> El {
     let dark = s.prefs.appearance.is_dark(cx.system_dark());
-    let t = tok::theme(dark);
+    let t = theme::get(dark);
     let insets = cx.chrome_insets();
 
     col()
@@ -920,7 +917,7 @@ fn view(s: &SettingsState, cx: &mut Cx<SettingsState>) -> El {
                 .child(
                     row().w_full().h_full().center().window_drag().child(
                         text("Sherpa Settings")
-                            .font(type_::LABEL)
+                            .font(ty::META)
                             .color(t.text_secondary),
                     ),
                 ),
@@ -933,7 +930,7 @@ fn view(s: &SettingsState, cx: &mut Cx<SettingsState>) -> El {
                     .min_h(0.0)
                     .padding(16.0)
                     .scroll(ScrollSpec::default())
-                    .child(text(s.section.label()).font(type_::TITLE).color(t.text))
+                    .child(text(s.section.label()).font(ty::TITLE).color(t.text))
                     .child(el().h(12.0))
                     .child(pane_for(s, dark)),
             ),
@@ -983,7 +980,10 @@ pub fn attach(
         && args.windows(2).any(|w| w[0] == "--window" && w[1] == "settings");
     let settings_visible = snap_settings;
 
-    let settings_app = App::new(AppSpec::new(
+    let settings_app = App::new(AppSpec {
+        fonts: theme::FONTS,
+        families: theme::FAMILIES,
+        ..AppSpec::new(
         "Sherpa Settings",
         SETTINGS_SIZE,
         || SettingsState {
@@ -1003,7 +1003,7 @@ pub fn attach(
             settings_app: None,
         },
         view,
-    ))
+    )})
     .init(move || init_state)
     .color_scheme(scheme)
     .window_options(WindowOptions {

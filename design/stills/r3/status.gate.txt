@@ -1,0 +1,5 @@
+still -> /workspace/sherpa-design/stills/r3/status.png
+coverage stage-1: 1 frames, 0.00s, largest gap 0.0ms (complete)
+[stage-1] translucent icon: div.st-main > svg.p-mark (use an opaque color such as --ss-icon, or opacity on the whole svg) (still)
+film: issues; still capture only, motion was not judged
+rehearsal passed (necessary, not sufficient: references/verify.md and the fresh eye in review.md still stand)

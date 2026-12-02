@@ -14,8 +14,9 @@
 
 use std::sync::{Arc, Mutex};
 
-use rune::tok::{self, type_};
 use rune::{Color, Cx, El, TextEdit, WindowHandle, col, el, row, text, text_input};
+
+use crate::theme::{self, ty};
 
 use crate::capture;
 use crate::coach::ControlFlags;
@@ -28,9 +29,9 @@ use crate::settings::SettingsBridge;
 use crate::store::{self, YourPlace};
 use crate::tray::StatusTray;
 
-pub const PORTRAIT_SIZE: (f32, f32) = (300.0, 640.0);
-pub const PORTRAIT_MIN: (f32, f32) = (260.0, 480.0);
-pub const PORTRAIT_MAX: (f32, f32) = (360.0, 900.0);
+pub const PORTRAIT_SIZE: (f32, f32) = (372.0, 640.0);
+pub const PORTRAIT_MIN: (f32, f32) = (320.0, 480.0);
+pub const PORTRAIT_MAX: (f32, f32) = (420.0, 900.0);
 
 /// Height of the Rune custom titlebar band (traffic lights + drag).
 /// Matches a normal macOS caption strip; Rune centers the lights in this band.
@@ -148,7 +149,7 @@ fn wrapped(content: impl Into<String>, font: rune::TextStyle, color: Color) -> E
 }
 
 fn body_copy(content: impl Into<String>, color: Color) -> El {
-    wrapped(content, type_::BODY, color)
+    wrapped(content, ty::BODY, color)
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -440,17 +441,15 @@ fn refresh_api_key_presence(s: &mut State) {
 }
 
 fn action_chip(label: &str, dark: bool, on_press: impl Fn(&mut State) + 'static) -> El {
-    let t = tok::theme(dark);
-    el().px(10.0)
-        .py(6.0)
-        .radius(8.0)
-        .fill(tok::accent(1, dark).alpha(0.18))
-        .border(1.0, tok::accent(1, dark))
+    let t = theme::get(dark);
+    el().h(24.0)
+        .px(6.0)
+        .radius(5.0)
         .role("button")
         .label(label)
         .focusable(true)
         .on_press(on_press)
-        .child(text(label).font(type_::LABEL).color(t.text))
+        .child(text(label).font(ty::META).color(t.t2))
 }
 
 fn sync_privacy_from_toggles(s: &mut State) {
@@ -563,10 +562,10 @@ pub(crate) fn queue_ask(s: &mut State) {
 }
 
 fn status_mark(key: &str, dark: bool) -> El {
-    let t = tok::theme(dark);
+    let t = theme::get(dark);
     let color = match key {
-        "watching" | "thinking" => tok::accent(0, dark),
-        "permission" | "mismatch" | "listening" => tok::accent(3, dark),
+        "watching" | "thinking" => theme::get(dark).sherpa,
+        "permission" | "mismatch" | "listening" => theme::get(dark).you,
         "idle" => t.text_secondary.alpha(0.7),
         _ => t.text_secondary,
     };
@@ -582,7 +581,7 @@ fn status_mark(key: &str, dark: bool) -> El {
         "thinking" => el().size(14.0, 14.0).center().child(
             el().size(12.0, 12.0)
                 .radius(999.0)
-                .border(1.2, tok::accent(0, dark).alpha(0.45))
+                .border(1.2, theme::get(dark).sherpa.alpha(0.45))
                 .center()
                 .child(el().size(6.0, 6.0).radius(999.0).fill(color)),
         ),
@@ -598,7 +597,7 @@ fn status_mark(key: &str, dark: bool) -> El {
                 .radius(999.0)
                 .fill(color)
                 .center()
-                .child(text("!").font(type_::LABEL).color(t.bg)),
+                .child(text("!").font(ty::META).color(t.bg)),
         ),
         "listening" => el().size(14.0, 14.0).center().child(
             row()
@@ -613,7 +612,7 @@ fn status_mark(key: &str, dark: bool) -> El {
 }
 
 fn tool_button(label: &str, dark: bool, on_press: impl Fn(&mut State) + 'static) -> El {
-    let t = tok::theme(dark);
+    let t = theme::get(dark);
     el().h(24.0)
         .px(6.0)
         .center()
@@ -623,11 +622,11 @@ fn tool_button(label: &str, dark: bool, on_press: impl Fn(&mut State) + 'static)
         .focusable(true)
         .hover(t.hover)
         .on_press(on_press)
-        .child(text(label).font(type_::LABEL).color(t.text_secondary))
+        .child(text(label).font(ty::META).color(t.text_secondary))
 }
 
 fn titlebar(s: &State, dark: bool, insets_h: f32) -> El {
-    let t = tok::theme(dark);
+    let t = theme::get(dark);
     let label = s.privacy.label(s.last_frontmost.as_deref());
     let mark = s.privacy.mark_key();
     row()
@@ -645,7 +644,7 @@ fn titlebar(s: &State, dark: bool, insets_h: f32) -> El {
                 .grow(1.0)
                 .window_drag()
                 .child(status_mark(mark, dark))
-                .child(text(label).font(type_::LABEL).color(t.text).max_lines(1)),
+                .child(text(label).font(ty::META).color(t.text).max_lines(1)),
         )
         .child(tool_button(
             if s.paused { "Go" } else { "Pause" },
@@ -665,7 +664,7 @@ fn titlebar(s: &State, dark: bool, insets_h: f32) -> El {
 }
 
 fn place_row(s: &State, dark: bool) -> El {
-    let t = tok::theme(dark);
+    let t = theme::get(dark);
     row()
         .w_full()
         .h(32.0)
@@ -673,9 +672,9 @@ fn place_row(s: &State, dark: bool) -> El {
         .gap(8.0)
         .center_y()
         .border_sides([0.0, 0.0, 0.5, 0.0], t.separator)
-        .child(text(PLACE_LABEL).font(type_::LABEL).color(t.text_secondary))
+        .child(text(PLACE_LABEL).font(ty::META).color(t.text_secondary))
         .child(
-            text_input(&s.place_edit, type_::LABEL)
+            text_input(&s.place_edit, ty::META)
                 .key("your-place")
                 .single_line()
                 .grow(1.0)
@@ -689,10 +688,10 @@ fn place_row(s: &State, dark: bool) -> El {
 }
 
 fn one_liner_row(who: HistoryWho, text_body: &str, dark: bool) -> El {
-    let t = tok::theme(dark);
+    let t = theme::get(dark);
     let who_color = match who {
-        HistoryWho::You => tok::accent(3, dark),
-        HistoryWho::Sherpa => tok::accent(0, dark),
+        HistoryWho::You => theme::get(dark).you,
+        HistoryWho::Sherpa => theme::get(dark).sherpa,
     };
     row()
         .w_full()
@@ -702,13 +701,13 @@ fn one_liner_row(who: HistoryWho, text_body: &str, dark: bool) -> El {
         .center_y()
         .child(
             text(who.label())
-                .font(type_::LABEL)
+                .font(ty::META)
                 .color(who_color)
                 .w(52.0),
         )
         .child(
             text(text_body)
-                .font(type_::LABEL)
+                .font(ty::META)
                 .color(t.text_secondary)
                 .grow(1.0)
                 .max_lines(1),
@@ -716,7 +715,7 @@ fn one_liner_row(who: HistoryWho, text_body: &str, dark: bool) -> El {
 }
 
 fn thread_panel(s: &State, dark: bool) -> El {
-    let t = tok::theme(dark);
+    let t = theme::get(dark);
     let vm = thread_view_model(
         &s.history,
         s.history_expanded,
@@ -743,10 +742,10 @@ fn thread_panel(s: &State, dark: bool) -> El {
                         .h_full()
                         .gap(4.0)
                         .center_y()
-                        .child(text("›").font(type_::LABEL).color(t.text_secondary))
+                        .child(text("›").font(ty::META).color(t.text_secondary))
                         .child(
                             text(format!("{n} earlier"))
-                                .font(type_::LABEL)
+                                .font(ty::META)
                                 .color(t.text_secondary),
                         ),
                 ),
@@ -762,7 +761,7 @@ fn thread_panel(s: &State, dark: bool) -> El {
                 .on_press(|s: &mut State| {
                     s.history_expanded = false;
                 })
-                .child(text("Show less").font(type_::LABEL).color(t.text_secondary)),
+                .child(text("Show less").font(ty::META).color(t.text_secondary)),
         );
     }
 
@@ -802,12 +801,12 @@ fn thread_panel(s: &State, dark: bool) -> El {
                     .center_y()
                     .child(
                         text("Sherpa")
-                            .font(type_::LABEL)
-                            .color(tok::accent(0, dark)),
+                            .font(ty::META)
+                            .color(theme::get(dark).sherpa),
                     )
                     .children(
                         vm.open_attention
-                            .then(|| el().size(8.0, 8.0).radius(999.0).fill(tok::accent(0, dark))),
+                            .then(|| el().size(8.0, 8.0).radius(999.0).fill(theme::get(dark).sherpa)),
                     ),
             )
             .child(body_copy(open, t.text).max_lines(12));
@@ -825,12 +824,13 @@ fn thread_panel(s: &State, dark: bool) -> El {
 }
 
 fn kbd_chip(label: &str, dark: bool) -> El {
-    let t = tok::theme(dark);
-    el().px(5.0)
-        .py(1.0)
+    let t = theme::get(dark);
+    // Solid hairline keycap (decision: no dashed border in Rune El).
+    el().h(18.0)
+        .px(5.0)
         .radius(4.0)
-        .border(1.0, t.card_border)
-        .child(text(label).font(type_::LABEL).color(t.text_secondary))
+        .border(1.0, t.hair2)
+        .child(text(label).font(ty::KBD).color(t.t2))
 }
 
 fn action_chip_with_key(
@@ -840,30 +840,19 @@ fn action_chip_with_key(
     filled: bool,
     on_press: impl Fn(&mut State) + 'static,
 ) -> El {
-    let t = tok::theme(dark);
-    let (fill, border, fg) = if filled {
-        (
-            tok::accent(0, dark),
-            tok::accent(0, dark),
-            if dark { Color::BLACK } else { Color::WHITE },
-        )
-    } else {
-        (
-            tok::accent(1, dark).alpha(0.18),
-            tok::accent(1, dark),
-            t.text,
-        )
-    };
-    let mut row_el = row().gap(6.0).center_y().child(text(label).font(type_::LABEL).color(fg));
+    let t = theme::get(dark);
+    // Allow = filled primary (t1 on bg). Other actions = quiet text buttons (PR2 polish).
+    let fg = if filled { t.bg } else { t.t2 };
+    let mut row_el = row().gap(6.0).center_y().child(text(label).font(ty::META).color(fg));
     if let Some(k) = key {
         row_el = row_el.child(kbd_chip(k, dark));
     }
-    el().px(10.0)
-        .py(6.0)
-        .radius(8.0)
-        .fill(fill)
-        .border(1.0, border)
-        .role("button")
+    let chip = if filled {
+        el().h(26.0).px(9.0).radius(6.0).fill(t.t1)
+    } else {
+        el().h(24.0).px(6.0).radius(5.0)
+    };
+    chip.role("button")
         .label(label)
         .focusable(true)
         .on_press(on_press)
@@ -871,7 +860,7 @@ fn action_chip_with_key(
 }
 
 fn open_card_panel(s: &State, card: &OpenCard, dark: bool) -> El {
-    let t = tok::theme(dark);
+    let t = theme::get(dark);
     let mut open_col = col().w_full().gap(6.0);
 
     match card {
@@ -883,8 +872,8 @@ fn open_card_panel(s: &State, card: &OpenCard, dark: bool) -> El {
         } => {
             let mut meta_row = row().w_full().gap(8.0).center_y().child(
                 text("Sherpa")
-                    .font(type_::LABEL)
-                    .color(tok::accent(0, dark)),
+                    .font(ty::META)
+                    .color(theme::get(dark).sherpa),
             );
             if tag.offers_interrupt_menu() {
                 let tag_label = format!("{} ▾", tag.label());
@@ -899,24 +888,24 @@ fn open_card_panel(s: &State, card: &OpenCard, dark: bool) -> El {
                         .on_press(|s: &mut State| {
                             s.ix.interrupt_menu_open = !s.ix.interrupt_menu_open;
                         })
-                        .child(text(tag_label).font(type_::LABEL).color(t.text_secondary)),
+                        .child(text(tag_label).font(ty::META).color(t.text_secondary)),
                 );
             } else {
                 meta_row = meta_row.child(
                     text(tag.label())
-                        .font(type_::LABEL)
+                        .font(ty::META)
                         .color(t.text_secondary),
                 );
             }
             if let Some((file, line)) = line_ref {
                 meta_row = meta_row.child(
                     text(format!("{file}:{line}"))
-                        .font(type_::LABEL)
-                        .color(tok::accent(0, dark)),
+                        .font(ty::META)
+                        .color(theme::get(dark).sherpa),
                 );
             } else if *has_attention {
                 meta_row =
-                    meta_row.child(el().size(8.0, 8.0).radius(999.0).fill(tok::accent(0, dark)));
+                    meta_row.child(el().size(8.0, 8.0).radius(999.0).fill(theme::get(dark).sherpa));
             }
             open_col = open_col
                 .child(meta_row)
@@ -938,16 +927,14 @@ fn open_card_panel(s: &State, card: &OpenCard, dark: bool) -> El {
                     .unwrap_or(0);
                 let back_label = format!("Back to Ln {back_n}");
                 acts = acts.child(
-                    el().px(10.0)
-                        .py(6.0)
-                        .radius(8.0)
-                        .fill(tok::accent(1, dark).alpha(0.18))
-                        .border(1.0, tok::accent(1, dark))
+                    el().h(24.0)
+                        .px(6.0)
+                        .radius(5.0)
                         .role("button")
                         .label(back_label.clone())
                         .focusable(true)
                         .on_press(action_back_from_jump)
-                        .child(text(back_label).font(type_::LABEL).color(t.text)),
+                        .child(text(back_label).font(ty::META).color(t.t2)),
                 );
             }
             acts = acts.child(action_chip_with_key(
@@ -974,18 +961,18 @@ fn open_card_panel(s: &State, card: &OpenCard, dark: bool) -> El {
                         .center_y()
                         .child(
                             text("Sherpa")
-                                .font(type_::LABEL)
-                                .color(tok::accent(0, dark)),
+                                .font(ty::META)
+                                .color(theme::get(dark).sherpa),
                         )
                         .child(
                             text("Edit request")
-                                .font(type_::LABEL)
+                                .font(ty::META)
                                 .color(t.text_secondary),
                         )
                         .child(
                             text(format!("{}:{}", proposal.file, proposal.line))
-                                .font(type_::LABEL)
-                                .color(tok::accent(0, dark)),
+                                .font(ty::META)
+                                .color(theme::get(dark).sherpa),
                         ),
                 )
                 .child(
@@ -1001,13 +988,13 @@ fn open_card_panel(s: &State, card: &OpenCard, dark: bool) -> El {
                         .gap(4.0)
                         .child(
                             text(format!("− {}", proposal.before))
-                                .font(type_::LABEL)
+                                .font(ty::META)
                                 .color(t.text_secondary)
                                 .max_lines(2),
                         )
                         .child(
                             text(format!("+ {}", proposal.after))
-                                .font(type_::LABEL)
+                                .font(ty::META)
                                 .color(t.text)
                                 .max_lines(2),
                         ),
@@ -1042,7 +1029,7 @@ fn open_card_panel(s: &State, card: &OpenCard, dark: bool) -> El {
             open_col = open_col
                 .child(
                     text(format!("Applied to line {line}"))
-                        .font(type_::LABEL)
+                        .font(ty::META)
                         .color(t.text),
                 )
                 .child(muted_line(note, t.text_secondary))
@@ -1059,7 +1046,7 @@ fn open_card_panel(s: &State, card: &OpenCard, dark: bool) -> El {
 }
 
 fn interrupt_menu(dark: bool) -> El {
-    let t = tok::theme(dark);
+    let t = theme::get(dark);
     let current = prefs::interrupt_level();
     let levels = [
         InterruptLevel::OnlyWhenAsked,
@@ -1075,7 +1062,7 @@ fn interrupt_menu(dark: bool) -> El {
         .border(1.0, t.card_border)
         .child(
             text("Sherpa speaks up")
-                .font(type_::LABEL)
+                .font(ty::META)
                 .color(t.text_secondary),
         );
     for level in levels {
@@ -1087,7 +1074,7 @@ fn interrupt_menu(dark: bool) -> El {
                 .py(6.0)
                 .radius(6.0)
                 .fill(if on {
-                    tok::accent(0, dark).alpha(0.18)
+                    theme::get(dark).sherpa.alpha(0.18)
                 } else {
                     t.bg
                 })
@@ -1105,11 +1092,11 @@ fn interrupt_menu(dark: bool) -> El {
                         .center_y()
                         .child(
                             text(if on { "✓" } else { " " })
-                                .font(type_::LABEL)
-                                .color(tok::accent(0, dark))
+                                .font(ty::META)
+                                .color(theme::get(dark).sherpa)
                                 .w(14.0),
                         )
-                        .child(text(label).font(type_::LABEL).color(t.text)),
+                        .child(text(label).font(ty::META).color(t.text)),
                 ),
         );
     }
@@ -1117,37 +1104,37 @@ fn interrupt_menu(dark: bool) -> El {
 }
 
 fn muted_line(content: impl Into<String>, color: Color) -> El {
-    text(content.into()).font(type_::LABEL).color(color).max_lines(4)
+    text(content.into()).font(ty::META).color(color).max_lines(4)
 }
 
 fn composer(s: &State, dark: bool) -> El {
-    let t = tok::theme(dark);
+    let t = theme::get(dark);
     let modality = prefs::current().input_modality;
     let mode = interactions::composer_mode(modality, &s.ix);
 
     match mode {
         ComposerMode::DemoListening { heard } => row()
-            .w_full()
             .h(40.0)
             .mx(10.0)
+            .mt(6.0)
             .mb(10.0)
             .px(12.0)
             .gap(8.0)
             .center_y()
             .radius(7.0)
-            .border(1.0, tok::accent(3, dark))
-            .fill(tok::accent(3, dark).alpha(0.12))
+            .border(1.0, theme::get(dark).you)
+            .fill(theme::get(dark).you.alpha(0.12))
             .child(status_mark("listening", dark))
             .child(
                 text(heard)
-                    .font(type_::BODY)
+                    .font(ty::BODY)
                     .color(t.text)
                     .grow(1.0)
                     .max_lines(1),
             )
             .child(
                 text("Demo — never sends")
-                    .font(type_::LABEL)
+                    .font(ty::META)
                     .color(t.text_secondary)
                     .max_lines(1),
             ),
@@ -1156,21 +1143,22 @@ fn composer(s: &State, dark: bool) -> El {
             hold_hint,
         } => {
             let mut row_el = row()
-                .w_full()
                 .h(40.0)
                 .mx(10.0)
+                .mt(6.0)
                 .mb(10.0)
                 .px(12.0)
                 .gap(8.0)
                 .center_y()
                 .radius(7.0)
-                .border(1.0, t.card_border)
+                .border(1.0, t.hair2)
                 .child(
-                    text_input(&s.ask_draft, type_::BODY)
+                    text_input(&s.ask_draft, ty::BODY)
                         .key("ask-draft")
                         .single_line()
                         .grow(1.0)
-                        .placeholder(ASK_PLACEHOLDER, t.text_secondary)
+                        .min_w(0.0)
+                        .placeholder(ASK_PLACEHOLDER, t.t3)
                         .label("Ask Sherpa")
                         .on_edit(|s: &mut State| &mut s.ask_draft)
                         .on_submit(|s: &mut State, _tx| {
@@ -1180,12 +1168,12 @@ fn composer(s: &State, dark: bool) -> El {
             if show_hold_hint {
                 row_el = row_el.child(
                     text(hold_hint)
-                        .font(type_::LABEL)
-                        .color(t.text_secondary)
+                        .font(ty::META)
+                        .color(t.t3)
                         .max_lines(1),
                 );
             }
-            row_el.child(action_chip("Send", dark, queue_ask))
+            row_el
         }
     }
 }
@@ -1294,7 +1282,7 @@ pub fn scene_voice_demo(s: &mut State) {
 
 pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     let dark = prefs::appearance().is_dark(cx.system_dark());
-    let t = tok::theme(dark);
+    let t = theme::get(dark);
     let insets = cx.chrome_insets();
 
     let mut body = col().w_full().grow(1.0).child(place_row(s, dark));
@@ -1636,4 +1624,11 @@ mod tests {
         assert!(!CoachMode::Teaching.help().is_empty());
         assert!(!CoachMode::Reference.help().is_empty());
     }
+
+    #[test]
+    fn portrait_default_width_matches_mock_372() {
+        assert!((PORTRAIT_SIZE.0 - 372.0).abs() < f32::EPSILON);
+        assert!(PORTRAIT_MIN.0 >= 320.0);
+    }
+
 }

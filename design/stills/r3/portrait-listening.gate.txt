@@ -1,0 +1,8 @@
+still -> /workspace/sherpa-design/stills/r3/portrait-listening.png
+coverage stage-1: 1 frames, 0.00s, largest gap 0.0ms (complete)
+[stage-1] tight stack: div.p-row "YouSplit a line on space" sits 2.4px of ink above div.p-row "SherpaString.split_on_ch"; a name over its preview, a title over its description, wants 4 to 6px of ink between the lines (a 1.3 line height and a 2px gap), with the row's padding carrying the air (still)
+[stage-1] framing: div.ss-window shows 372x375, nearly square for a desktop window; change the crop (bleed it) or the layout rather than squash the app (still)
+[stage-1] framing: div.ss-window is whole but off center (left 24, right 24, top 24, bottom 21px in the visible crop); a whole window gets even margins (still)
+[stage-1] touching: span.p-hold "Release to send" is overlapping span.p-heard; text never touches a neighboring box, so hold the pair apart with a fixed gap (gap: 8-12px), not leftover space (still)
+film: issues; still capture only, motion was not judged
+rehearsal failed: 3 never-intentional line(s) above

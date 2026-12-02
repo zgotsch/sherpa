@@ -20,6 +20,7 @@ mod smoke_fake;
 mod speech;
 mod store;
 mod test_mode;
+mod theme;
 mod tray;
 mod ui;
 
@@ -178,6 +179,8 @@ fn main() {
             ("voice-honest", ui::scene_voice_honest),
             ("voice-demo", ui::scene_voice_demo),
         ],
+        fonts: theme::FONTS,
+        families: theme::FAMILIES,
         ..AppSpec::new("Sherpa", ui::PORTRAIT_SIZE, placeholder_state, view)
     })
     .init(move || {
