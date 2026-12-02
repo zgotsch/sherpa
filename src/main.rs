@@ -300,7 +300,19 @@ fn main() {
     .titlebar(Titlebar::new(ui::TITLEBAR_H))
     // Tray keeps the process alive when the portrait is hidden or closed.
     .keep_running()
+    .on_focus(|s, focused, _| {
+        if !focused {
+            // Resign-key / deactivate: no AltRight key-up — stop STT + listening chrome.
+            interactions::halt_in_flight_hold(&mut s.ix);
+        }
+    })
+    .on_visibility(|s, visible, _| {
+        if !visible {
+            interactions::halt_in_flight_hold(&mut s.ix);
+        }
+    })
     .on_close(|s, _| {
+        interactions::halt_in_flight_hold(&mut s.ix);
         s.tray.set_portrait_visible(false, s.paused);
     })
     .on_ready(move |handle| {

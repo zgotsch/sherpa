@@ -63,6 +63,13 @@ wipe(Path("design/stills/r3/windows/settings-access.png"), "settings-access", (1
 ax_off = Path("design/stills/r3/windows/settings-access-ax-off.png")
 if ax_off.exists():
     wipe(ax_off, "settings-access-ax-off", (15, 16, 17))
+# Voice / Input surfaces — erase every element so fakes cannot coast on whole-image sim.
+voice = Path("design/stills/r3/windows/portrait-listening.png")
+if voice.exists():
+    wipe(voice, "voice-composer", (15, 16, 17))
+settings_input = Path("design/stills/r3/windows/settings-input.png")
+if settings_input.exists():
+    wipe(settings_input, "settings-input", (15, 16, 17))
 
 
 # 4) Light theme with invisible place (wash the whole place row to near-white).
@@ -160,6 +167,9 @@ mock_applied=design/stills/r3/windows/portrait-applied.png
 mock_access=design/stills/r3/windows/settings-access.png
 mock_access_ax_off=design/stills/r3/windows/settings-access-ax-off.png
 mock_replies=design/stills/r3/windows/settings.png
+mock_voice=design/stills/r3/windows/portrait-listening.png
+mock_settings_input=design/stills/r3/windows/settings-input.png
+fixture_settings_pre=design/stills/r3/windows/settings-input-pre-voice.png
 
 run_one blank-bg "$out/blank-bg.png" portrait-dark "$mock_dark" || fail=1
 run_one blank-black "$out/blank-black.png" portrait-dark "$mock_dark" || fail=1
@@ -177,6 +187,15 @@ if [[ -f "$out/applied-extra-notice.png" ]]; then
 fi
 if [[ -f "$out/applied-blank-shift.png" ]]; then
   run_one applied-blank-shift "$out/applied-blank-shift.png" applied "$mock_applied" || fail=1
+fi
+
+# Idle Watching portrait must not pass as voice-composer (Listening + Release to send).
+if [[ -f "$mock_voice" ]]; then
+  run_one idle-as-voice-composer "$mock_dark" voice-composer "$mock_voice" || fail=1
+fi
+# Pre-PR Settings Input ("Proposed. Voice is not in the build yet.") must fail hold_help.
+if [[ -f "$fixture_settings_pre" && -f "$mock_settings_input" ]]; then
+  run_one settings-input-pre-voice "$fixture_settings_pre" settings-input "$mock_settings_input" || fail=1
 fi
 
 # Every element erasure from metrics must FAIL the gate.
@@ -197,6 +216,12 @@ while IFS= read -r real; do
       ;;
     erase-settings-access-*)
       run_one "$base" "$real" settings-access "$mock_access" || fail=1
+      ;;
+    erase-voice-composer-*)
+      run_one "$base" "$real" voice-composer "$mock_voice" || fail=1
+      ;;
+    erase-settings-input-*)
+      run_one "$base" "$real" settings-input "$mock_settings_input" || fail=1
       ;;
   esac
 done < <(find "$out" -maxdepth 1 -name 'erase-*.png' | sort)

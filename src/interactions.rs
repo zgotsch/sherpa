@@ -249,6 +249,24 @@ pub fn abort_hold_start(state: &mut InteractionState, notice: impl Into<String>)
     state.voice_notice = Some(notice.into());
 }
 
+/// Pause / resign-key / hide: stop on-device STT and clear listening chrome.
+///
+/// Returns true when a hold was in flight (STT or listening UI). Callers that
+/// only stop TTS must also call this — otherwise the mic stays open.
+pub fn halt_in_flight_hold(state: &mut InteractionState) -> bool {
+    let stt_live = state.stt_active || crate::stt::is_listening();
+    let hold_live = state.listening || state.demo_preview || stt_live;
+    if stt_live {
+        let _ = crate::stt::stop_listening();
+    }
+    if hold_live {
+        // Quiet abort — pause/focus already surface Paused / Idle chrome.
+        abort_hold_start(state, "");
+        state.voice_notice = None;
+    }
+    hold_live
+}
+
 fn end_hold_ui(state: &mut InteractionState) -> bool {
     if state.listening || state.voice_notice.is_some() || !state.heard.is_empty() {
         state.listening = false;
@@ -800,6 +818,67 @@ mod tests {
         assert!(!state.listening);
         assert!(!state.stt_active);
         assert!(state.voice_notice.as_deref().is_some_and(|n| n.contains("Microphone")));
+    }
+
+    #[test]
+    fn pause_halts_in_flight_stt() {
+        // Fails if pause only stops TTS and leaves STT / Listening chrome armed.
+        crate::stt::install_for_test(Box::new(crate::stt::RecordingStt::new()));
+        let mut state = InteractionState::default();
+        assert_eq!(
+            begin_hold(
+                &mut state,
+                InputModality::VoiceAndTyping,
+                false,
+                false,
+                false
+            ),
+            HoldOutcome::StartStt
+        );
+        assert!(crate::stt::start_listening(Box::new(|_| {})).is_ok());
+        assert!(crate::stt::is_listening());
+        assert!(state.listening);
+        assert!(state.stt_active);
+
+        assert!(halt_in_flight_hold(&mut state));
+        assert!(
+            !crate::stt::is_listening(),
+            "pause must stop STT — mic must not stay open"
+        );
+        assert!(!state.listening, "Listening chrome must clear on pause");
+        assert!(!state.stt_active);
+        crate::stt::reset_for_test();
+    }
+
+    #[test]
+    fn resign_key_halts_in_flight_stt() {
+        // Same helper as App::on_focus(false) / hide / deactivate — fails if that path is removed.
+        crate::stt::install_for_test(Box::new(crate::stt::RecordingStt::new()));
+        let mut state = InteractionState::default();
+        assert_eq!(
+            begin_hold(
+                &mut state,
+                InputModality::VoiceAndTyping,
+                false,
+                false,
+                false
+            ),
+            HoldOutcome::StartStt
+        );
+        assert!(crate::stt::start_listening(Box::new(|_| {})).is_ok());
+        assert!(crate::stt::is_listening());
+
+        assert!(
+            halt_in_flight_hold(&mut state),
+            "resign-key path must see an in-flight hold"
+        );
+        assert!(
+            !crate::stt::is_listening(),
+            "resign-key / deactivate must stop STT (no key-up)"
+        );
+        assert!(!state.listening);
+        assert!(!state.stt_active);
+        crate::stt::reset_for_test();
     }
 
     fn ctx(pid: i32) -> JumpContext {

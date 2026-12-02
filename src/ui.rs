@@ -936,6 +936,8 @@ fn titlebar(s: &State, dark: bool, insets: ChromeInsets) -> El {
                         sync_privacy_from_toggles(s);
                         if s.paused {
                             crate::speech::speaker().stop();
+                            // Pause must stop in-flight hold — TTS alone leaves mic open.
+                            interactions::halt_in_flight_hold(&mut s.ix);
                         }
                     },
                 ))

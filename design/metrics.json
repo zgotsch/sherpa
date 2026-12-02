@@ -440,6 +440,16 @@
           ],
           "min": 92.0
         },
+        "listening_status": {
+          "rect_pt": [
+            198,
+            14,
+            50,
+            12
+          ],
+          "min": 90.0,
+          "require_ink": true
+        },
         "place": {
           "rect_pt": [
             0,
@@ -458,6 +468,16 @@
             40
           ],
           "min": 90.0,
+          "require_ink": true
+        },
+        "release_to_send": {
+          "rect_pt": [
+            204,
+            338,
+            92,
+            16
+          ],
+          "min": 94.0,
           "require_ink": true
         }
       },
@@ -653,6 +673,16 @@
             48
           ],
           "min": 88.0,
+          "require_ink": true
+        },
+        "hold_help": {
+          "rect_pt": [
+            248,
+            117,
+            148,
+            8
+          ],
+          "min": 92.0,
           "require_ink": true
         }
       },
