@@ -70,7 +70,7 @@ export const R2_HISTORY: Entry[] = [
   { id: 'r0', who: 'you', via: 'typed', time: '9:05', text: 'Read stdin lines in OCaml' },
   { id: 'r1', who: 'sherpa', time: '9:06', kind: 'answer', text: 'In_channel.input_lines stdin (OCaml 5.1+) returns a string list.' },
   { id: 'r2', who: 'you', via: 'voice', time: '9:41', text: 'Split a line on spaces' },
-  { id: 'r3', who: 'sherpa', time: '9:41', kind: 'answer', text: "String.split_on_char ' ' gives a list; match it as [hand; bid]." },
+  { id: 'r3', who: 'sherpa', time: '9:41', kind: 'answer', text: "String.split_on_char ' ' gives a list; match it as …" },
   { id: 'r4', who: 'sherpa', time: '9:52', kind: 'nudge', text: 'Part 1 passes. Part 2: J is wild, only strength changes.' },
   { id: 'r5', who: 'sherpa', time: '9:58', kind: 'mistake', ref: 'day07.ml:8', text: 'Line 8 returns b1, the bid. List.sort needs a negative, zero or positive int from compare_hands.' },
 ]

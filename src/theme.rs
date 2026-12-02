@@ -120,10 +120,11 @@ pub mod ty {
 /// macOS traffic-light colours for fidelity chrome (Stageshow stills paint these
 /// into the window bitmap; headless snaps do not get real OS lights).
 pub fn traffic_light_colors() -> (Color, Color, Color) {
+    // Approximate native macOS traffic-light sRGB (#FF5F57 / #FEBC2E / #28C840).
     (
-        oklch(0.68, 0.19, 25.0),  // close
-        oklch(0.84, 0.16, 85.0),  // minimize
-        oklch(0.78, 0.17, 145.0), // zoom
+        oklch(0.705, 0.187, 29.0),
+        oklch(0.84, 0.145, 85.0),
+        oklch(0.76, 0.175, 142.0),
     )
 }
 

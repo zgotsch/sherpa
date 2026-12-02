@@ -1,11 +1,8 @@
 #!/usr/bin/env python3
-"""Fidelity diff: tile kit-diff + geometry gates from design/metrics.json.
+"""Fidelity diff: tiles + per-element regions + geometry from design/metrics.json.
 
-similarity_pct = 100 * (1 - mean |mock - real| / 255) over RGB (whole image).
-Also reports per-tile similarity; any tile below tile_min fails.
-Geometry: real snap size must match metrics (or --expect-size) within 1px @2×.
-
-Negative tests (--negative blank|old): must FAIL the gate (exit 1).
+Whole-image mean similarity alone is not enough — a flat dark bg can clear 95%.
+Element regions with require_ink / per-region mins reject blanks and erasures.
 """
 
 from __future__ import annotations
@@ -74,16 +71,120 @@ def tile_scores(a: np.ndarray, b: np.ndarray, tiles: int) -> list[dict]:
 
 
 def load_metrics(root: Path) -> dict:
-    path = root / "design" / "metrics.json"
-    return json.loads(path.read_text())
+    return json.loads((root / "design" / "metrics.json").read_text())
 
 
-def geometry_ok(real: np.ndarray, expect_w_pt: float, expect_h_pt: float, scale: float = 2.0) -> tuple[bool, str]:
+def geometry_ok(
+    real: np.ndarray, expect_w_pt: float, expect_h_pt: float, scale: float = 2.0
+) -> tuple[bool, str]:
     rw, rh = real.shape[1], real.shape[0]
     ew, eh = int(round(expect_w_pt * scale)), int(round(expect_h_pt * scale))
-    # Allow 2px slack for odd rounding.
     ok = abs(rw - ew) <= 2 and abs(rh - eh) <= 2
     return ok, f"real={rw}x{rh}px expect={ew}x{eh}px ({expect_w_pt}x{expect_h_pt}pt @{scale}x)"
+
+
+def pt_rect_to_px(rect_pt: list[float], scale: float = 2.0) -> tuple[int, int, int, int]:
+    x, y, w, h = rect_pt
+    return (
+        int(round(x * scale)),
+        int(round(y * scale)),
+        int(round(w * scale)),
+        int(round(h * scale)),
+    )
+
+
+def ink_ratio(img: np.ndarray, dark_bg: bool = True) -> float:
+    """Fraction of pixels that look like UI ink (not flat background)."""
+    if img.size == 0:
+        return 0.0
+    lum = img.mean(axis=2)
+    if dark_bg:
+        return float((lum > 40.0).mean())
+    return float((lum < 215.0).mean())
+
+
+def crop(img: np.ndarray, x: int, y: int, w: int, h: int) -> np.ndarray:
+    H, W = img.shape[0], img.shape[1]
+    x0, y0 = max(0, x), max(0, y)
+    x1, y1 = min(W, x + w), min(H, y + h)
+    if x1 <= x0 or y1 <= y0:
+        return img[0:0, 0:0]
+    return img[y0:y1, x0:x1]
+
+
+def eval_elements(
+    mock: np.ndarray,
+    real: np.ndarray,
+    elements: dict,
+    default_min: float,
+    slack_pt: float,
+    scale: float = 2.0,
+) -> tuple[bool, list[dict]]:
+    reports = []
+    ok = True
+    slack_px = int(round(slack_pt * scale))
+    for name, spec in elements.items():
+        rect = spec.get("rect_pt")
+        if not rect or len(rect) != 4:
+            reports.append({"element": name, "ok": False, "error": "missing rect_pt"})
+            ok = False
+            continue
+        x, y, w, h = pt_rect_to_px(rect, scale)
+        # Position must exist inside both images (slack on size only).
+        if x < -slack_px or y < -slack_px:
+            reports.append({"element": name, "ok": False, "error": "out of position"})
+            ok = False
+            continue
+        if x + w > real.shape[1] + slack_px or y + h > real.shape[0] + slack_px:
+            reports.append(
+                {
+                    "element": name,
+                    "ok": False,
+                    "error": "missing/out of position",
+                    "rect_px": [x, y, w, h],
+                    "real_size": [real.shape[1], real.shape[0]],
+                }
+            )
+            ok = False
+            continue
+        m = crop(mock, x, y, w, h)
+        r = crop(real, x, y, w, h)
+        if m.size == 0 or r.size == 0 or m.shape != r.shape:
+            # Allow 1px shape mismatch by trimming.
+            hh = min(m.shape[0], r.shape[0]) if m.size and r.size else 0
+            ww = min(m.shape[1], r.shape[1]) if m.size and r.size else 0
+            if hh < 2 or ww < 2:
+                reports.append({"element": name, "ok": False, "error": "empty crop"})
+                ok = False
+                continue
+            m, r = m[:hh, :ww], r[:hh, :ww]
+        sim = mean_similarity(m, r)
+        min_sim = float(spec.get("min", default_min))
+        require_ink = bool(spec.get("require_ink", False))
+        dark_bg = bool(spec.get("dark_bg", True))
+        ink = ink_ratio(r, dark_bg=dark_bg)
+        ink_ok = (ink >= 0.01) if require_ink else True
+        # Flat erasure: real region nearly uniform while mock has structure.
+        mock_std = float(m.std())
+        real_std = float(r.std())
+        real_lum = float(r.mean())
+        washed = (not dark_bg) and mock_std > 8.0 and real_lum > 240.0 and real_std < 8.0
+        erased = (mock_std > 8.0 and real_std < 3.0) or washed
+        passed = sim >= min_sim and ink_ok and not erased
+        if not passed:
+            ok = False
+        reports.append(
+            {
+                "element": name,
+                "similarity_pct": round(sim, 3),
+                "min": min_sim,
+                "ink_ratio": round(ink, 4),
+                "require_ink": require_ink,
+                "erased": erased,
+                "ok": passed,
+            }
+        )
+    return ok, reports
 
 
 def main() -> int:
@@ -100,9 +201,8 @@ def main() -> int:
     ap.add_argument("--surface", default=None, help="metrics surface name for geometry")
     ap.add_argument(
         "--negative",
-        choices=("blank", "old"),
         default=None,
-        help="assert this pair MUST fail the gate",
+        help="assert this pair MUST fail the gate (any label)",
     )
     ap.add_argument("--repo-root", type=Path, default=None)
     args = ap.parse_args()
@@ -118,35 +218,33 @@ def main() -> int:
     tile_min = args.tile_min
     if tile_min is None:
         tile_min = float(fid.get("tile_similarity_min", sim_min - 3.0))
+    elem_min = float(fid.get("element_similarity_min", 90.0))
+    slack_pt = float(fid.get("element_slack_pt", 3.0))
 
     mock = load(args.mock)
     real = load(args.real)
 
     geo_pass = True
     geo_msg = "skipped"
+    sizes = fid.get("surface_size_pt", {})
     if args.expect_size:
         w_s, h_s = args.expect_size.lower().split("x", 1)
         geo_pass, geo_msg = geometry_ok(real, float(w_s), float(h_s))
-    elif args.surface:
-        # Portrait surfaces → 372 × content height from still windows; settings → 672.
-        if args.surface.startswith("settings"):
-            w = float(metrics["window"]["settings"]["w"])
-            # Height varies per pane; enforce width only.
-            rw = real.shape[1]
-            geo_pass = abs(rw - int(round(w * 2))) <= 2
-            geo_msg = f"settings width real={rw} expect={int(round(w * 2))}"
-        else:
-            w = float(metrics["window"]["portrait"]["w"])
-            # Content heights from crop script / gates.
-            heights = {
-                "portrait-dark": 375,
-                "portrait-light": 375,
-                "show-line": 375,
-                "voice-composer": 375,
-                "edit-request": 433,
-            }
-            h = float(heights.get(args.surface, 375))
-            geo_pass, geo_msg = geometry_ok(real, w, h)
+    elif args.surface and args.surface in sizes:
+        w, h = sizes[args.surface]
+        geo_pass, geo_msg = geometry_ok(real, float(w), float(h))
+    elif args.surface and args.surface.startswith("settings"):
+        w = float(metrics["window"]["settings"]["w"])
+        # Full size required when listed; otherwise width+known height map.
+        heights = {
+            "settings-coach": 232,
+            "settings-input": 172,
+            "settings-window": 260,
+            "settings-apps": 296,
+            "settings-access": 176,
+        }
+        h = float(heights.get(args.surface, metrics["window"]["settings"]["h"]))
+        geo_pass, geo_msg = geometry_ok(real, w, h)
 
     mock_a, real_a = align(mock, real, args.align)
     h, w = mock_a.shape[0], mock_a.shape[1]
@@ -155,6 +253,18 @@ def main() -> int:
     worst = min(t["similarity_pct"] for t in tiles) if tiles else sim
     d = np.abs(mock_a - real_a)
     off = 100.0 * float((d.max(axis=2) > 24).mean())
+
+    elem_pass = True
+    elem_reports: list[dict] = []
+    elements_root = fid.get("elements", {})
+    if args.surface and args.surface in elements_root:
+        elem_pass, elem_reports = eval_elements(
+            mock_a,
+            real_a,
+            elements_root[args.surface],
+            elem_min,
+            slack_pt,
+        )
 
     args.out.mkdir(parents=True, exist_ok=True)
     heat = np.clip(d.max(axis=2) * 4, 0, 255).astype(np.uint8)
@@ -166,9 +276,8 @@ def main() -> int:
     side[:, w + gap :] = real_a.astype(np.uint8)
     Image.fromarray(side).save(args.out / "side.png")
 
-    passed = sim >= sim_min and worst >= tile_min and geo_pass
+    passed = sim >= sim_min and worst >= tile_min and geo_pass and elem_pass
     if args.negative is not None:
-        # Negative fixtures must fail; success means the gate rejected them.
         rejected = not passed
         report = {
             "negative": args.negative,
@@ -176,6 +285,7 @@ def main() -> int:
             "similarity_pct": round(sim, 3),
             "worst_tile_pct": round(worst, 3),
             "geometry": geo_msg,
+            "elements": elem_reports,
             "pass": rejected,
         }
         (args.out / "report.json").write_text(json.dumps(report, indent=2) + "\n")
@@ -195,6 +305,8 @@ def main() -> int:
         "tile_similarity_min": tile_min,
         "geometry_ok": geo_pass,
         "geometry": geo_msg,
+        "elements_ok": elem_pass,
+        "elements": elem_reports,
         "pass": passed,
     }
     (args.out / "report.json").write_text(json.dumps(report, indent=2) + "\n")

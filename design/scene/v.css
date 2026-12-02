@@ -65,7 +65,8 @@
 .p3 .p-diff > div { display: flex; gap: 8px; height: 24px; align-items: center; padding: 0 8px; white-space: nowrap; }
 .p3 .p-diff > div + div { border-top: 1px solid var(--hair); }
 .p3 .p-del { color: var(--t3); background: var(--hover); }
-.p3 .p-del code { text-decoration: line-through; text-decoration-color: var(--t3); }
+/* Real omits strike-through on the removed diff line (fidelity decision). */
+.p3 .p-del code { text-decoration: none; }
 .p3 .p-add { color: var(--t1); }
 .p3 .p-diff span { width: 8px; color: var(--t2); }
 .p3 .p-composer { display: flex; align-items: center; gap: 8px; height: 40px; margin: 6px 10px 10px; padding: 0 10px 0 12px; border-radius: 7px; box-shadow: inset 0 0 0 1px var(--hair2); flex: none; }

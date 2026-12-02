@@ -19,16 +19,18 @@ PORTRAIT_H = {
     "portrait.png": 375,
     "portrait-light.png": 375,
     "portrait-listening.png": 375,
+    "portrait-show.png": 397,
     "portrait-edit.png": 433,
 }
 
-# Stage width 720, pad 24 → window 672. Heights = stage_h - top_pad - bottom_air.
+# Stage width 720, pad 24 → window 672. Heights match metrics.json surface_size_pt
+# (Window includes Appearance — do not crop it away).
 SETTINGS_H = {
-    "settings.png": 232,  # 362 - 24 - 106
-    "settings-apps.png": 296,  # 412 - 24 - 92
-    "settings-access.png": 176,  # 342 - 24 - 142
-    "settings-input.png": 172,  # 338 - 24 - 142
-    "settings-window.png": 172,
+    "settings.png": 232,
+    "settings-apps.png": 296,
+    "settings-access.png": 176,
+    "settings-input.png": 172,
+    "settings-window.png": 260,
 }
 
 

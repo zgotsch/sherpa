@@ -663,16 +663,16 @@ static CHEVRON_RIGHT_ICON: Icon = Icon {
 };
 
 fn pause_glyph(color: Color) -> El {
-    // Mock tool icons read thin; keep stroke light at 13pt.
-    icon(&PAUSE_ICON, 13.0)
+    // Match mock ~13–14pt weight; prior 0.72 scale read too faint/small.
+    icon(&PAUSE_ICON, 14.0)
         .color(color)
-        .icon_stroke_scale(0.72)
+        .icon_stroke_scale(0.92)
 }
 
 fn gear_glyph(color: Color) -> El {
-    icon(&GEAR_ICON, 13.0)
+    icon(&GEAR_ICON, 14.0)
         .color(color)
-        .icon_stroke_scale(0.72)
+        .icon_stroke_scale(0.88)
 }
 
 fn chevron_down(color: Color) -> El {
@@ -687,6 +687,7 @@ fn chevron_right(color: Color) -> El {
 
 /// Stageshow paints traffic lights into the window; headless snaps do not.
 fn fidelity_traffic_lights() -> El {
+    // Disclosed fixture: native-sized (12pt) macOS lights for headless snaps only.
     let (r, y, g) = theme::traffic_light_colors();
     row()
         .gap(8.0)
@@ -787,7 +788,9 @@ fn titlebar(s: &State, dark: bool, insets: ChromeInsets) -> El {
 
 fn place_row(s: &State, dark: bool) -> El {
     let t = theme::get(dark);
-    let place_w = 220.0;
+    // Underline tracks the value text (~0.55em per char for Inter 13), not a fixed 220pt slab.
+    let place_chars = s.place_edit.text.chars().count().max(1) as f32;
+    let place_w = (place_chars * 7.2).clamp(48.0, 280.0);
     row()
         .w_full()
         .h(32.0)
@@ -848,7 +851,8 @@ fn thread_panel(s: &State, dark: bool) -> El {
         s.notice.as_deref(),
         s.paused,
     );
-    let mut thread = col().w_full().grow(1.0).pt(6.0).pb(4.0);
+    // Mock thread sits ~2px higher; trim top padding.
+    let mut thread = col().w_full().grow(1.0).pt(4.0).pb(4.0);
 
     if vm.earlier_hidden > 0 {
         let n = vm.earlier_hidden;
@@ -997,8 +1001,8 @@ fn action_chip_with_key(
         row_el = row_el.child(kbd_chip_on(k, dark, filled));
     }
     let chip = if filled {
-        // Match mock Allow height (~24) — avoid a tall filled slab.
-        el().h(24.0).px(8.0).radius(5.0).fill(t.t1)
+        // Match mock `.p-allow` height (26).
+        el().h(26.0).px(9.0).radius(6.0).fill(t.t1)
     } else {
         el().h(24.0).px(6.0).radius(5.0)
     };
@@ -1011,19 +1015,13 @@ fn action_chip_with_key(
 
 fn tag_chip(label: &str, dark: bool) -> El {
     let t = theme::get(dark);
-    // Mock `.p-tag`: 11.5 Inter + line chevron — never mono + filled ▾.
+    // Mock `.p-tag` for Edit request is Inter only (no chevron). Mistake uses mistake_tag_button.
     el().h(20.0)
         .px(7.0)
         .radius(4.0)
         .border(1.0, t.hair2)
         .center_y()
-        .child(
-            row()
-                .gap(4.0)
-                .center_y()
-                .child(text(label).font(ty::TAG).color(t.t1))
-                .child(chevron_down(t.t2)),
-        )
+        .child(text(label).font(ty::TAG).color(t.t1))
 }
 
 fn mistake_tag_button(dark: bool) -> El {
@@ -1196,30 +1194,32 @@ fn open_card_panel(s: &State, card: &OpenCard, dark: bool) -> El {
                         ),
                 )
                 .child(
-                    // Mock wraps as ~2 BODY lines with an inline mono chip mid-sentence.
-                    row()
+                    // Match mock <p> flow: chip + "so …" stay a wrap unit; rest continues.
+                    col()
                         .w_full()
-                        .gap(4.0)
-                        .center_y()
-                        .flex_wrap()
-                        .child(text("Change the branch to return").font(ty::BODY).color(t.t1))
-                        .child(inline_code_chip("compare s1 s2", dark))
+                        .gap(0.0)
                         .child(
-                            text("so List.sort gets an int. This edits line 8 only.")
-                                .font(ty::BODY)
-                                .color(t.t1)
-                                .grow(1.0)
-                                .min_w(140.0)
-                                .wrap(),
+                            row()
+                                .w_full()
+                                .gap(4.0)
+                                .center_y()
+                                .flex_wrap()
+                                .child(text("Change the branch to return").font(ty::BODY).color(t.t1))
+                                .child(inline_code_chip("compare s1 s2", dark))
+                                .child(
+                                    text("so List.sort gets an int. This edits line 8 only.")
+                                        .font(ty::BODY)
+                                        .color(t.t1),
+                                ),
                         ),
                 )
                 .child(diff_box(&proposal.before, &proposal.after, dark))
                 .child(
                     row()
                         .w_full()
+                        .h(24.0)
                         .gap(4.0)
                         .center_y()
-                        .ml(-6.0)
                         .child(action_chip_with_key(
                             "Allow",
                             Some("⌘↵"),
@@ -1235,7 +1235,17 @@ fn open_card_panel(s: &State, card: &OpenCard, dark: bool) -> El {
                             action_dismiss_or_decline,
                         ))
                         .child(el().grow(1.0))
-                        .child(action_chip("Show line", dark, action_show_line)),
+                        .child(
+                            el().h(24.0)
+                                .px(6.0)
+                                .radius(5.0)
+                                .center()
+                                .role("button")
+                                .label("Show line")
+                                .focusable(true)
+                                .on_press(action_show_line)
+                                .child(text("Show line").font(ty::META).color(t.t2)),
+                        ),
                 );
             if let Some(note) = allow_note.as_deref() {
                 open_col = open_col.child(muted_line(note, t.t3));
@@ -1462,7 +1472,7 @@ pub fn scene_edit_request(s: &mut State) {
         },
         HistoryEntry {
             context: "Zed".into(),
-            body: "String.split_on_char ' ' gives a list; match it as [hand; bid].".into(),
+            body: "String.split_on_char ' ' gives a list; match it as …".into(),
             attention: false,
         },
         HistoryEntry {
@@ -1487,14 +1497,25 @@ pub fn scene_edit_request(s: &mut State) {
     });
 }
 
-/// Headless `--scene show-line` still: open Mistake comment + one honesty line under actions.
+/// Headless `--scene show-line` still: Mistake card + “2 earlier” + editor honesty notice.
 pub fn scene_show_line(s: &mut State) {
     s.privacy = PrivacyStatus::Watching;
     s.last_frontmost = Some("Zed".into());
     s.notice = None;
     s.place_edit = TextEdit::new("Day 7 · part 2, J as joker");
     s.place_user_set = true;
+    // Same density as populated → “2 earlier” with 3 visible one-liners under the open card.
     s.history = vec![
+        HistoryEntry {
+            context: "Ask".into(),
+            body: "You asked: Read stdin lines in OCaml".into(),
+            attention: false,
+        },
+        HistoryEntry {
+            context: "Zed".into(),
+            body: "In_channel.input_lines stdin (OCaml 5.1+) returns a string list.".into(),
+            attention: false,
+        },
         HistoryEntry {
             context: "Ask".into(),
             body: "You asked: Split a line on spaces".into(),
@@ -1502,7 +1523,7 @@ pub fn scene_show_line(s: &mut State) {
         },
         HistoryEntry {
             context: "Zed".into(),
-            body: "String.split_on_char ' ' gives a list; match it as [hand; bid].".into(),
+            body: "String.split_on_char ' ' gives a list; match it as …".into(),
             attention: false,
         },
         HistoryEntry {
@@ -1523,7 +1544,10 @@ pub fn scene_show_line(s: &mut State) {
     );
     scene_attach_mistake_ref(&mut s.ix);
     let _ = interactions::show_line(&mut s.ix, editor_bridge::bridge());
-    // One honesty line under the card actions — not a duplicate full-width slab.
+    // Honesty lives on jump_notice under the card actions (not a duplicate slab).
+    if s.ix.jump_notice.is_none() {
+        s.ix.jump_notice = Some(editor_bridge::EDITOR_NOT_CONNECTED.into());
+    }
     s.notice = None;
 }
 
@@ -1552,7 +1576,7 @@ pub fn scene_populated(s: &mut State) {
         },
         HistoryEntry {
             context: "Zed".into(),
-            body: "String.split_on_char ' ' gives a list; match it as [hand; bid].".into(),
+            body: "String.split_on_char ' ' gives a list; match it as …".into(),
             attention: false,
         },
         HistoryEntry {

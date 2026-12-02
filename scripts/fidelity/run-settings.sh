@@ -23,14 +23,12 @@ capture() {
   cargo run --quiet -- --window settings --snap "$dest" --size "$size" --settle "$section"
 }
 
-# Heights from design/stills/r3/*.gate.txt air (stage − pads).
-# Coach uses a slightly taller snap so the third radio is not clipped.
-capture coach "$out/settings-coach.png" 672x260
+# Heights from metrics.json surface_size_pt (full WxH enforced by diff.py).
+capture coach "$out/settings-coach.png" 672x232
 capture input "$out/settings-input.png" 672x172
-# Mock window still is 172pt (Always on top + Position); taller snaps reveal Appearance.
-capture window "$out/settings-window.png" 672x172
+capture window "$out/settings-window.png" 672x260
 capture apps "$out/settings-apps.png" 672x296
-capture access "$out/settings-access.png" 672x200
+capture access "$out/settings-access.png" 672x176
 
 surfaces="settings-coach|design/stills/r3/windows/settings.png
 settings-input|design/stills/r3/windows/settings-input.png

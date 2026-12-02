@@ -716,18 +716,22 @@ fn access_pane(s: &SettingsState, dark: bool) -> El {
         false,
     ));
 
-    // Keep a secure draft for Replace → Save without a tall text field in the still.
-    pane = pane.child(
-        text_input(&s.api_key_draft, ty::BODY)
-            .key("settings-api-key")
-            .single_line()
-            .secure()
-            .w_full()
-            .h(0.0)
-            .placeholder("sk-…", t.t3)
-            .label("OpenAI API key")
-            .on_edit(|s: &mut SettingsState| &mut s.api_key_draft),
-    );
+    // Only mount the secure field while editing — a zero-height input still leaked "sk-…".
+    if !s.api_key_draft.text.trim().is_empty()
+        || s.api_key_status.to_ascii_lowercase().contains("paste")
+    {
+        pane = pane.child(
+            text_input(&s.api_key_draft, ty::BODY)
+                .key("settings-api-key")
+                .single_line()
+                .secure()
+                .w_full()
+                .h(28.0)
+                .placeholder("sk-…", t.t3)
+                .label("OpenAI API key")
+                .on_edit(|s: &mut SettingsState| &mut s.api_key_draft),
+        );
+    }
 
     pane = pane.child(settings_row(
         "Screen Recording",
@@ -737,13 +741,23 @@ fn access_pane(s: &SettingsState, dark: bool) -> El {
             .gap(8.0)
             .center_y()
             .child(
-                text(if screen_ok {
-                    "Allowed"
-                } else {
-                    access.screen_status.as_str()
-                })
-                .font(ty::META)
-                .color(if screen_ok { t.t2 } else { t.you }),
+                row()
+                    .gap(6.0)
+                    .center_y()
+                    .child(
+                        text(if screen_ok { "✓" } else { "⚠" })
+                            .font(ty::META)
+                            .color(if screen_ok { t.t2 } else { t.you }),
+                    )
+                    .child(
+                        text(if screen_ok {
+                            "Allowed"
+                        } else {
+                            access.screen_status.as_str()
+                        })
+                        .font(ty::META)
+                        .color(if screen_ok { t.t2 } else { t.you }),
+                    ),
             )
             .child(action_chip("Recheck", dark, |s| {
                 refresh_access(s);
@@ -759,12 +773,19 @@ fn access_pane(s: &SettingsState, dark: bool) -> El {
             row()
                 .gap(8.0)
                 .center_y()
-                .child(text("Not allowed").font(ty::META).color(t.you))
+                .child(
+                    row()
+                        .gap(6.0)
+                        .center_y()
+                        .child(text("⚠").font(ty::META).color(t.you))
+                        .child(text("Not allowed").font(ty::META).color(t.you)),
+                )
                 .child(action_chip("Open System Settings", dark, |_| {
                     capture::open_screen_recording_settings();
                 })),
             true,
         ));
+        // Footer tip matches mock only when present; Access still omits it.
         if !s.mic_fix.is_empty() {
             pane = pane.child(meta(s.mic_fix.as_str(), t.t3));
         }
@@ -892,9 +913,8 @@ fn window_pane(s: &SettingsState, dark: bool) -> El {
     let appearance = appearance_view_model(&s.prefs);
     let position = s.prefs.window_position;
     let always_on_top = s.prefs.always_on_top;
-    // Mock Window still is Always on top + Position only. Keep Appearance in the
-    // live app, but omit it under SHERPA_FIDELITY_CHROME so mock-height snaps match.
-    let mut pane = col()
+    // Window pane always shows Always on top + Position + Appearance (no chrome gating).
+    col()
         .w_full()
         .child(settings_row(
             "Always on top",
@@ -913,9 +933,8 @@ fn window_pane(s: &SettingsState, dark: bool) -> El {
             dark,
             position_grid(position, dark),
             true,
-        ));
-    if !theme::fidelity_chrome() {
-        pane = pane.child(settings_row(
+        ))
+        .child(settings_row(
             "Appearance",
             Some("Dark, Light, or follow macOS."),
             dark,
@@ -928,9 +947,7 @@ fn window_pane(s: &SettingsState, dark: bool) -> El {
                 ],
             ),
             true,
-        ));
-    }
-    pane
+        ))
 }
 
 fn appearance_chip(value: Appearance, selected: Appearance, dark: bool) -> El {
@@ -1155,7 +1172,7 @@ pub fn attach(
                     s.prefs.interrupt_level = InterruptLevel::AlsoWhenIErr;
                 }
                 SettingsSection::Access => {
-                    // Match Access still: key present, screen allowed, mic not.
+                    // Match Access still: key present, screen allowed, mic not (no footer tip).
                     s.prefs.input_modality = InputModality::VoiceAndTyping;
                     s.api_key_present = true;
                     s.api_key_source = Some(ApiKeySource::Keychain);
@@ -1163,8 +1180,7 @@ pub fn attach(
                     s.screen_status = "Screen Recording: on".into();
                     s.screen_fix.clear();
                     s.mic_status = "Not allowed".into();
-                    s.mic_fix =
-                        "Privacy & Security › Microphone › turn on Sherpa".into();
+                    s.mic_fix.clear();
                 }
                 _ => {}
             }

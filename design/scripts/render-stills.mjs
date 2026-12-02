@@ -30,17 +30,19 @@ if (!url) {
 }
 
 const shots = [
-  { name: "portrait", select: '[data-still="portrait"]' },
-  { name: "portrait-light", select: '[data-still="portrait-light"]', dark: false },
-  { name: "portrait-edit", select: '[data-still="portrait-edit"]' },
-  { name: "portrait-listening", select: '[data-still="portrait-listening"]' },
-  { name: "settings", select: '[data-still="settings"]' },
-  { name: "settings-input", select: '[data-still="settings-input"]' },
-  { name: "settings-window", select: '[data-still="settings-window"]' },
-  { name: "settings-access", select: '[data-still="settings-access"]' },
-  { name: "settings-apps", select: '[data-still="settings-apps"]' },
-  { name: "ring", select: '[data-still="ring"]' },
-  { name: "status", select: '[data-still="status"]' },
+  { name: "portrait", select: '[data-still="portrait"]', width: 420 },
+  { name: "portrait-light", select: '[data-still="portrait-light"]', dark: false, width: 420 },
+  { name: "portrait-edit", select: '[data-still="portrait-edit"]', width: 420 },
+  { name: "portrait-listening", select: '[data-still="portrait-listening"]', width: 420 },
+  { name: "portrait-show", select: '[data-still="portrait-show"]', width: 420 },
+  // Settings stages are 720pt wide — film at stage width so ss-window stays 672pt.
+  { name: "settings", select: '[data-still="settings"]', width: 760 },
+  { name: "settings-input", select: '[data-still="settings-input"]', width: 760 },
+  { name: "settings-window", select: '[data-still="settings-window"]', width: 760 },
+  { name: "settings-access", select: '[data-still="settings-access"]', width: 760 },
+  { name: "settings-apps", select: '[data-still="settings-apps"]', width: 760 },
+  { name: "ring", select: '[data-still="ring"]', width: 920 },
+  { name: "status", select: '[data-still="status"]', width: 540 },
 ];
 
 fs.mkdirSync(outDir, { recursive: true });
@@ -55,7 +57,7 @@ for (const shot of shots) {
     "--out",
     out,
     "--width",
-    "420",
+    String(shot.width ?? 420),
     "--select",
     shot.select,
   ];

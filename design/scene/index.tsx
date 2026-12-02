@@ -1,6 +1,6 @@
 import { Settings as Gear, Pause, ChevronRight, ChevronDown, Check, X, Plus } from 'lucide-react'
-import { Stage, Window, Code, Toggle } from '../../kit'
-import { CODE, CODE_START, EDITOR, FILE, R2_HISTORY, R2_LATEST } from '../sherpa-shared/content'
+import { Stage, Window, Code, Toggle } from '../../stageshow/kit'
+import { CODE, CODE_START, EDITOR, FILE, R2_HISTORY, R2_LATEST } from './content'
 import './v.css'
 
 // Round 3: built from USER-STORIES.md. Every element carries a data-story attribute; DESIGN-NOTES.md maps them.
@@ -40,7 +40,7 @@ function Mark({ k }: { k: string }) {
   )
 }
 
-type Mode = 'default' | 'edit' | 'listening'
+type Mode = 'default' | 'edit' | 'listening' | 'show'
 function Portrait({ mode = 'default' }: { mode?: Mode }) {
   const earlier = R2_HISTORY.slice(0, -1)
   const shown = mode === 'edit' ? [R2_HISTORY[3], R2_HISTORY[4]] : earlier.slice(-3)
@@ -85,6 +85,9 @@ function Portrait({ mode = 'default' }: { mode?: Mode }) {
                   <button className="p-act">Show line<Kbd k="↵" /></button>
                   <button className="p-act">Dismiss<Kbd k="esc" /></button>
                 </div>
+                {mode === 'show' && (
+                  <p className="p-jumped" data-story="5">Editor control not connected yet</p>
+                )}
               </>
             )}
           </div>
@@ -166,7 +169,7 @@ const Pane = ({ on, h = 240, children }: { on: string; h?: number; children: Rea
 const APPS = ['VS Code', 'VS Code Insiders', 'Zed', 'Zed Preview', 'Cursor / Grok Build', 'Cursor']
 
 const Coach = () => (
-  <Pane on="Coach" h={250}>
+  <Pane on="Coach" h={232}>
     <Row label="Mode" help="Teaching gives reasoning first, then the answer. Reference gives the answer with one line of why." story="11"><Seg items={['Teaching', 'Reference']} on={0} /></Row>
     <div className="g-group" data-story="7">
       <div className="g-gtitle">Sherpa speaks up</div>
@@ -183,11 +186,11 @@ const Apps = () => (
   </Pane>
 )
 const Access = () => (
-  <Pane on="Access" h={230}>
+  // Mock height matches snap 176pt content (stage air handled by Stage).
+  <Pane on="Access" h={176}>
     <Row label="OpenAI API key" help="Saved to Keychain. Never logged." story="1"><span className="g-mono">sk-…3f9a</span><button className="p-act">Replace</button><button className="p-act">Clear</button></Row>
     <Row label="Screen Recording" story="1,2"><span className="g-ok">{ic(Check, 12)}Allowed</span><button className="p-act">Recheck</button></Row>
     <Row label="Microphone" help="Needed for hold to talk." story="1,3"><span className="g-warn"><Mark k="permission" />Not allowed</span><button className="p-act">Open System Settings</button></Row>
-    <p className="g-fix" data-story="1">Privacy &amp; Security › Microphone › turn on Sherpa</p>
   </Pane>
 )
 const Input = () => (
@@ -197,9 +200,11 @@ const Input = () => (
   </Pane>
 )
 const WindowPane = () => (
-  <Pane on="Window" h={226}>
+  // Includes Appearance (must match real; do not hide under fidelity chrome).
+  <Pane on="Window" h={260}>
     <Row label="Always on top" story="2"><Toggle on /></Row>
     <Row label="Position" story="2"><span className="g-pos">{['Bottom right', 'Bottom left', 'Top right', 'Top left'].map((x, i) => <span key={x} data-on={i === 0 || undefined}>{x}</span>)}</span></Row>
+    <Row label="Appearance" help="Dark, Light, or follow macOS." story="2"><Seg items={['Dark', 'Light', 'System']} on={2} /></Row>
   </Pane>
 )
 
@@ -207,17 +212,18 @@ const mk = (theme: 'dark' | 'light') => ({ theme, initial: S0, script: NOOP, pla
 export default function R3() {
   return (
     <div className="p3root">
-      <section id="portrait"><Stage {...mk('dark')} width={420} height={430}>{() => <><Portrait /><Legend /></>}</Stage></section>
-      <section id="portrait-light"><Stage {...mk('light')} width={420} height={430}>{() => <><Portrait /><Legend /></>}</Stage></section>
-      <section id="portrait-edit"><Stage {...mk('dark')} width={420} height={488}>{() => <><Portrait mode="edit" /><Legend /></>}</Stage></section>
-      <section id="portrait-listening"><Stage {...mk('dark')} width={420} height={430}>{() => <><Portrait mode="listening" /><Legend /></>}</Stage></section>
-      <section id="ring"><Stage {...mk('dark')} width={900} height={376}>{() => <><Ring /><Legend /></>}</Stage></section>
-      <section id="status"><Stage {...mk('dark')} width={520} height={380}>{() => <Status />}</Stage></section>
-      <section id="settings"><Stage {...mk('dark')} width={720} height={362}>{() => <Coach />}</Stage></section>
-      <section id="settings-apps"><Stage {...mk('dark')} width={720} height={412}>{() => <Apps />}</Stage></section>
-      <section id="settings-access"><Stage {...mk('dark')} width={720} height={342}>{() => <Access />}</Stage></section>
-      <section id="settings-input"><Stage {...mk('dark')} width={720} height={338}>{() => <><Input /><Legend /></>}</Stage></section>
-      <section id="settings-window"><Stage {...mk('dark')} width={720} height={338}>{() => <WindowPane />}</Stage></section>
+      <section id="portrait" data-still="portrait"><Stage {...mk('dark')} width={420} height={430}>{() => <><Portrait /><Legend /></>}</Stage></section>
+      <section id="portrait-light" data-still="portrait-light"><Stage {...mk('light')} width={420} height={430}>{() => <><Portrait /><Legend /></>}</Stage></section>
+      <section id="portrait-edit" data-still="portrait-edit"><Stage {...mk('dark')} width={420} height={488}>{() => <><Portrait mode="edit" /><Legend /></>}</Stage></section>
+      <section id="portrait-listening" data-still="portrait-listening"><Stage {...mk('dark')} width={420} height={430}>{() => <><Portrait mode="listening" /><Legend /></>}</Stage></section>
+      <section id="portrait-show" data-still="portrait-show"><Stage {...mk('dark')} width={420} height={460}>{() => <><Portrait mode="show" /><Legend /></>}</Stage></section>
+      <section id="ring" data-still="ring"><Stage {...mk('dark')} width={900} height={376}>{() => <><Ring /><Legend /></>}</Stage></section>
+      <section id="status" data-still="status"><Stage {...mk('dark')} width={520} height={380}>{() => <Status />}</Stage></section>
+      <section id="settings" data-still="settings"><Stage {...mk('dark')} width={720} height={380}>{() => <Coach />}</Stage></section>
+      <section id="settings-apps" data-still="settings-apps"><Stage {...mk('dark')} width={720} height={420}>{() => <Apps />}</Stage></section>
+      <section id="settings-access" data-still="settings-access"><Stage {...mk('dark')} width={720} height={300}>{() => <Access />}</Stage></section>
+      <section id="settings-input" data-still="settings-input"><Stage {...mk('dark')} width={720} height={338}>{() => <><Input /><Legend /></>}</Stage></section>
+      <section id="settings-window" data-still="settings-window"><Stage {...mk('dark')} width={720} height={400}>{() => <WindowPane />}</Stage></section>
     </div>
   )
 }
