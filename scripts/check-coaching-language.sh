@@ -14,7 +14,7 @@ fi
 
 export SHERPA_COACH_LINT_ROOT="$root"
 python3 - <<'PY'
-import os, re, subprocess, sys, tempfile
+import os, re, subprocess, sys
 from pathlib import Path
 
 root = Path(os.environ["SHERPA_COACH_LINT_ROOT"])
@@ -34,6 +34,21 @@ MASKS = [
     (re.compile(r"(?<![A-Za-z0-9_])coach::"), "§A_PATH§::"),
 ]
 
+# Phrases that must each make scan() fail (CI self-test matrix).
+INJECTION_MATRIX = [
+    "Your AI Coach.",
+    "coached by Sherpa",
+    "coaching",
+    "tutoring",
+    "teaching",
+    "pair-coach",
+    "Tutor",
+    "MENTOR",
+    "student",
+]
+
+PROBE_REL = "harness/pi-durable/test/_coaching_language_probe.txt"
+
 
 def mask_line(line: str) -> str:
     out = line
@@ -42,7 +57,7 @@ def mask_line(line: str) -> str:
     return out
 
 
-SKIP_FILES = {
+DEFERRED_FILES = {
     "src/coach.rs",
     "harness/pi-durable/src/coach-extension.mjs",
     "scripts/check-coaching-language.sh",
@@ -50,7 +65,7 @@ SKIP_FILES = {
 
 
 def should_skip(rel: str) -> bool:
-    if rel in SKIP_FILES:
+    if rel in DEFERRED_FILES:
         return True
     if any(p in rel for p in ("/node_modules/", "/target/", "/data/")):
         return True
@@ -64,18 +79,48 @@ def git_files(tree: str) -> list[str]:
     return [ln for ln in out.splitlines() if ln]
 
 
-def self_test() -> None:
-    with tempfile.NamedTemporaryFile("w", suffix=".txt", delete=False) as f:
-        f.write("this line has a coach leftover\n")
-        path = f.name
-    try:
-        text = Path(path).read_text()
-        if not pattern.search(mask_line(text)):
-            print("coaching-language: self-test did not catch injected 'coach'", file=sys.stderr)
-            sys.exit(1)
-    finally:
-        Path(path).unlink(missing_ok=True)
-    print("ok: self-test inject fails as required")
+def parse_rg_hit(hit: str, known_rel: str) -> tuple[str, str, str] | None:
+    """Parse path:line:content. rg -n on a single file drops path unless -H."""
+    if known_rel and hit.startswith(f"{known_rel}:"):
+        rest = hit[len(known_rel) + 1 :]
+        line_no, sep, line = rest.partition(":")
+        if not sep or not line_no.isdigit():
+            return None
+        return known_rel, line_no, line
+    parts = hit.split(":", 2)
+    if len(parts) == 3 and parts[1].isdigit():
+        return parts[0], parts[1], parts[2]
+    # line:content only — recover using the path we passed to rg.
+    if len(parts) == 2 and parts[0].isdigit():
+        return known_rel, parts[0], parts[1]
+    return None
+
+
+def scan_file(rel: str) -> list[str]:
+    """Return violation lines for one relative path. Always pass -H for path:line:content."""
+    path = root / rel
+    if not path.is_file():
+        return []
+    r = subprocess.run(
+        ["rg", "-H", "-n", "-i", "--pcre2", pattern.pattern, "--", rel],
+        cwd=root,
+        capture_output=True,
+        text=True,
+    )
+    if r.returncode not in (0, 1):
+        print(r.stderr, file=sys.stderr)
+        raise RuntimeError(f"rg failed on {rel}")
+    if r.returncode == 1 or not r.stdout:
+        return []
+    hits: list[str] = []
+    for raw in r.stdout.splitlines():
+        parsed = parse_rg_hit(raw, rel)
+        if not parsed:
+            continue
+        file_rel, line_no, line = parsed
+        if pattern.search(mask_line(line)):
+            hits.append(f"coaching-language: {file_rel}:{line_no}:{line}")
+    return hits
 
 
 def scan(tree: str) -> int:
@@ -83,31 +128,47 @@ def scan(tree: str) -> int:
     for rel in git_files(tree):
         if should_skip(rel):
             continue
-        path = root / rel
-        if not path.is_file():
-            continue
-        # Use relative path so rg -n lines are rel:line:content (no abs-path colons).
-        r = subprocess.run(
-            ["rg", "-n", "-i", "--pcre2", pattern.pattern, "--", rel],
-            cwd=root,
-            capture_output=True,
-            text=True,
-        )
-        if r.returncode not in (0, 1):
-            print(r.stderr, file=sys.stderr)
-            return 1
-        if r.returncode == 1 or not r.stdout:
-            continue
-        for hit in r.stdout.splitlines():
-            # rel:line:content
-            parts = hit.split(":", 2)
-            if len(parts) < 3:
-                continue
-            _p, line_no, line = parts
-            if pattern.search(mask_line(line)):
-                print(f"coaching-language: {rel}:{line_no}:{line}")
-                fail = 1
+        for msg in scan_file(rel):
+            print(msg)
+            fail = 1
     return fail
+
+
+def _git_add(rel: str) -> None:
+    subprocess.check_call(["git", "add", "-f", "--", rel], cwd=root)
+
+
+def _git_unstage_and_remove(rel: str) -> None:
+    probe = root / rel
+    subprocess.run(
+        ["git", "rm", "-f", "--cached", "--", rel],
+        cwd=root,
+        capture_output=True,
+    )
+    if probe.exists():
+        probe.unlink()
+
+
+def self_test() -> None:
+    """Inject banned phrases into a tracked harness path; scan() must fail each one."""
+    probe = root / PROBE_REL
+    probe.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        for phrase in INJECTION_MATRIX:
+            probe.write_text(f"lint-probe: {phrase}\n", encoding="utf-8")
+            _git_add(PROBE_REL)
+            # Must exercise scan() over harness/ (not a private regex-only check).
+            rc = scan("harness")
+            if rc == 0:
+                print(
+                    f"coaching-language: self-test scan() stayed clean after injecting {phrase!r}",
+                    file=sys.stderr,
+                )
+                sys.exit(1)
+            print(f"ok: self-test scan() failed on {phrase!r}")
+    finally:
+        _git_unstage_and_remove(PROBE_REL)
+    print("ok: self-test injection matrix failed as required")
 
 
 self_test()

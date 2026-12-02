@@ -20,10 +20,9 @@ import { createCodemodeExtension } from "@earendil-works/pi-durable/codemode";
 import { CodemodeSandbox } from "@earendil-works/pi-codemode";
 import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
 
-import { normalizeReplyMode } from "./classify.mjs";
 import { DecideTurn, SherpaDecide } from "./coach-extension.mjs";
-import { applyForceSpeakOverride } from "./force_speak.mjs";
 import { createRequestHandler } from "./http_routes.mjs";
+import { createHandleTurn } from "./turn.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, "..");
@@ -74,91 +73,31 @@ const root = await harness.root(context, {
 
 console.log(`sherpa-pi-durable: harness open (sqlite ${SQLITE})`);
 
-async function handleTurn(body) {
-  const apiKey = body.openai_api_key || process.env.OPENAI_API_KEY;
-  if (!apiKey) throw new Error("missing openai_api_key");
-  const image = body.image_data_url;
-  const app = body.app_label || "editor";
-  const title = body.window_title || null;
-  const forceSpeak = Boolean(body.force_speak);
-  const userQuestion =
-    typeof body.user_question === "string" && body.user_question.trim()
-      ? body.user_question.trim()
-      : null;
-  const yourPlace =
-    typeof body.your_place === "string" && body.your_place.trim()
-      ? body.your_place.trim()
-      : null;
-  const replyMode = normalizeReplyMode(body.coach_mode);
-  if (!image) throw new Error("missing image_data_url");
-
-  if (!process.env.OPENAI_API_KEY) {
-    process.env.OPENAI_API_KEY = apiKey;
-  }
-
-  console.log(
-    `sherpa-pi-durable: turn app=${app} title=${title ?? "-"} force_speak=${forceSpeak}` +
-      ` ask=${userQuestion ? "yes" : "no"} place=${yourPlace ? "yes" : "no"} mode=${replyMode}`,
-  );
-
-  const input = {
-    image_data_url: image,
-    app_label: app,
-    openai_api_key: apiKey,
-    force_speak: forceSpeak,
-    coach_mode: replyMode,
-    ...(title ? { window_title: title } : {}),
-    ...(userQuestion ? { user_question: userQuestion } : {}),
-    ...(yourPlace ? { your_place: yourPlace } : {}),
-  };
-
-  const taskId = await root.commit(
-    (tx) =>
-      tx.createTask(DecideTurn, input, {
-        ownership: { kind: "conversation" },
-      }),
-    context,
-  );
-
-  const settled = await harness.waitForTask(taskId, context);
-  const outcome = settled.state.outcome;
-  if (!outcome || outcome.status !== "completed") {
-    throw new Error(
-      `decide-turn ${outcome?.status || "unknown"}: ${
-        outcome?.error?.message || outcome?.reason || "no result"
-      }`,
+const handleTurn = createHandleTurn({
+  async executeTurn(input) {
+    const taskId = await root.commit(
+      (tx) =>
+        tx.createTask(DecideTurn, input, {
+          ownership: { kind: "conversation" },
+        }),
+      context,
     );
-  }
-
-  let { gate, commentary } = outcome.result;
-  const before = gate;
-  gate = applyForceSpeakOverride(gate, forceSpeak);
-  if (forceSpeak && before && !before.speak && gate?.speak) {
-    console.log(
-      `sherpa-pi-durable: force_speak overriding Skip (${before.reason || before.situation})`,
-    );
-    // Need commentary if classify skipped the comment phase.
-    if (!commentary) {
-      const { runCommentaryResponses } = await import("./openai.mjs");
-      commentary = await runCommentaryResponses(
-        apiKey,
-        image,
-        app,
-        gate.situation,
-        true,
-        Boolean(gate.highlight),
-        userQuestion,
-        yourPlace,
-        replyMode,
+    const settled = await harness.waitForTask(taskId, context);
+    const outcome = settled.state.outcome;
+    if (!outcome || outcome.status !== "completed") {
+      throw new Error(
+        `decide-turn ${outcome?.status || "unknown"}: ${
+          outcome?.error?.message || outcome?.reason || "no result"
+        }`,
       );
     }
-  }
-  console.log(
-    `sherpa-pi-durable: result speak=${gate?.speak} situation=${gate?.situation} ` +
-      `commentary=${commentary ? "yes" : "no"}`,
-  );
-  return { gate, commentary };
-}
+    return outcome.result;
+  },
+  async runCommentary(...args) {
+    const { runCommentaryResponses } = await import("./openai.mjs");
+    return runCommentaryResponses(...args);
+  },
+});
 
 const server = http.createServer(createRequestHandler({ handleTurn }));
 

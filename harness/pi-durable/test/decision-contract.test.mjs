@@ -188,41 +188,45 @@ describe("reply modes", () => {
     assert.notEqual(a.input[0].content, b.input[0].content);
   });
 
-  it("POST /v1/coach/turn threads coach_mode into classify + commentary", async () => {
-    /** Mirrors server.mjs: normalize → classify context + commentary body. */
-    function handleTurnLikeProduction(body) {
-      const replyMode = normalizeReplyMode(body.coach_mode);
-      const img = { type: "image", mimeType: "image/png", data: "aa" };
-      const classifyCtx = speakGateContext(
-        body.app_label || "editor",
-        body.window_title ?? null,
-        img,
-        body.user_question ?? null,
-        body.your_place ?? null,
-        replyMode,
-      );
-      const commentary = commentaryBody(
-        body.image_data_url || "data:image/png;base64,x",
-        body.app_label || "editor",
-        "stuck",
-        true,
-        false,
-        body.user_question ?? null,
-        body.your_place ?? null,
-        replyMode,
-      );
-      return { replyMode, classifyCtx, commentary, gate: { speak: true }, commentaryText: "ok" };
-    }
+  it("POST /v1/coach/turn threads coach_mode via real server handleTurn", async () => {
+    // Same createHandleTurn factory `server.mjs` uses — not a local stub copy.
+    const { createHandleTurn } = await import("../src/turn.mjs");
 
-    let seen = null;
-    const server = http.createServer(
-      createRequestHandler({
-        handleTurn: async (body) => {
-          seen = handleTurnLikeProduction(body);
-          return { gate: seen.gate, commentary: seen.commentaryText };
-        },
-      }),
-    );
+    let decideInput = null;
+    let commentaryMode = null;
+    const handleTurn = createHandleTurn({
+      log() {},
+      async executeTurn(input) {
+        decideInput = input;
+        // Skip path so force_speak override must call runCommentary with replyMode
+        // (production DecideTurn also reads input.coach_mode for classify).
+        return {
+          gate: {
+            speak: false,
+            highlight: false,
+            situation: "flow",
+            reason: "situation=flow",
+          },
+          commentary: null,
+        };
+      },
+      async runCommentary(
+        _apiKey,
+        _image,
+        _app,
+        _situation,
+        _speak,
+        _highlight,
+        _userQuestion,
+        _yourPlace,
+        replyMode,
+      ) {
+        commentaryMode = replyMode;
+        return JSON.stringify({ comment: "ok", attention: null });
+      },
+    });
+
+    const server = http.createServer(createRequestHandler({ handleTurn }));
     await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
     const { port } = server.address();
     try {
@@ -232,24 +236,45 @@ describe("reply modes", () => {
         body: JSON.stringify({
           image_data_url: "data:image/png;base64,x",
           app_label: "Zed",
+          openai_api_key: "sk-test",
+          force_speak: true,
           coach_mode: "just_the_answer",
         }),
       });
-      assert.equal(res.status, 200);
-      assert.ok(seen, "handleTurn must run");
-      assert.equal(seen.replyMode, "just_the_answer");
-      assert.equal(seen.classifyCtx.state.coach_mode, "just_the_answer");
-      assert.match(seen.classifyCtx.questions.worth_commenting.instructions, /Just the answer/);
-      assert.match(seen.commentary.input[0].content, /Just the answer/);
-      // Would fail if mode were dropped before classify/commentary:
-      const ignored = handleTurnLikeProduction({
-        image_data_url: "data:image/png;base64,x",
-        app_label: "Zed",
-        // coach_mode omitted on purpose
-      });
+      assert.equal(res.status, 200, await res.text());
+      assert.ok(decideInput, "executeTurn must run");
+      assert.equal(decideInput.coach_mode, "just_the_answer");
+      assert.equal(commentaryMode, "just_the_answer");
+
+      // Mode on the durable task input is what classify + commentary read.
+      const img = { type: "image", mimeType: "image/png", data: "aa" };
+      const classifyCtx = speakGateContext(
+        decideInput.app_label,
+        decideInput.window_title ?? null,
+        img,
+        decideInput.user_question ?? null,
+        decideInput.your_place ?? null,
+        decideInput.coach_mode,
+      );
+      assert.equal(classifyCtx.state.coach_mode, "just_the_answer");
+      assert.match(classifyCtx.questions.worth_commenting.instructions, /Just the answer/);
+      const commentary = commentaryBody(
+        decideInput.image_data_url,
+        decideInput.app_label,
+        "stuck",
+        true,
+        false,
+        null,
+        null,
+        decideInput.coach_mode,
+      );
+      assert.match(commentary.input[0].content, /Just the answer/);
+
+      // Dropping mode before classify/commentary would collapse to explain default.
+      const ignored = speakGateContext("Zed", null, img, null, null, normalizeReplyMode(undefined));
       assert.notEqual(
-        ignored.classifyCtx.questions.worth_commenting.instructions,
-        seen.classifyCtx.questions.worth_commenting.instructions,
+        ignored.questions.worth_commenting.instructions,
+        classifyCtx.questions.worth_commenting.instructions,
       );
     } finally {
       await new Promise((resolve, reject) =>
