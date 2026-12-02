@@ -25,6 +25,8 @@ impl Speaker {
     }
 
     /// Speak `text` if non-empty. Replaces any current utterance.
+    /// TTS / `say` deferred to v2 — portrait Sherpa card is the surface for now.
+    #[allow(dead_code)]
     pub fn speak(&self, text: &str) {
         let trimmed = text.trim();
         if trimmed.is_empty() || trimmed == "(no comment text)" {

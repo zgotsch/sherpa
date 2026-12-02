@@ -293,10 +293,20 @@ fn view(s: &SettingsState, cx: &mut Cx<SettingsState>) -> El {
                         .flex_wrap()
                         .child(toggle_chip(CoachMode::Teaching.label(), mode == CoachMode::Teaching, |s| {
                             s.prefs.coach_mode = CoachMode::Teaching;
+                            if let Some(portrait) = &s.portrait {
+                                portrait.update(|st, _| {
+                                    st.mode = CoachMode::Teaching;
+                                });
+                            }
                             persist(s);
                         }))
                         .child(toggle_chip(CoachMode::Reference.label(), mode == CoachMode::Reference, |s| {
                             s.prefs.coach_mode = CoachMode::Reference;
+                            if let Some(portrait) = &s.portrait {
+                                portrait.update(|st, _| {
+                                    st.mode = CoachMode::Reference;
+                                });
+                            }
                             persist(s);
                         })),
                 )

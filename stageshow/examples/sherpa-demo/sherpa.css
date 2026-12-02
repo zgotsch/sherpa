@@ -17,6 +17,7 @@
   --ss-icon-faint: #71717a;
   --ss-accent: #5b8def;
   --ss-accent-2: #3dd6c6;
+  --ss-accent-warn: #e8a45a;
   --ss-accent-soft: rgba(91, 141, 239, 0.18);
   --ss-accent-text: #dbe7ff;
   --ss-radius-sm: 6px;
@@ -42,7 +43,7 @@
   top: 32px;
   left: 118px;
   width: 404px;
-  height: 470px;
+  height: 520px;
   background: var(--ss-surface);
   box-shadow: var(--ss-shadow-hero);
 }
@@ -63,9 +64,9 @@
 .sh-body {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 10px;
   height: 100%;
-  padding: 16px 16px 24px;
+  padding: 14px 16px 28px;
   box-sizing: border-box;
   background: var(--ss-surface);
 }
@@ -99,16 +100,20 @@
   transition: background 200ms ease;
 }
 
-.sh-status[data-phase="sending"] {
+.sh-status[data-phase="thinking"] {
   background: rgba(91, 141, 239, 0.16);
 }
 
-.sh-status[data-phase="paused"] {
+.sh-status[data-phase="paused"],
+.sh-status[data-phase="idle"] {
   background: rgba(255, 255, 255, 0.06);
 }
 
+.sh-status[data-phase="needs"] {
+  background: rgba(232, 164, 90, 0.16);
+}
+
 .sh-status-states {
-  /* Inherit the label line box so States measures real text, not a collapsed span. */
   font-size: 12px;
   font-weight: 500;
   line-height: 1.3;
@@ -123,12 +128,52 @@
   color: var(--ss-accent-2);
 }
 
-.sh-status-label[data-tone="sending"] {
+.sh-status-label[data-tone="thinking"] {
   color: var(--ss-accent);
 }
 
-.sh-status-label[data-tone="paused"] {
+.sh-status-label[data-tone="paused"],
+.sh-status-label[data-tone="idle"] {
   color: var(--ss-text-faint);
+}
+
+.sh-status-label[data-tone="needs"] {
+  color: var(--ss-accent-warn);
+}
+
+.sh-modes {
+  display: inline-flex;
+  align-items: center;
+  gap: 0;
+  padding: 2px;
+  border-radius: 8px;
+  border: 1px solid var(--ss-line);
+  background: rgba(255, 255, 255, 0.03);
+  align-self: flex-start;
+}
+
+.sh-mode {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 24px;
+  padding: 4px 10px;
+  border-radius: 6px;
+  color: var(--ss-text-faint);
+  font-size: 11px;
+  font-weight: 550;
+  line-height: 1.2;
+  white-space: nowrap;
+  transition: background 120ms ease, color 120ms ease;
+}
+
+.sh-mode[data-on] {
+  background: rgba(61, 214, 198, 0.14);
+  color: var(--ss-text-strong);
+}
+
+.sh-mode[data-pressed] {
+  filter: brightness(0.92);
 }
 
 .sh-actions {
@@ -136,6 +181,10 @@
   flex-wrap: nowrap;
   align-items: center;
   gap: 8px;
+}
+
+.sh-actions--perm {
+  margin-top: -2px;
 }
 
 .sh-chip {
@@ -171,19 +220,73 @@
   border-color: rgba(91, 141, 239, 0.55);
 }
 
-.sh-lead {
+.sh-chip--mic {
+  min-width: 40px;
+}
+
+.sh-ask {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  will-change: transform;
+}
+
+.sh-ask-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  will-change: transform;
+}
+
+.sh-ask-field,
+.sh-ask .sh-chip {
+  will-change: transform;
+}
+
+.sh-ask-field {
+  flex: 1;
+  min-width: 0;
+  min-height: 32px;
+  padding: 7px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--ss-line);
+  background: var(--ss-well);
+  box-sizing: border-box;
+}
+
+.sh-ask-draft {
+  font-size: 12px;
+  line-height: 1.35;
+  color: var(--ss-text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.sh-history {
   display: flex;
   flex-direction: column;
   gap: 10px;
-  min-height: 120px;
-  padding: 14px;
+  min-height: 148px;
+  padding: 12px 14px;
   border-radius: 12px;
   background: var(--ss-well);
   border: 1px solid var(--ss-line);
   box-sizing: border-box;
+  overflow: hidden;
 }
 
-.sh-lead-kicker {
+.sh-history .ss-text,
+.sh-idle-copy,
+.sh-history-text,
+.sh-sending {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+  white-space: normal;
+}
+
+.sh-history-kicker {
   font-size: 11px;
   font-weight: 600;
   letter-spacing: 0.04em;
@@ -198,6 +301,12 @@
   padding-top: 2px;
 }
 
+.sh-idle-copy {
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--ss-text);
+}
+
 .sh-stream {
   font-size: 13px;
   line-height: 1.45;
@@ -210,16 +319,59 @@
   color: var(--ss-text-faint);
 }
 
-.sh-meta {
+.sh-history-entry {
   display: flex;
   flex-direction: column;
+  gap: 4px;
+  padding-top: 2px;
+}
+
+.sh-history-entry + .sh-history-entry {
+  border-top: 1px solid var(--ss-line-faint);
+  padding-top: 10px;
+}
+
+.sh-history-place {
+  display: flex;
+  align-items: center;
   gap: 6px;
 }
 
-.sh-meta-line {
+.sh-attn-slot {
+  width: 10px;
+  height: 10px;
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.sh-history-place-text {
   font-size: 11px;
-  line-height: 1.35;
+  font-weight: 550;
   color: var(--ss-text-faint);
+  line-height: 1.3;
+}
+
+.sh-history-text {
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--ss-text);
+  padding-left: 16px;
+  box-sizing: border-box;
+}
+
+.sh-attn {
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  background: var(--ss-accent-2);
+  box-shadow: 0 0 0 3px rgba(61, 214, 198, 0.18);
+  flex: 0 0 auto;
+}
+
+.sh-history-entry[data-attention] .sh-history-text {
+  color: var(--ss-text-strong);
 }
 
 /* Compact phone-column: keep top-left chrome, bleed right + bottom only.
@@ -229,5 +381,24 @@
   top: 20px;
   left: 20px;
   width: 420px;
-  height: 470px;
+  height: 500px;
+}
+
+.sh-place {
+  width: 100%;
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid color-mix(in oklab, var(--sh-border) 55%, transparent);
+  opacity: 0.85;
+}
+.sh-place-text {
+  font-size: 12px;
+  color: var(--sh-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.sh-place-text:empty::before,
+.sh-place[data-empty] .sh-place-text {
+  content: none;
 }

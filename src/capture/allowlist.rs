@@ -65,7 +65,8 @@ pub fn is_allowed(bundle_id: &str) -> Option<AllowedApp> {
         .find(|app| app.bundle_id.eq_ignore_ascii_case(bundle_id))
 }
 
-/// Display names for UI chrome.
+/// Display names for UI chrome (portrait debug footer removed in P0).
+#[allow(dead_code)]
 pub fn allowlist_labels() -> Vec<String> {
     current()
         .into_iter()

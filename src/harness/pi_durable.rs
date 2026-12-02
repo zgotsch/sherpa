@@ -29,6 +29,8 @@ impl CoachBrain for PiDurableBrain {
         app_label: &str,
         window_title: Option<&str>,
         force_speak: bool,
+        user_question: Option<&str>,
+        your_place: Option<&str>,
     ) -> Result<(SpeakDecision, Option<CoachReply>), String> {
         sidecar::supervisor().ensure_running(Some(&self.api_key))?;
 
@@ -48,10 +50,13 @@ impl CoachBrain for PiDurableBrain {
             "window_title": window_title,
             "openai_api_key": self.api_key,
             "force_speak": force_speak,
+            "user_question": user_question,
+            "your_place": your_place,
         });
         let url = format!("{}/v1/coach/turn", self.base_url);
         eprintln!(
-            "sherpa: POST {url} app={app_label:?} title={window_title:?} force_speak={force_speak}"
+            "sherpa: POST {url} app={app_label:?} title={window_title:?} force_speak={force_speak} \
+             ask={user_question:?} place={your_place:?}"
         );
         let mut response = ureq::post(&url)
             .header("Content-Type", "application/json")

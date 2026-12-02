@@ -80,6 +80,14 @@ async function coachTurn(body) {
   const app = body.app_label || "editor";
   const title = body.window_title || null;
   const forceSpeak = Boolean(body.force_speak);
+  const userQuestion =
+    typeof body.user_question === "string" && body.user_question.trim()
+      ? body.user_question.trim()
+      : null;
+  const yourPlace =
+    typeof body.your_place === "string" && body.your_place.trim()
+      ? body.your_place.trim()
+      : null;
   if (!image) throw new Error("missing image_data_url");
 
   if (!process.env.OPENAI_API_KEY) {
@@ -87,7 +95,8 @@ async function coachTurn(body) {
   }
 
   console.log(
-    `sherpa-pi-durable: coach/turn app=${app} title=${title ?? "-"} force_speak=${forceSpeak}`,
+    `sherpa-pi-durable: coach/turn app=${app} title=${title ?? "-"} force_speak=${forceSpeak}` +
+      ` ask=${userQuestion ? "yes" : "no"} place=${yourPlace ? "yes" : "no"}`,
   );
 
   const input = {
@@ -96,6 +105,8 @@ async function coachTurn(body) {
     openai_api_key: apiKey,
     force_speak: forceSpeak,
     ...(title ? { window_title: title } : {}),
+    ...(userQuestion ? { user_question: userQuestion } : {}),
+    ...(yourPlace ? { your_place: yourPlace } : {}),
   };
 
   const taskId = await root.commit(
@@ -133,6 +144,8 @@ async function coachTurn(body) {
         gate.situation,
         true,
         Boolean(gate.highlight),
+        userQuestion,
+        yourPlace,
       );
     }
   }

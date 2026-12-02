@@ -5,13 +5,43 @@ const curated = [
     id: 'sherpa-demo',
     name: 'Sherpa portrait',
     kind: 'Scene',
-    note: 'Companion portrait with fixed 38px titlebar; Comment now streams a Sherpa note, then Pause hard-stops.',
+    note: 'Ask Sherpa → Thinking → conversation history; quiet your-place line; Pause. Teaching mode.',
+  },
+  {
+    id: 'sherpa-first-run',
+    name: 'First run',
+    kind: 'Scene',
+    note: 'First-run Sherpa copy: peer tone, Ask Sherpa, no Decisions jargon.',
+  },
+  {
+    id: 'sherpa-paused',
+    name: 'Paused',
+    kind: 'Scene',
+    note: 'Paused status — no capture or asks.',
+  },
+  {
+    id: 'sherpa-thinking',
+    name: 'Thinking',
+    kind: 'Scene',
+    note: 'Ask queued / Thinking with conversation history + your-place line.',
+  },
+  {
+    id: 'sherpa-needs-permission',
+    name: 'Needs permission',
+    kind: 'Scene',
+    note: 'Screen Recording steps as plain numbered copy.',
   },
   {
     id: 'sherpa-settings',
-    name: 'Sherpa settings',
+    name: 'Settings',
     kind: 'Scene',
-    note: 'Five-section Settings: Coach dial + interrupt, Apps allowlist, Access, Input stub, Window always-on-top.',
+    note: 'Five Settings sections from #7 — Access / Input follow-up is separate.',
+  },
+  {
+    id: 'sherpa-reference',
+    name: 'Reference mode',
+    kind: 'Scene',
+    note: 'Reference mode conversation history; attention mark on the latest note.',
   },
 ] as const
 

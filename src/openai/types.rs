@@ -61,6 +61,17 @@ pub enum DecisionAnswer {
 impl DecisionsRequest {
     /// Scaffold helper: one image + speak? predicate + situation choice.
     pub fn speak_gate(image_data_url: &str, app_label: &str, window_title: Option<&str>) -> Self {
+        Self::speak_gate_with_context(image_data_url, app_label, window_title, None, None)
+    }
+
+    /// Speak-gate with optional typed Ask Sherpa question + in-memory your-place.
+    pub fn speak_gate_with_context(
+        image_data_url: &str,
+        app_label: &str,
+        window_title: Option<&str>,
+        user_question: Option<&str>,
+        your_place: Option<&str>,
+    ) -> Self {
         let meta = match window_title {
             Some(title) => format!("Frontmost allowlisted app: {app_label}. Window: {title}."),
             None => format!("Frontmost allowlisted app: {app_label}."),
@@ -74,7 +85,15 @@ impl DecisionsRequest {
                 "Mode: Reference — short pointers when asked or clearly blocked; quieter otherwise. Peer tone only."
             }
         };
-        let meta = format!("{meta} {mode_line}");
+        let place_line = match your_place.map(str::trim).filter(|p| !p.is_empty()) {
+            Some(place) => format!("Your place: {place}"),
+            None => "Your place: (unset — infer when confident; never block).".to_string(),
+        };
+        let ask_line = match user_question.map(str::trim).filter(|q| !q.is_empty()) {
+            Some(q) => format!(" User question (answer this): {q}"),
+            None => String::new(),
+        };
+        let meta = format!("{meta} {mode_line} {place_line}{ask_line}");
         Self {
             // Decisions-dedicated model per current OpenAI docs.
             model: "gpt-6-luna".into(),
@@ -150,5 +169,25 @@ mod tests {
         };
         assert!(json.contains("gpt-6-luna"));
         assert!(json.contains("worth_highlighting"));
+    }
+
+    #[test]
+    fn speak_gate_includes_typed_user_question_in_request() {
+        let req = DecisionsRequest::speak_gate_with_context(
+            "data:image/png;base64,x",
+            "Zed",
+            Some("auth.rs"),
+            Some("Why is this Result swallowed?"),
+            Some("auth middleware"),
+        );
+        let Ok(json) = req.to_json() else {
+            panic!("speak-gate JSON should serialize");
+        };
+        assert!(
+            json.contains("Why is this Result swallowed?"),
+            "typed ask must reach the Decisions request text: {json}"
+        );
+        assert!(json.contains("User question (answer this)"));
+        assert!(json.contains("auth middleware"));
     }
 }
