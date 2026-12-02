@@ -278,14 +278,10 @@ fn query_tcc_screen_capture_auth(db_path: &str, bundle_id: &str) -> Option<bool>
 }
 
 /// First-time / clearly-off copy — one clear fix step.
-pub const PERMISSION_HINT_MISSING: &str =
-    "Turn on Screen Recording for Sherpa in System Settings → Privacy & Security, then tap Recheck.";
-
+pub const PERMISSION_HINT_MISSING: &str = "Turn on Screen Recording for Sherpa in System Settings → Privacy & Security, then tap Recheck.";
 
 /// Settings-on / preflight-off repair — one clear fix step.
-pub const PERMISSION_HINT_MISMATCH: &str =
-    "Screen Recording is on in Settings but Sherpa still can't see the editor. Toggle Sherpa off, then on, quit and reopen Sherpa, then tap Recheck.";
-
+pub const PERMISSION_HINT_MISMATCH: &str = "Screen Recording is on in Settings but Sherpa still can't see the editor. Toggle Sherpa off, then on, quit and reopen Sherpa, then tap Recheck.";
 
 /// Exit codes for `--diagnose-screen-permission` (production CLI contract).
 pub fn diagnose_exit_code(state: ScreenPermissionState) -> i32 {
@@ -378,12 +374,16 @@ mod tests {
             classify_screen_permission(false, Some(false)),
             ScreenPermissionState::Missing
         );
-        assert!(ScreenPermissionState::Missing
-            .hint()
-            .contains("Turn on Screen Recording"));
-        assert!(!ScreenPermissionState::Missing
-            .hint()
-            .contains("looks granted"));
+        assert!(
+            ScreenPermissionState::Missing
+                .hint()
+                .contains("Turn on Screen Recording")
+        );
+        assert!(
+            !ScreenPermissionState::Missing
+                .hint()
+                .contains("looks granted")
+        );
     }
 
     #[test]

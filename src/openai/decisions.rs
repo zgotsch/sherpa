@@ -129,11 +129,7 @@ mod tests {
 
     #[test]
     fn speak_gate_json_shape_includes_image_and_questions() {
-        let req = DecisionsRequest::speak_gate(
-            "data:image/png;base64,aaa",
-            "Zed",
-            Some("main.rs"),
-        );
+        let req = DecisionsRequest::speak_gate("data:image/png;base64,aaa", "Zed", Some("main.rs"));
         let Ok(json) = req.to_json() else {
             panic!("speak-gate JSON should serialize");
         };
@@ -222,7 +218,9 @@ mod tests {
             ],
         };
         match interpret_speak_gate(&response) {
-            SpeakDecision::Skip { highlight: true, .. } => {}
+            SpeakDecision::Skip {
+                highlight: true, ..
+            } => {}
             other => panic!("expected silent highlight, got {other:?}"),
         }
     }

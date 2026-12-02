@@ -208,10 +208,7 @@ fn file_token(title: &str) -> &str {
         .next()
         .unwrap_or(title)
         .trim();
-    base.rsplit(['/', '\\'])
-        .next()
-        .unwrap_or(base)
-        .trim()
+    base.rsplit(['/', '\\']).next().unwrap_or(base).trim()
 }
 
 fn substantial_title_change(prev: &str, cur: &str) -> bool {
@@ -277,7 +274,10 @@ mod tests {
         let t0 = Instant::now();
         assert!(c.observe(t0, snap("dev.zed.Zed", Some("a.rs"))).is_some());
         assert_eq!(
-            c.observe(t0 + Duration::from_secs(2), snap("com.microsoft.VSCode", Some("b.ts"))),
+            c.observe(
+                t0 + Duration::from_secs(2),
+                snap("com.microsoft.VSCode", Some("b.ts"))
+            ),
             None,
             "within min interval"
         );
@@ -297,9 +297,15 @@ mod tests {
             ..Cadence::default()
         };
         let t0 = Instant::now();
-        assert!(c.observe(t0, snap("dev.zed.Zed", Some("main.rs — app"))).is_some());
+        assert!(
+            c.observe(t0, snap("dev.zed.Zed", Some("main.rs — app")))
+                .is_some()
+        );
         assert_eq!(
-            c.observe(t0 + Duration::from_millis(1), snap("dev.zed.Zed", Some("coach.rs — app"))),
+            c.observe(
+                t0 + Duration::from_millis(1),
+                snap("dev.zed.Zed", Some("coach.rs — app"))
+            ),
             Some(Trigger::SubstantialTitleChange)
         );
     }
@@ -324,9 +330,10 @@ mod tests {
             ..Cadence::default()
         };
         let t0 = Instant::now();
-        assert!(c
-            .observe(t0, snap("dev.zed.Zed", Some("build failed — project")))
-            .is_some()); // focus entered
+        assert!(
+            c.observe(t0, snap("dev.zed.Zed", Some("build failed — project")))
+                .is_some()
+        ); // focus entered
         // Same error title, not idle yet.
         assert_eq!(
             c.observe(
@@ -352,9 +359,15 @@ mod tests {
             ..Cadence::default()
         };
         let t0 = Instant::now();
-        assert!(c.observe(t0, snap("dev.zed.Zed", Some("main.rs"))).is_some());
+        assert!(
+            c.observe(t0, snap("dev.zed.Zed", Some("main.rs")))
+                .is_some()
+        );
         assert_eq!(
-            c.observe(t0 + Duration::from_secs(11), snap("dev.zed.Zed", Some("main.rs"))),
+            c.observe(
+                t0 + Duration::from_secs(11),
+                snap("dev.zed.Zed", Some("main.rs"))
+            ),
             Some(Trigger::Heartbeat)
         );
     }

@@ -6,17 +6,17 @@
 
 use std::fs;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use crate::capture::backend::{CaptureBackend, CaptureError, CaptureFrame, FrontmostApp};
-use crate::capture::{is_allowed, AllowedApp};
+use crate::capture::{AllowedApp, is_allowed};
 use crate::coach::{
-    comment_now_ui_decision, may_run_outbound_turn, CommentNowUiDecision, ControlFlags,
+    CommentNowUiDecision, ControlFlags, comment_now_ui_decision, may_run_outbound_turn,
 };
-use crate::openai::commentary::parse_coach_reply;
 use crate::openai::SpeakDecision;
+use crate::openai::commentary::parse_coach_reply;
 use crate::ui::PrivacyStatus;
 
 /// Counts decide/network attempts — privacy gate must leave this at zero when
@@ -37,11 +37,7 @@ impl NetworkTrap {
 }
 
 /// Simulate one coach outbound decision iff the privacy gate allows it.
-fn maybe_outbound(
-    trap: &NetworkTrap,
-    paused: bool,
-    allowlisted: bool,
-) -> Result<(), &'static str> {
+fn maybe_outbound(trap: &NetworkTrap, paused: bool, allowlisted: bool) -> Result<(), &'static str> {
     if !may_run_outbound_turn(paused, allowlisted) {
         return Err("blocked");
     }
@@ -153,7 +149,11 @@ pub fn run() -> i32 {
     checks.push(if is_allowed("com.apple.Safari").is_none() {
         Check::pass("F5", "allowlist_safari_blocked", "Safari rejected")
     } else {
-        Check::fail("F5", "allowlist_safari_blocked", "Safari unexpectedly allowed")
+        Check::fail(
+            "F5",
+            "allowlist_safari_blocked",
+            "Safari unexpectedly allowed",
+        )
     });
 
     let Some(allowed) = zed else {
@@ -189,14 +189,12 @@ pub fn run() -> i32 {
         front: Some(safari_front()),
         frame: Some(frame.clone()),
     };
-    checks.push(
-        match off_list.capture_allowlisted_frontmost() {
-            Err(CaptureError::NotAllowlisted) => {
-                Check::pass("F5", "fake_capture_offlist", "NotAllowlisted")
-            }
-            other => Check::fail("F5", "fake_capture_offlist", format!("{other:?}")),
-        },
-    );
+    checks.push(match off_list.capture_allowlisted_frontmost() {
+        Err(CaptureError::NotAllowlisted) => {
+            Check::pass("F5", "fake_capture_offlist", "NotAllowlisted")
+        }
+        other => Check::fail("F5", "fake_capture_offlist", format!("{other:?}")),
+    });
 
     // F2 — status never claims Watching when paused
     checks.push(status_invariant(
@@ -263,22 +261,18 @@ pub fn run() -> i32 {
     });
 
     // SHE-20 — Comment now UI state machine
-    checks.push(
-        match comment_now_ui_decision(true, true) {
-            CommentNowUiDecision::RefusePaused => {
-                Check::pass("SHE-20", "comment_now_paused", "RefusePaused")
-            }
-            other => Check::fail("SHE-20", "comment_now_paused", format!("{other:?}")),
-        },
-    );
-    checks.push(
-        match comment_now_ui_decision(false, false) {
-            CommentNowUiDecision::OpenSettingsMissingKey => {
-                Check::pass("SHE-20", "comment_now_no_key", "OpenSettingsMissingKey")
-            }
-            other => Check::fail("SHE-20", "comment_now_no_key", format!("{other:?}")),
-        },
-    );
+    checks.push(match comment_now_ui_decision(true, true) {
+        CommentNowUiDecision::RefusePaused => {
+            Check::pass("SHE-20", "comment_now_paused", "RefusePaused")
+        }
+        other => Check::fail("SHE-20", "comment_now_paused", format!("{other:?}")),
+    });
+    checks.push(match comment_now_ui_decision(false, false) {
+        CommentNowUiDecision::OpenSettingsMissingKey => {
+            Check::pass("SHE-20", "comment_now_no_key", "OpenSettingsMissingKey")
+        }
+        other => Check::fail("SHE-20", "comment_now_no_key", format!("{other:?}")),
+    });
 
     // F7 — fake Decisions gate + commentary parse (no network)
     let gate = serde_json::json!({
@@ -339,7 +333,8 @@ fn write_report(checks: &[Check]) -> Result<i32, String> {
     let out_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("dist/smoke");
     fs::create_dir_all(&out_dir).map_err(|e| format!("mkdir {}: {e}", out_dir.display()))?;
     let report_path = out_dir.join("report.md");
-    fs::write(&report_path, &report).map_err(|e| format!("write {}: {e}", report_path.display()))?;
+    fs::write(&report_path, &report)
+        .map_err(|e| format!("write {}: {e}", report_path.display()))?;
     print!("{report}");
     eprintln!(
         "sherpa smoke-fake: {} passed, {} failed → {}",
@@ -358,11 +353,7 @@ fn status_invariant(
 ) -> Check {
     let watching_claimed = matches!(status, PrivacyStatus::Watching | PrivacyStatus::Sending);
     if paused && watching_claimed {
-        Check::fail(
-            feature,
-            name,
-            format!("{status:?} claimed while paused"),
-        )
+        Check::fail(feature, name, format!("{status:?} claimed while paused"))
     } else if !paused && matches!(status, PrivacyStatus::Paused) {
         Check::fail(feature, name, format!("{status:?} while unpaused"))
     } else {

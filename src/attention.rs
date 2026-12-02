@@ -40,14 +40,8 @@ impl AttentionRegion {
         let obj = value.as_object()?;
         let x = obj.get("x")?.as_f64()? as f32;
         let y = obj.get("y")?.as_f64()? as f32;
-        let w = obj
-            .get("w")
-            .or_else(|| obj.get("width"))?
-            .as_f64()? as f32;
-        let h = obj
-            .get("h")
-            .or_else(|| obj.get("height"))?
-            .as_f64()? as f32;
+        let w = obj.get("w").or_else(|| obj.get("width"))?.as_f64()? as f32;
+        let h = obj.get("h").or_else(|| obj.get("height"))?.as_f64()? as f32;
         Self::new(x, y, w, h)
     }
 
@@ -88,17 +82,11 @@ impl ScreenRect {
     }
 
     pub fn center(self) -> (f32, f32) {
-        (
-            self.x + self.width * 0.5,
-            self.y + self.height * 0.5,
-        )
+        (self.x + self.width * 0.5, self.y + self.height * 0.5)
     }
 
     pub fn contains_point(self, px: f32, py: f32) -> bool {
-        px >= self.x
-            && py >= self.y
-            && px < self.x + self.width
-            && py < self.y + self.height
+        px >= self.x && py >= self.y && px < self.x + self.width && py < self.y + self.height
     }
 
     /// Area of intersection with `other` (0 when disjoint).
@@ -200,9 +188,7 @@ pub fn display_for_rect(displays: &[DisplayInfo], rect: ScreenRect) -> Option<&D
             Some((_, best_area, best_contains)) => {
                 let better = area > best_area + 1.0
                     || ((area - best_area).abs() <= 1.0 && contains && !best_contains)
-                    || ((area - best_area).abs() <= 1.0
-                        && contains == best_contains
-                        && d.is_main);
+                    || ((area - best_area).abs() <= 1.0 && contains == best_contains && d.is_main);
                 if better {
                     best = Some((d, area, contains));
                 }

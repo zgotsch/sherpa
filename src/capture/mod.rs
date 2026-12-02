@@ -14,7 +14,7 @@ pub mod macos_cg;
 #[cfg(target_os = "macos")]
 pub mod macos_sck;
 
-pub use allowlist::{is_allowed, AllowedApp};
+pub use allowlist::{AllowedApp, is_allowed};
 pub use backend::{CaptureBackend, CaptureError, CaptureFrame, PlatformCaptureBackend};
 pub use permission::{
     PERMISSION_HINT_MISMATCH, PERMISSION_HINT_MISSING, PermissionPromptGate, ScreenPermissionState,

@@ -21,7 +21,8 @@ use crate::settings::SettingsBridge;
 use crate::speech;
 use crate::ui::{PrivacyStatus, State};
 
-type DecideFn<'a> = dyn Fn(&CaptureFrame) -> Result<(SpeakDecision, Option<CoachReply>), String> + 'a;
+type DecideFn<'a> =
+    dyn Fn(&CaptureFrame) -> Result<(SpeakDecision, Option<CoachReply>), String> + 'a;
 
 /// Shared pause / dogfood force-speak flags toggled by the UI / tray.
 ///
@@ -206,7 +207,10 @@ pub fn continue_after_cadence_trigger(
         return None;
     }
     Some(attempt_outbound_turn(
-        is_paused, allowlisted, backend, decide,
+        is_paused,
+        allowlisted,
+        backend,
+        decide,
     ))
 }
 
@@ -503,8 +507,7 @@ fn run_loop(
                 frame,
             } => {
                 if let Some(reply) = reply.as_ref()
-                    && let (Some(region), Some(bounds)) =
-                        (reply.attention, frame.window_bounds)
+                    && let (Some(region), Some(bounds)) = (reply.attention, frame.window_bounds)
                 {
                     attention.highlight(region.on_window(bounds));
                 }
@@ -607,8 +610,8 @@ mod tests {
     use super::*;
     use crate::capture::allowlist::AllowedApp;
     use crate::capture::backend::FrontmostApp;
-    use std::sync::atomic::AtomicUsize;
     use std::sync::Mutex;
+    use std::sync::atomic::AtomicUsize;
 
     #[test]
     fn f11_pause_blocks_outbound() {
@@ -681,7 +684,11 @@ mod tests {
             cooldown_blocks_poll(false, until, now),
             "without force_speak an active cooldown must block"
         );
-        assert!(!cooldown_blocks_poll(false, until, now + Duration::from_secs(61)));
+        assert!(!cooldown_blocks_poll(
+            false,
+            until,
+            now + Duration::from_secs(61)
+        ));
         assert!(!cooldown_blocks_poll(false, None, now));
     }
 
@@ -784,10 +791,7 @@ mod tests {
         };
         let brain = CountingBrain::new();
         let outcome = run_live_outbound_path(true, true, &backend, &brain);
-        assert!(matches!(
-            outcome,
-            OutboundTurnOutcome::BlockedByPrivacyGate
-        ));
+        assert!(matches!(outcome, OutboundTurnOutcome::BlockedByPrivacyGate));
         assert_eq!(backend.captures.load(Ordering::SeqCst), 0);
         assert_eq!(brain.calls.load(Ordering::SeqCst), 0);
     }
@@ -807,10 +811,7 @@ mod tests {
         };
         let brain = CountingBrain::new();
         let outcome = run_live_outbound_path(false, false, &backend, &brain);
-        assert!(matches!(
-            outcome,
-            OutboundTurnOutcome::BlockedByPrivacyGate
-        ));
+        assert!(matches!(outcome, OutboundTurnOutcome::BlockedByPrivacyGate));
         assert_eq!(backend.captures.load(Ordering::SeqCst), 0);
         assert_eq!(brain.calls.load(Ordering::SeqCst), 0);
     }

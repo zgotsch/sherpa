@@ -100,6 +100,7 @@ fn main() {
     let always_on_top = prefs.always_on_top;
     let window_position = prefs.window_position;
     let coach_mode = prefs.coach_mode;
+    let color_scheme = prefs.appearance.color_scheme();
 
     let mut app = App::new(AppSpec::new(
         "Sherpa",
@@ -128,6 +129,7 @@ fn main() {
         // Replaced after settings::attach binds the real bridge into state.
         settings: SettingsBridge::new(),
     })
+    .color_scheme(color_scheme)
     .window_options(WindowOptions {
         always_on_top,
         resizable: true,

@@ -205,7 +205,10 @@ fn spawn_sidecar(port: u16, api_key: Option<&str>) -> Result<(Child, PathBuf), S
     if !server.is_file() {
         return Err(format!("missing sidecar entrypoint {}", server.display()));
     }
-    if !root.join("node_modules/@earendil-works/pi-durable").is_dir() {
+    if !root
+        .join("node_modules/@earendil-works/pi-durable")
+        .is_dir()
+    {
         return Err(format!(
             "pi-durable node_modules missing under {} — run: cd harness/pi-durable && npm install \
              (or rebuild the app with scripts/package-app.sh)",
@@ -397,7 +400,10 @@ mod tests {
     #[test]
     fn base_url_defaults() {
         // Don't assert against ambient env; just check parser helpers via private fn shape.
-        let (url, port) = (format!("http://{DEFAULT_HOST}:{DEFAULT_PORT}"), DEFAULT_PORT);
+        let (url, port) = (
+            format!("http://{DEFAULT_HOST}:{DEFAULT_PORT}"),
+            DEFAULT_PORT,
+        );
         assert_eq!(url, "http://127.0.0.1:8787");
         assert_eq!(port, 8787);
     }

@@ -199,10 +199,7 @@ mod tests {
 
     #[test]
     fn walk_for_dotenv_finds_nested_app_layout() {
-        let tmp = std::env::temp_dir().join(format!(
-            "sherpa-dotenv-{}",
-            std::process::id()
-        ));
+        let tmp = std::env::temp_dir().join(format!("sherpa-dotenv-{}", std::process::id()));
         let macos = tmp
             .join("dist")
             .join("Sherpa.app")

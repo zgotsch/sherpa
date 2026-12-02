@@ -9,8 +9,8 @@ use std::time::Duration;
 use block2::RcBlock;
 use core_graphics::display::CGDisplay;
 use foreign_types::ForeignType;
-use objc2::rc::Retained;
 use objc2::AnyThread;
+use objc2::rc::Retained;
 use objc2_core_graphics::CGImage as ObjcCGImage;
 use objc2_foundation::NSError;
 use objc2_screen_capture_kit::{
@@ -51,7 +51,9 @@ pub struct SckCapture {
 pub fn capture_window_for_pid(pid: i32) -> Result<SckCapture, SckError> {
     let content = shareable_content()?;
     let window = pick_window_for_pid(&content, pid).ok_or_else(|| {
-        SckError::Soft(format!("ScreenCaptureKit has no on-screen window for pid {pid}"))
+        SckError::Soft(format!(
+            "ScreenCaptureKit has no on-screen window for pid {pid}"
+        ))
     })?;
 
     let title = unsafe { window.title() }.map(|s| s.to_string());
@@ -66,14 +68,14 @@ pub fn capture_window_for_pid(pid: i32) -> Result<SckCapture, SckError> {
     let width = cg_image.width() as u32;
     let height = cg_image.height() as u32;
     if width == 0 || height == 0 {
-        return Err(SckError::Soft("ScreenCaptureKit returned an empty image".into()));
+        return Err(SckError::Soft(
+            "ScreenCaptureKit returned an empty image".into(),
+        ));
     }
-    let rgba = cg_image_to_rgba(&cg_image, width, height).map_err(|e| {
-        SckError::Soft(format!("ScreenCaptureKit image decode failed: {e}"))
-    })?;
-    let image_png = encode_downscaled_png(&rgba, width, height).map_err(|e| {
-        SckError::Soft(format!("ScreenCaptureKit png encode failed: {e}"))
-    })?;
+    let rgba = cg_image_to_rgba(&cg_image, width, height)
+        .map_err(|e| SckError::Soft(format!("ScreenCaptureKit image decode failed: {e}")))?;
+    let image_png = encode_downscaled_png(&rgba, width, height)
+        .map_err(|e| SckError::Soft(format!("ScreenCaptureKit png encode failed: {e}")))?;
 
     Ok(SckCapture {
         image_png,
