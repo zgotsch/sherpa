@@ -3,11 +3,11 @@
 //! Decisions arrive as a `gate` from Pi `models.classify` (not a raw OpenAI
 //! Decisions HTTP shim). Commentary is optional JSON text from GenerationTask.
 
+use crate::openai::CoachReply;
 use crate::openai::commentary::parse_coach_reply;
 use crate::openai::decisions::SpeakDecision;
-use crate::openai::CoachReply;
 
-use super::{sidecar, CoachBrain};
+use super::{CoachBrain, sidecar};
 
 pub struct PiDurableBrain {
     base_url: String,
@@ -68,10 +68,8 @@ impl CoachBrain for PiDurableBrain {
                 )
             })?;
         let status = response.status();
-        let value: serde_json::Value = response
-            .body_mut()
-            .read_json()
-            .map_err(|e| e.to_string())?;
+        let value: serde_json::Value =
+            response.body_mut().read_json().map_err(|e| e.to_string())?;
         if !status.is_success() {
             return Err(format!("pi-durable HTTP {status}: {value}"));
         }

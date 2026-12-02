@@ -1,24 +1,24 @@
 # Settings five sections
 
-Settings is a dedicated window with five sections in order — **Coach**, **Apps**, **Access**, **Input**, **Window** — plus a one-line privacy statement. Always-on-top lives under Window (not on the portrait). Input shows a deferred typing-only note (no live Voice / PTT controls). The privacy gate reads the persisted Apps allowlist on every capture path.
+Settings is a dedicated sidebar window with five sections in order — **Coach**, **Apps**, **Access**, **Input**, **Window** — plus a privacy one-liner in the sidebar foot. Always-on-top and **Appearance** (Dark / Light / System) live under Window (not on the portrait). Teaching / Reference live only in Coach. Input shows modality + hold-to-talk key with deferred-voice copy. The privacy gate reads the persisted Apps allowlist on every capture path. Appearance persists in SQLite and drives Rune `ColorScheme`.
 
 ## Sub-features
 
-- Coach: Teaching / Reference dial; interrupt level Only when asked / Also when stuck / Also when I err (gates proactive cadence; Ask Sherpa / force-speak always allowed)
-- Apps: editable allowlist (defaults = six editors); Add frontmost app; Reset to six editors; persisted
-- Access: API key + Screen Recording with plain-language fix steps (no Microphone row until voice ships; no “preflight” jargon)
-- Input: deferred copy only — typing in the portrait for now; voice later
-- Window: Always on top + corner position (persisted; applied via Rune `place`)
-- Privacy statement replaces the old dogfood tip
+- Coach: Teaching / Reference dial; interrupt ladder “Sherpa speaks up” (Only when asked / Also when stuck / Also when I err); Ask Sherpa always allowed
+- Apps: editable allowlist (defaults = six editors); Add frontmost app; Reset to the six editors; persisted
+- Access: API key + Screen Recording with plain-language fix steps (no Microphone row until hold-to-talk ships; no “preflight” jargon)
+- Input: Talk to Sherpa modality + Hold to talk key (Right Option default); deferred voice note until wired
+- Window: Appearance Dark/Light/System (SQLite + ColorScheme); Always on top + corner position (Rune `place`)
+- Privacy statement in the sidebar foot
 - Stageshow mock: `stageshow/examples/sherpa-settings` (additive; does not overwrite `sherpa-demo`)
 
 ## How to get to it (user POV)
 
 1. Launch Sherpa (`cargo run` or `open dist/Sherpa.app`).
 2. Click portrait **Settings** (or tray → Settings).
-3. Confirm section order Coach → Apps → Access → Input → Window and the privacy one-liner at the top.
-4. Portrait chips show Pause / Ask Sherpa (or Comment now until Portrait UX lands) / Settings — no **On top** chip.
-5. Input has no Voice + typing / Typing only / PTT chips.
+3. Confirm sidebar order Coach → Apps → Access → Input → Window and the privacy one-liner in the sidebar foot.
+4. Portrait shows Pause / Ask Sherpa / Settings — no mode chips, no **On top** chip.
+5. Window → Appearance toggles Dark / Light / System; both themes paint.
 
 ## Driving it with verify-sherpa
 
@@ -40,14 +40,17 @@ Expect:
 - `prefs::tests::interrupt_level_gates_cadence_triggers` PASS
 - `prefs::tests::state_db_path_policy_matches_store` PASS
 - `prefs::tests::defaults_include_six_editors_and_privacy_copy` PASS
-- `store::tests::round_trip_settings_allowlist_and_your_place` PASS
+- `prefs::tests::appearance_maps_to_rune_color_scheme_and_dark_flag` PASS
+- `store::tests::round_trip_settings_allowlist_and_your_place` PASS (includes Appearance)
 - `store::tests::imports_settings_json_then_retires_file` PASS
 - `settings::tests::access_copy_is_plain_and_hides_deferred_voice` PASS (drives `apply_access_status` → `access_input_view_model`)
+- `settings::tests::appearance_view_model_tracks_prefs_selection` PASS
+- `settings::tests::settings_sections_are_sidebar_order` PASS
 - `coach::tests::coach_loop_honors_interrupt_level_unless_force_speak` PASS (fake trigger + fake classifier via `continue_after_cadence_trigger`)
 - `capture::allowlist::tests::add_and_remove_frontmost_style_entry` PASS
 - smoke-fake still enforces F5 off-list / on-list capture
 
-Live (Tier C): open Settings, toggle Teaching→Reference, change interrupt, Add frontmost, toggle Always on top, confirm portrait no longer has On top, confirm Input has no live voice chips.
+Live (Tier C): open Settings sidebar, toggle Teaching→Reference, change interrupt, Add frontmost, set Appearance Light then Dark, toggle Always on top, confirm portrait has no mode chips / no On top.
 
 ## Gotchas
 

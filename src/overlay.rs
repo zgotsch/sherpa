@@ -2,8 +2,8 @@
 //!
 //! Features: F9 (attention highlight).
 
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
 use rune::{
@@ -26,23 +26,10 @@ fn attention_view(s: &AttentionOverlayState, _: &mut Cx<AttentionOverlayState>) 
     // Transparent fill so only the ring reads; clicks pass through (OverlayInput::None).
     let ring = Color::p3a(1.0, 0.82, 0.18, 0.95);
     let glow = Color::p3a(1.0, 0.82, 0.18, 0.28);
-    el()
-        .w_full()
+    el().w_full()
         .h_full()
-        .child(
-            el()
-                .w_full()
-                .h_full()
-                .radius(14.0)
-                .border(10.0, glow),
-        )
-        .child(
-            el()
-                .w_full()
-                .h_full()
-                .radius(12.0)
-                .border(3.0, ring),
-        )
+        .child(el().w_full().h_full().radius(14.0).border(10.0, glow))
+        .child(el().w_full().h_full().radius(12.0).border(3.0, ring))
 }
 
 /// Owns the Rune overlay handle and a generation counter so late hide timers stay harmless.

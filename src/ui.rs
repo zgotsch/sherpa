@@ -5,10 +5,11 @@
 //! portrait width (Sherpa card).
 //! SHE-18: single Pause control (no separate Mute).
 //! SHE-20/21: Settings lives in its own window; Ask Sherpa force-speaks.
-//! Portrait P0: cut debug footer; Teaching/Reference chips; quiet correctable
-//! "your place" line (inferred or user-told — never a task manager); plain
-//! conversation history; Thinking status; Ask composer (typed Send).
-//! Always-on-top lives in Settings → Window. TTS / `say` deferred to v2.
+//! Portrait P0: cut debug footer; quiet correctable "your place" line
+//! (inferred or user-told — never a task manager); plain conversation history;
+//! Thinking status; Ask composer (typed Send).
+//! Teaching / Reference live in Settings → Coach only (design r3).
+//! Always-on-top + Appearance live in Settings → Window. TTS / `say` deferred.
 //! Agent name is only ever "Sherpa".
 
 use std::sync::{Arc, Mutex};
@@ -33,8 +34,7 @@ pub const PORTRAIT_MAX: (f32, f32) = (360.0, 900.0);
 pub const TITLEBAR_H: f32 = 38.0;
 
 /// First-run / empty Sherpa card copy — peer tone, no Decisions jargon.
-pub const FIRST_RUN_COPY: &str =
-    "Sherpa. Principal-engineer peer on allowlisted editors. Ask Sherpa — or ask what you're missing.";
+pub const FIRST_RUN_COPY: &str = "Sherpa. Principal-engineer peer on allowlisted editors. Ask Sherpa — or ask what you're missing.";
 
 /// Idle Sherpa card when history is empty after first run.
 pub const IDLE_COPY: &str = "Watching the editor. Ask Sherpa if you want a take.";
@@ -42,9 +42,6 @@ pub const IDLE_COPY: &str = "Watching the editor. Ask Sherpa if you want a take.
 pub const ASK_QUEUED: &str = "Looking at the editor…";
 pub const ASK_PAUSED: &str = "Unpause to Ask Sherpa.";
 pub const ASK_MISSING_KEY: &str = "Add an API key in Settings, then Ask Sherpa.";
-
-pub const MODE_HINT_TEACHING: &str = "Teaching — more why when it matters.";
-pub const MODE_HINT_REFERENCE: &str = "Reference — short pointers.";
 
 /// Composer placeholder — peer question, not a tutor prompt.
 pub const ASK_PLACEHOLDER: &str = "What am I missing?";
@@ -141,11 +138,7 @@ pub fn extract_place_statement(draft: &str) -> Option<String> {
 
 /// Body / meta copy constrained to the portrait column width.
 fn wrapped(content: impl Into<String>, font: rune::TextStyle, color: Color) -> El {
-    text(content)
-        .font(font)
-        .color(color)
-        .w_full()
-        .wrap()
+    text(content).font(font).color(color).w_full().wrap()
 }
 
 fn meta_line(content: impl Into<String>, color: Color) -> El {
@@ -154,13 +147,6 @@ fn meta_line(content: impl Into<String>, color: Color) -> El {
 
 fn body_copy(content: impl Into<String>, color: Color) -> El {
     wrapped(content, type_::BODY, color)
-}
-
-fn mode_hint(mode: CoachMode) -> &'static str {
-    match mode {
-        CoachMode::Teaching => MODE_HINT_TEACHING,
-        CoachMode::Reference => MODE_HINT_REFERENCE,
-    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -193,12 +179,12 @@ impl PrivacyStatus {
         }
     }
 
-    fn color(self, t: &tok::Theme) -> Color {
+    fn color(self, t: &tok::Theme, dark: bool) -> Color {
         match self {
             Self::Idle => t.text_secondary,
-            Self::Watching => tok::accent(2, true),
-            Self::Sending => tok::accent(0, true),
-            Self::NeedsPermission | Self::PermissionMismatch => tok::accent(1, true),
+            Self::Watching => tok::accent(2, dark),
+            Self::Sending => tok::accent(0, dark),
+            Self::NeedsPermission | Self::PermissionMismatch => tok::accent(1, dark),
             Self::Paused => t.text_secondary,
         }
     }
@@ -324,20 +310,19 @@ fn refresh_api_key_presence(s: &mut State) {
     s.api_key_present = s.api_key_source.is_some();
 }
 
-fn toggle_chip(label: &str, on: bool, on_press: impl Fn(&mut State) + 'static) -> El {
-    let t = tok::theme(true);
+fn toggle_chip(label: &str, on: bool, dark: bool, on_press: impl Fn(&mut State) + 'static) -> El {
+    let t = tok::theme(dark);
     let fill = if on {
-        tok::accent(0, true).alpha(0.22)
+        tok::accent(0, dark).alpha(0.22)
     } else {
         t.control_off.alpha(0.55)
     };
     let stroke = if on {
-        tok::accent(0, true)
+        tok::accent(0, dark)
     } else {
         t.card_border
     };
-    el()
-        .px(10.0)
+    el().px(10.0)
         .py(6.0)
         .radius(8.0)
         .fill(fill)
@@ -349,41 +334,13 @@ fn toggle_chip(label: &str, on: bool, on_press: impl Fn(&mut State) + 'static) -
         .child(text(label).font(type_::LABEL).color(t.text))
 }
 
-fn mode_chip(mode: CoachMode, selected: CoachMode) -> El {
-    let t = tok::theme(true);
-    let on = mode == selected;
-    let fill = if on {
-        tok::accent(2, true).alpha(0.18)
-    } else {
-        t.bg.alpha(0.0)
-    };
-    el()
-        .px(10.0)
-        .py(4.0)
-        .radius(6.0)
-        .fill(fill)
-        .role("button")
-        .label(mode.label())
-        .focusable(true)
-        .on_press(move |s: &mut State| {
-            s.mode = mode;
-            prefs::update(|p| p.coach_mode = mode);
-        })
-        .child(
-            text(mode.label())
-                .font(type_::LABEL)
-                .color(if on { t.text } else { t.text_secondary }),
-        )
-}
-
-fn action_chip(label: &str, on_press: impl Fn(&mut State) + 'static) -> El {
-    let t = tok::theme(true);
-    el()
-        .px(10.0)
+fn action_chip(label: &str, dark: bool, on_press: impl Fn(&mut State) + 'static) -> El {
+    let t = tok::theme(dark);
+    el().px(10.0)
         .py(6.0)
         .radius(8.0)
-        .fill(tok::accent(1, true).alpha(0.18))
-        .border(1.0, tok::accent(1, true))
+        .fill(tok::accent(1, dark).alpha(0.18))
+        .border(1.0, tok::accent(1, dark))
         .role("button")
         .label(label)
         .focusable(true)
@@ -391,19 +348,18 @@ fn action_chip(label: &str, on_press: impl Fn(&mut State) + 'static) -> El {
         .child(text(label).font(type_::LABEL).color(t.text))
 }
 
-fn status_pill(s: &State) -> El {
-    let t = tok::theme(true);
+fn status_pill(s: &State, dark: bool) -> El {
+    let t = tok::theme(dark);
     let label = s.privacy.label(s.last_frontmost.as_deref());
-    el()
-        .w_full()
+    el().w_full()
         .px(10.0)
         .py(6.0)
         .radius(999.0)
-        .fill(s.privacy.color(&t).alpha(0.16))
+        .fill(s.privacy.color(&t, dark).alpha(0.16))
         .child(
             text(label)
                 .font(type_::LABEL)
-                .color(s.privacy.color(&t))
+                .color(s.privacy.color(&t, dark))
                 .w_full()
                 .wrap()
                 .max_lines(2),
@@ -454,10 +410,7 @@ pub(crate) fn queue_ask(s: &mut State) {
                     // Place-only tell — no forced coach turn required.
                     return;
                 }
-                let context = s
-                    .last_frontmost
-                    .clone()
-                    .unwrap_or_else(|| "Ask".into());
+                let context = s.last_frontmost.clone().unwrap_or_else(|| "Ask".into());
                 s.push_history(context, format!("You asked: {draft}"), false);
                 // Typed question must reach the next coach turn.
                 s.flags.set_pending_ask(Some(draft));
@@ -472,12 +425,13 @@ pub(crate) fn queue_ask(s: &mut State) {
     }
 }
 
-fn history_card(s: &State) -> El {
-    let t = tok::theme(true);
-    let mut card = col()
-        .w_full()
-        .gap(10.0)
-        .child(text("Sherpa").font(type_::LABEL).color(tok::accent(2, true)));
+fn history_card(s: &State, dark: bool) -> El {
+    let t = tok::theme(dark);
+    let mut card = col().w_full().gap(10.0).child(
+        text("Sherpa")
+            .font(type_::LABEL)
+            .color(tok::accent(2, dark)),
+    );
 
     if let Some(notice) = s.notice.as_deref() {
         card = card.child(body_copy(notice, t.text).max_lines(10));
@@ -494,13 +448,8 @@ fn history_card(s: &State) -> El {
     for entry in s.history.iter().rev().take(4) {
         let mut context_row = row().w_full().gap(6.0);
         if entry.attention {
-            context_row = context_row.child(
-                el()
-                    .w(8.0)
-                    .h(8.0)
-                    .radius(999.0)
-                    .fill(tok::accent(2, true)),
-            );
+            context_row =
+                context_row.child(el().w(8.0).h(8.0).radius(999.0).fill(tok::accent(2, dark)));
         }
         context_row = context_row.child(meta_line(entry.context.as_str(), t.text_secondary));
         card = card
@@ -508,8 +457,7 @@ fn history_card(s: &State) -> El {
             .child(body_copy(entry.body.as_str(), t.text).max_lines(8));
     }
 
-    el()
-        .w_full()
+    el().w_full()
         .grow(1.0)
         .padding(14.0)
         .radius(12.0)
@@ -520,7 +468,8 @@ fn history_card(s: &State) -> El {
 }
 
 pub fn view(s: &State, cx: &mut Cx<State>) -> El {
-    let t = tok::theme(true);
+    let dark = prefs::appearance().is_dark(cx.system_dark());
+    let t = tok::theme(dark);
     let insets = cx.chrome_insets();
 
     let mut body = col()
@@ -528,14 +477,8 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .grow(1.0)
         .padding(16.0)
         .gap(12.0)
-        .child(
-            col()
-                .w_full()
-                .gap(4.0)
-                .child(text("Sherpa").font(type_::TITLE).color(t.text))
-                .child(meta_line(mode_hint(s.mode), t.text_secondary)),
-        )
-        .child(status_pill(s))
+        .child(text("Sherpa").font(type_::TITLE).color(t.text))
+        .child(status_pill(s, dark))
         .child(
             // Quiet correctable your-place line (SQLite-backed) — not a task list.
             text_input(&s.place_edit, type_::LABEL)
@@ -555,29 +498,20 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         )
         .child(
             row()
-                .gap(2.0)
-                .padding(2.0)
-                .radius(8.0)
-                .border(1.0, t.card_border)
-                .child(mode_chip(CoachMode::Teaching, s.mode))
-                .child(mode_chip(CoachMode::Reference, s.mode)),
-        )
-        .child(
-            row()
                 .w_full()
                 .gap(8.0)
                 .flex_wrap()
-                .child(toggle_chip("Pause", s.paused, |s| {
+                .child(toggle_chip("Pause", s.paused, dark, |s| {
                     s.paused = !s.paused;
                     sync_privacy_from_toggles(s);
                     if s.paused {
                         crate::speech::speaker().stop();
                     }
                 }))
-                .child(action_chip("Ask Sherpa", |s| {
+                .child(action_chip("Ask Sherpa", dark, |s| {
                     s.ask_open = !s.ask_open;
                 }))
-                .child(action_chip("Settings", |s| {
+                .child(action_chip("Settings", dark, |s| {
                     refresh_api_key_presence(s);
                     s.settings.open();
                 })),
@@ -602,7 +536,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
                         .label("Ask Sherpa")
                         .on_edit(|s: &mut State| &mut s.ask_draft),
                 )
-                .child(action_chip("Send", queue_ask)),
+                .child(action_chip("Send", dark, queue_ask)),
         );
     }
 
@@ -613,7 +547,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
                 .w_full()
                 .gap(8.0)
                 .flex_wrap()
-                .child(action_chip("Screen Recording…", |_| {
+                .child(action_chip("Screen Recording…", dark, |_| {
                     capture::open_screen_recording_settings();
                 }))
                 .child(action_chip(
@@ -622,6 +556,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
                     } else {
                         "Retry permission"
                     },
+                    dark,
                     move |s| {
                         let granted = if mismatch {
                             capture::screen_recording_granted()
@@ -655,15 +590,14 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         );
     }
 
-    body = body.child(history_card(s));
+    body = body.child(history_card(s, dark));
 
     col()
         .w_full()
         .h_full()
         .fill(t.bg)
         .child(
-            el()
-                .w_full()
+            el().w_full()
                 .h(insets.height.max(TITLEBAR_H))
                 .border_sides([0.0, 0.0, 0.5, 0.0], t.card_border.alpha(0.7))
                 .window_drag()
@@ -673,11 +607,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
                         .h_full()
                         .center()
                         .window_drag()
-                        .child(
-                            text("Sherpa")
-                                .font(type_::LABEL)
-                                .color(t.text_secondary),
-                        ),
+                        .child(text("Sherpa").font(type_::LABEL).color(t.text_secondary)),
                 ),
         )
         .child(body)
@@ -781,9 +711,7 @@ mod tests {
 
     fn with_test_api_key<R>(f: impl FnOnce() -> R) -> R {
         // queue_ask refreshes presence from env/Keychain — seed env for ready-path tests.
-        let _guard = api_key_env_lock()
-            .lock()
-            .unwrap_or_else(|e| e.into_inner());
+        let _guard = api_key_env_lock().lock().unwrap_or_else(|e| e.into_inner());
         let previous = std::env::var("OPENAI_API_KEY").ok();
         // SAFETY: held under api_key_env_lock; restored before unlock.
         unsafe { std::env::set_var("OPENAI_API_KEY", "sk-test-not-real") };
@@ -796,9 +724,7 @@ mod tests {
     }
 
     fn without_test_api_key<R>(f: impl FnOnce() -> R) -> R {
-        let _guard = api_key_env_lock()
-            .lock()
-            .unwrap_or_else(|e| e.into_inner());
+        let _guard = api_key_env_lock().lock().unwrap_or_else(|e| e.into_inner());
         let previous = std::env::var("OPENAI_API_KEY").ok();
         unsafe { std::env::remove_var("OPENAI_API_KEY") };
         let out = f();
@@ -816,7 +742,11 @@ mod tests {
             s.ask_draft = TextEdit::new("What broke?");
             queue_ask(&mut s);
             assert_eq!(s.notice.as_deref(), Some(ASK_PAUSED));
-            assert!(!s.flags.force_speak.load(std::sync::atomic::Ordering::Relaxed));
+            assert!(
+                !s.flags
+                    .force_speak
+                    .load(std::sync::atomic::Ordering::Relaxed)
+            );
             assert!(s.flags.peek_pending_ask().is_none());
         });
     }
@@ -830,7 +760,11 @@ mod tests {
             queue_ask(&mut s);
             assert_eq!(s.notice.as_deref(), Some(ASK_MISSING_KEY));
             assert!(!s.api_key_present);
-            assert!(!s.flags.force_speak.load(std::sync::atomic::Ordering::Relaxed));
+            assert!(
+                !s.flags
+                    .force_speak
+                    .load(std::sync::atomic::Ordering::Relaxed)
+            );
             assert!(s.flags.peek_pending_ask().is_none());
         });
     }
@@ -844,7 +778,11 @@ mod tests {
             assert_eq!(s.your_place(), "auth middleware");
             assert!(s.place_user_set);
             assert_eq!(s.notice.as_deref(), Some(PLACE_GOT_IT));
-            assert!(!s.flags.force_speak.load(std::sync::atomic::Ordering::Relaxed));
+            assert!(
+                !s.flags
+                    .force_speak
+                    .load(std::sync::atomic::Ordering::Relaxed)
+            );
             assert!(s.flags.peek_pending_ask().is_none());
             assert_eq!(s.history.len(), 1);
         });
@@ -857,7 +795,11 @@ mod tests {
             s.last_frontmost = Some("Zed".into());
             s.ask_draft = TextEdit::new("Why is this Result swallowed?");
             queue_ask(&mut s);
-            assert!(s.flags.force_speak.load(std::sync::atomic::Ordering::Relaxed));
+            assert!(
+                s.flags
+                    .force_speak
+                    .load(std::sync::atomic::Ordering::Relaxed)
+            );
             assert_eq!(
                 s.flags.peek_pending_ask().as_deref(),
                 Some("Why is this Result swallowed?")
@@ -881,20 +823,27 @@ mod tests {
             let mut s = sample_state();
             s.ask_draft = blank_ask_draft();
             queue_ask(&mut s);
-            assert!(s.flags.force_speak.load(std::sync::atomic::Ordering::Relaxed));
+            assert!(
+                s.flags
+                    .force_speak
+                    .load(std::sync::atomic::Ordering::Relaxed)
+            );
             assert!(s.flags.peek_pending_ask().is_none());
             assert_eq!(s.notice.as_deref(), Some(ASK_QUEUED));
         });
     }
 
     #[test]
-    fn mode_chip_writes_prefs_coach_mode() {
+    fn coach_mode_persists_via_prefs_for_settings_coach() {
+        // Design r3: Teaching / Reference only in Settings → Coach (no portrait chips).
         let mut s = sample_state();
         s.mode = CoachMode::Teaching;
         prefs::update(|p| p.coach_mode = CoachMode::Teaching);
         s.mode = CoachMode::Reference;
         prefs::update(|p| p.coach_mode = CoachMode::Reference);
-        assert_eq!(prefs::coach_mode(), CoachMode::Reference);
-        assert_eq!(mode_hint(s.mode), MODE_HINT_REFERENCE);
+        assert_eq!(prefs::current().coach_mode, CoachMode::Reference);
+        assert_eq!(s.mode, CoachMode::Reference);
+        assert!(!CoachMode::Teaching.help().is_empty());
+        assert!(!CoachMode::Reference.help().is_empty());
     }
 }

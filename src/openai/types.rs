@@ -76,7 +76,7 @@ impl DecisionsRequest {
             Some(title) => format!("Frontmost allowlisted app: {app_label}. Window: {title}."),
             None => format!("Frontmost allowlisted app: {app_label}."),
         };
-        let mode = crate::prefs::coach_mode();
+        let mode = crate::prefs::current().coach_mode;
         let mode_line = match mode {
             crate::prefs::CoachMode::Teaching => {
                 "Mode: Teaching — more why when it matters; stay quiet in flow. Peer tone only — never invent a hint to tutor."

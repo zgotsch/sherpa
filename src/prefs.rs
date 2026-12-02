@@ -1,4 +1,4 @@
-//! Sherpa preferences (Settings five sections).
+//! Sherpa preferences (Settings five sections + Appearance).
 //!
 //! Persisted in the app state SQLite DB (see [`crate::store`]). Legacy
 //! `settings.json` is imported once on first open, then retired.
@@ -10,11 +10,10 @@ use serde::{Deserialize, Serialize};
 use crate::capture::allowlist::{self, AllowedApp};
 use crate::store;
 
-/// One-line privacy statement shown at the top of Settings (and Stageshow).
-pub const PRIVACY_STATEMENT: &str =
-    "Sherpa only captures allowlisted editors, and never when paused.";
+/// One-line privacy statement shown in the Settings sidebar foot (and Stageshow).
+pub const PRIVACY_STATEMENT: &str = "Sherpa only captures allowed editors, and never while paused.";
 
-/// Teaching = more why when it matters; Reference = short pointers, quieter otherwise.
+/// Teaching = reasoning first, then the answer; Reference = answer + one line of why.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "snake_case")]
 pub enum CoachMode {
@@ -28,6 +27,51 @@ impl CoachMode {
         match self {
             Self::Teaching => "Teaching",
             Self::Reference => "Reference",
+        }
+    }
+
+    /// One-line gloss for Settings → Coach.
+    pub fn help(self) -> &'static str {
+        match self {
+            Self::Teaching => "Reasoning first, then the answer.",
+            Self::Reference => "The answer, with one line of why.",
+        }
+    }
+}
+
+/// Dark / Light / System (follow macOS). Persisted in SQLite; drives Rune ColorScheme.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum Appearance {
+    #[default]
+    System,
+    Light,
+    Dark,
+}
+
+impl Appearance {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::System => "System",
+            Self::Light => "Light",
+            Self::Dark => "Dark",
+        }
+    }
+
+    pub fn color_scheme(self) -> rune::ColorScheme {
+        match self {
+            Self::System => rune::ColorScheme::System,
+            Self::Light => rune::ColorScheme::Light,
+            Self::Dark => rune::ColorScheme::Dark,
+        }
+    }
+
+    /// Resolve whether UI tokens should paint dark for this preference.
+    pub fn is_dark(self, system_dark: bool) -> bool {
+        match self {
+            Self::Dark => true,
+            Self::Light => false,
+            Self::System => system_dark,
         }
     }
 }
@@ -59,21 +103,16 @@ impl InterruptLevel {
         use crate::cadence::Trigger;
         match self {
             Self::OnlyWhenAsked => false,
-            Self::AlsoWhenStuck => matches!(
-                trigger,
-                Trigger::IdleAfterErrorHint | Trigger::Heartbeat
-            ),
+            Self::AlsoWhenStuck => {
+                matches!(trigger, Trigger::IdleAfterErrorHint | Trigger::Heartbeat)
+            }
             Self::AlsoWhenIErr => true,
         }
     }
 
     /// Coach-loop gate: Ask Sherpa (`force_speak`) always runs; otherwise the
     /// interrupt level must allow this cadence trigger.
-    pub fn allows_coach_decide(
-        self,
-        force_speak: bool,
-        trigger: crate::cadence::Trigger,
-    ) -> bool {
+    pub fn allows_coach_decide(self, force_speak: bool, trigger: crate::cadence::Trigger) -> bool {
         force_speak || self.allows_trigger(trigger)
     }
 }
@@ -124,8 +163,6 @@ pub enum InputModality {
 }
 
 impl InputModality {
-    /// Labels kept for when voice Input controls return to Settings.
-    #[allow(dead_code)]
     pub fn label(self) -> &'static str {
         match self {
             Self::VoiceAndTyping => "Voice + typing",
@@ -144,6 +181,8 @@ pub struct Prefs {
     pub input_modality: InputModality,
     /// Stub until voice lands — display only.
     pub push_to_talk_key: String,
+    /// Dark / Light / System — drives portrait + Settings chrome.
+    pub appearance: Appearance,
 }
 
 impl Default for Prefs {
@@ -156,6 +195,7 @@ impl Default for Prefs {
             window_position: WindowPosition::BottomRight,
             input_modality: InputModality::VoiceAndTyping,
             push_to_talk_key: "Right Option".into(),
+            appearance: Appearance::System,
         }
     }
 }
@@ -176,10 +216,7 @@ pub fn init() -> Prefs {
 }
 
 pub fn current() -> Prefs {
-    memory()
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .clone()
+    memory().lock().unwrap_or_else(|e| e.into_inner()).clone()
 }
 
 pub fn update(mutator: impl FnOnce(&mut Prefs)) -> Prefs {
@@ -194,12 +231,12 @@ pub fn update(mutator: impl FnOnce(&mut Prefs)) -> Prefs {
     guard.clone()
 }
 
-pub fn coach_mode() -> CoachMode {
-    current().coach_mode
-}
-
 pub fn interrupt_level() -> InterruptLevel {
     current().interrupt_level
+}
+
+pub fn appearance() -> Appearance {
+    current().appearance
 }
 
 #[cfg(test)]
@@ -212,9 +249,22 @@ mod tests {
     fn defaults_include_six_editors_and_privacy_copy() {
         let prefs = Prefs::default();
         assert_eq!(prefs.allowlist.len(), 6);
-        assert!(PRIVACY_STATEMENT.contains("allowlisted"));
+        assert!(PRIVACY_STATEMENT.contains("allowed editors"));
+        assert!(PRIVACY_STATEMENT.contains("never while paused"));
         assert_eq!(prefs.coach_mode, CoachMode::Teaching);
         assert_eq!(prefs.interrupt_level, InterruptLevel::OnlyWhenAsked);
+        assert_eq!(prefs.appearance, Appearance::System);
+    }
+
+    #[test]
+    fn appearance_maps_to_rune_color_scheme_and_dark_flag() {
+        assert_eq!(Appearance::System.color_scheme(), rune::ColorScheme::System);
+        assert_eq!(Appearance::Light.color_scheme(), rune::ColorScheme::Light);
+        assert_eq!(Appearance::Dark.color_scheme(), rune::ColorScheme::Dark);
+        assert!(Appearance::Dark.is_dark(false));
+        assert!(!Appearance::Light.is_dark(true));
+        assert!(Appearance::System.is_dark(true));
+        assert!(!Appearance::System.is_dark(false));
     }
 
     #[test]

@@ -1,29 +1,63 @@
-//! Dedicated Settings window — five sections in order:
-//! Coach · Apps · Access · Input · Window.
+//! Dedicated Settings window — r1 sidebar, five sections:
+//! Coach · Apps · Access · Input · Window (Appearance lives under Window).
 //!
-//! Opened from the portrait **Settings** chip or the menu-bar tray.
-//! Always-on-top lives here (removed from the portrait chip). Strings are the
-//! source of truth for Stageshow `sherpa-settings` copy.
+//! Opened from the portrait **Settings** control or the menu-bar tray.
+//! Always-on-top and Appearance live here. Teaching / Reference only here
+//! (not on the portrait). Strings are the source of truth for Stageshow copy.
 
 use std::sync::{Arc, Mutex};
 
 use rune::tok::{self, type_};
 use rune::{
-    App, AppHandle, AppSpec, Color, Cx, DisplayTarget, El, TextEdit, WindowHandle, WindowOptions,
-    WindowSpec, col, el, row, text, text_input,
+    App, AppHandle, AppSpec, Color, ColorScheme, Cx, DisplayTarget, El, ScrollSpec, TextEdit, Tx,
+    WindowHandle, WindowOptions, WindowSpec, col, el, row, text, text_input,
 };
 
 use crate::capture::{self, allowlist::AllowedApp};
-use crate::prefs::{self, CoachMode, InterruptLevel, Prefs, WindowPosition, PRIVACY_STATEMENT};
+use crate::prefs::{
+    self, Appearance, CoachMode, InputModality, InterruptLevel, PRIVACY_STATEMENT, Prefs,
+    WindowPosition,
+};
 use crate::secrets::{self, ApiKeySource};
 use crate::ui;
 
-pub const SETTINGS_SIZE: (f32, f32) = (440.0, 640.0);
-pub const SETTINGS_MIN: (f32, f32) = (380.0, 520.0);
+pub const SETTINGS_SIZE: (f32, f32) = (720.0, 420.0);
+pub const SETTINGS_MIN: (f32, f32) = (560.0, 360.0);
 
 const TITLEBAR_H: f32 = 38.0;
+const SIDEBAR_W: f32 = 168.0;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SettingsSection {
+    Coach,
+    Apps,
+    Access,
+    Input,
+    Window,
+}
+
+impl SettingsSection {
+    const ALL: [SettingsSection; 5] = [
+        Self::Coach,
+        Self::Apps,
+        Self::Access,
+        Self::Input,
+        Self::Window,
+    ];
+
+    fn label(self) -> &'static str {
+        match self {
+            Self::Coach => "Coach",
+            Self::Apps => "Apps",
+            Self::Access => "Access",
+            Self::Input => "Input",
+            Self::Window => "Window",
+        }
+    }
+}
 
 pub struct SettingsState {
+    pub section: SettingsSection,
     pub api_key_present: bool,
     pub api_key_source: Option<ApiKeySource>,
     pub api_key_draft: TextEdit,
@@ -36,6 +70,7 @@ pub struct SettingsState {
     pub apps_status: String,
     pub portrait: Option<AppHandle<ui::State>>,
     pub portrait_window: Arc<Mutex<Option<WindowHandle>>>,
+    pub settings_app: Option<AppHandle<SettingsState>>,
 }
 
 /// Shared open/close bridge so portrait, tray, and coach can raise Settings.
@@ -69,8 +104,7 @@ fn blank_secure_draft() -> TextEdit {
 }
 
 /// Deferred Input copy shown until voice ships. View must use this constant.
-pub(crate) const INPUT_DEFERRED_COPY: &str =
-    "Typing in the portrait for now. Voice comes later.";
+pub(crate) const INPUT_DEFERRED_COPY: &str = "Typing in the portrait for now. Voice comes later.";
 
 /// What Access + Input sections render from the Settings view model.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -104,7 +138,7 @@ pub(crate) fn apply_access_status(s: &mut SettingsState, granted: bool, settings
         s.screen_status = "Screen Recording: off".into();
         s.screen_fix = "System Settings → Privacy & Security → Screen Recording → enable Sherpa, then return and Recheck.".into();
     }
-    // Microphone deferred with voice — hide mic rows until then.
+    // Microphone deferred with voice — hide mic rows until hold-to-talk lands.
     s.mic_status.clear();
     s.mic_fix.clear();
 }
@@ -124,9 +158,9 @@ fn refresh_access(s: &mut SettingsState) {
 
 fn key_hint(s: &SettingsState) -> String {
     match s.api_key_source {
-        Some(ApiKeySource::Keychain) => "API key: Keychain (com.zgotsch.sherpa)".into(),
+        Some(ApiKeySource::Keychain) => "Saved to Keychain. Never logged.".into(),
         Some(ApiKeySource::Env) => "API key: env / .env OPENAI_API_KEY".into(),
-        None => "API key: missing — paste below or keep a gitignored .env".into(),
+        None => "Paste an OpenAI API key and Save to Keychain.".into(),
     }
 }
 
@@ -138,48 +172,85 @@ fn meta(content: impl Into<String>, color: Color) -> El {
         .wrap()
 }
 
-fn section_title(label: &str, color: Color) -> El {
-    text(label).font(type_::TITLE).color(color)
-}
-
-fn action_chip(label: &str, on_press: impl Fn(&mut SettingsState) + 'static) -> El {
-    let t = tok::theme(true);
-    el()
-        .px(10.0)
+fn action_chip(label: &str, dark: bool, on_press: impl Fn(&mut SettingsState) + 'static) -> El {
+    let t = tok::theme(dark);
+    el().px(10.0)
         .py(6.0)
-        .radius(8.0)
-        .fill(tok::accent(1, true).alpha(0.18))
-        .border(1.0, tok::accent(1, true))
+        .radius(6.0)
+        .fill(t.control_track)
+        .border(1.0, t.card_border)
         .role("button")
         .label(label)
         .focusable(true)
         .on_press(on_press)
-        .child(text(label).font(type_::LABEL).color(t.text))
+        .child(text(label).font(type_::LABEL).color(t.text_secondary))
 }
 
-fn toggle_chip(label: &str, on: bool, on_press: impl Fn(&mut SettingsState) + 'static) -> El {
-    let t = tok::theme(true);
+fn toggle_chip(
+    label: &str,
+    on: bool,
+    dark: bool,
+    on_press: impl Fn(&mut SettingsState) + 'static,
+) -> El {
+    let t = tok::theme(dark);
     let fill = if on {
-        tok::accent(1, true).alpha(0.28)
+        tok::accent(0, dark).alpha(0.22)
     } else {
-        t.card
+        t.control_track
     };
     let border = if on {
-        tok::accent(1, true)
+        tok::accent(0, dark)
     } else {
         t.card_border
     };
-    el()
-        .px(10.0)
+    let color = if on { t.text } else { t.text_secondary };
+    el().px(10.0)
         .py(6.0)
-        .radius(8.0)
+        .radius(6.0)
         .fill(fill)
         .border(1.0, border)
         .role("button")
         .label(label)
         .focusable(true)
         .on_press(on_press)
-        .child(text(label).font(type_::LABEL).color(t.text))
+        .child(text(label).font(type_::LABEL).color(color))
+}
+
+fn radio_row(
+    label: &str,
+    on: bool,
+    dark: bool,
+    on_press: impl Fn(&mut SettingsState) + 'static,
+) -> El {
+    let t = tok::theme(dark);
+    let dot_fill = if on {
+        tok::accent(0, dark)
+    } else {
+        Color::TRANSPARENT
+    };
+    let dot_border = if on {
+        tok::accent(0, dark)
+    } else {
+        t.card_border
+    };
+    let color = if on { t.text } else { t.text_secondary };
+    row()
+        .w_full()
+        .gap(10.0)
+        .center_y()
+        .role("radio")
+        .label(label)
+        .checked(on)
+        .focusable(true)
+        .on_press(on_press)
+        .child(
+            el().size(12.0, 12.0)
+                .radius(6.0)
+                .border(1.5, dot_border)
+                .fill(dot_fill.alpha(if on { 1.0 } else { 0.0 }))
+                .a11y_hidden(),
+        )
+        .child(text(label).font(type_::BODY).color(color))
 }
 
 fn apply_window_prefs(s: &SettingsState) {
@@ -207,225 +278,318 @@ fn persist(s: &mut SettingsState) {
     s.prefs = prefs::update(|p| *p = snapshot);
 }
 
-fn view(s: &SettingsState, cx: &mut Cx<SettingsState>) -> El {
-    let t = tok::theme(true);
-    let insets = cx.chrome_insets();
-    let mode = s.prefs.coach_mode;
-    let interrupt = s.prefs.interrupt_level;
-    let position = s.prefs.window_position;
-    let always_on_top = s.prefs.always_on_top;
-    let allowlist = s.prefs.allowlist.clone();
-    let access = access_input_view_model(s);
+fn apply_appearance(s: &mut SettingsState, appearance: Appearance, tx: &mut Tx) {
+    s.prefs.appearance = appearance;
+    persist(s);
+    let scheme = appearance.color_scheme();
+    tx.set_color_scheme(scheme);
+    if let Some(portrait) = &s.portrait {
+        portrait.set_color_scheme(scheme);
+    }
+    if let Some(settings) = &s.settings_app {
+        settings.set_color_scheme(scheme);
+    }
+}
 
-    let mut apps_col = col().w_full().gap(6.0);
-    for app in allowlist {
-        let bundle = app.bundle_id.clone();
-        apps_col = apps_col.child(
-            row()
-                .w_full()
-                .gap(8.0)
-                .child(
-                    text(format!("{} ({})", app.display_name, app.bundle_id))
-                        .font(type_::LABEL)
-                        .color(t.text)
-                        .grow(1.0)
-                        .wrap(),
-                )
-                .child(action_chip("Remove", move |s| {
-                    let removed = prefs::update(|p| {
-                        let _ = capture::allowlist::remove_bundle(&bundle);
-                        p.allowlist = capture::allowlist::current();
-                        if p.allowlist.is_empty() {
-                            p.allowlist = capture::allowlist::default_allowlist_entries();
-                            capture::allowlist::install(p.allowlist.clone());
-                        }
-                    });
-                    s.prefs = removed;
-                    s.apps_status = format!("Removed {bundle}");
-                })),
+/// View-model for Appearance — behavior surface (not constant-string UI tests).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct AppearanceViewModel {
+    pub selected: Appearance,
+    pub color_scheme: ColorScheme,
+}
+
+pub(crate) fn appearance_view_model(prefs: &Prefs) -> AppearanceViewModel {
+    AppearanceViewModel {
+        selected: prefs.appearance,
+        color_scheme: prefs.appearance.color_scheme(),
+    }
+}
+
+fn nav_item(
+    section: SettingsSection,
+    selected: SettingsSection,
+    dark: bool,
+    attention: bool,
+) -> El {
+    let t = tok::theme(dark);
+    let on = section == selected;
+    let fill = if on { t.hover } else { Color::TRANSPARENT };
+    let color = if on { t.text } else { t.text_secondary };
+    let mut row = row()
+        .w_full()
+        .h(28.0)
+        .px(8.0)
+        .center_y()
+        .justify_between()
+        .radius(5.0)
+        .fill(fill)
+        .role("button")
+        .label(section.label())
+        .focusable(true)
+        .on_press(move |s: &mut SettingsState| {
+            s.section = section;
+            if section == SettingsSection::Access {
+                refresh_access(s);
+            }
+        })
+        .child(text(section.label()).font(type_::LABEL).color(color));
+    if attention {
+        row = row.child(
+            el().size(6.0, 6.0)
+                .radius(3.0)
+                .fill(tok::accent(3, dark))
+                .label("Needs attention")
+                .a11y_hidden(),
         );
     }
+    row
+}
 
+fn sidebar(s: &SettingsState, dark: bool) -> El {
+    let t = tok::theme(dark);
+    let access_attention =
+        !s.api_key_present || s.screen_status.contains("off") || s.screen_status.contains("reset");
+    let mut nav = col().w_full().gap(2.0);
+    for section in SettingsSection::ALL {
+        nav = nav.child(nav_item(
+            section,
+            s.section,
+            dark,
+            section == SettingsSection::Access && access_attention,
+        ));
+    }
+    col()
+        .w(SIDEBAR_W)
+        .h_full()
+        .padding(8.0)
+        .gap(8.0)
+        .fill(t.card)
+        .border_sides([0.0, 0.5, 0.0, 0.0], t.card_border.alpha(0.7))
+        .child(nav.grow(1.0))
+        .child(
+            text(PRIVACY_STATEMENT)
+                .font(type_::LABEL)
+                .color(t.text_secondary)
+                .w_full()
+                .wrap()
+                .px(8.0),
+        )
+}
+
+fn coach_pane(s: &SettingsState, dark: bool) -> El {
+    let t = tok::theme(dark);
+    let mode = s.prefs.coach_mode;
+    let interrupt = s.prefs.interrupt_level;
     col()
         .w_full()
-        .h_full()
-        .fill(t.bg)
+        .gap(12.0)
         .child(
-            el()
+            row()
                 .w_full()
-                .h(insets.height.max(TITLEBAR_H))
-                .border_sides([0.0, 0.0, 0.5, 0.0], t.card_border.alpha(0.7))
-                .window_drag()
+                .justify_between()
+                .center_y()
+                .gap(16.0)
+                .child(
+                    col()
+                        .gap(2.0)
+                        .grow(1.0)
+                        .child(text("Mode").font(type_::BODY).color(t.text))
+                        .child(
+                            text(format!(
+                                "{} {}",
+                                CoachMode::Teaching.help(),
+                                CoachMode::Reference.help()
+                            ))
+                            .font(type_::LABEL)
+                            .color(t.text_secondary)
+                            .w_full()
+                            .wrap(),
+                        ),
+                )
                 .child(
                     row()
-                        .w_full()
-                        .h_full()
-                        .center()
-                        .window_drag()
-                        .child(
-                            text("Settings")
-                                .font(type_::LABEL)
-                                .color(t.text_secondary),
-                        ),
+                        .gap(2.0)
+                        .padding(2.0)
+                        .radius(6.0)
+                        .fill(t.control_track)
+                        .child(toggle_chip(
+                            CoachMode::Teaching.label(),
+                            mode == CoachMode::Teaching,
+                            dark,
+                            |s| {
+                                s.prefs.coach_mode = CoachMode::Teaching;
+                                if let Some(portrait) = &s.portrait {
+                                    portrait.update(|st, _| {
+                                        st.mode = CoachMode::Teaching;
+                                    });
+                                }
+                                persist(s);
+                            },
+                        ))
+                        .child(toggle_chip(
+                            CoachMode::Reference.label(),
+                            mode == CoachMode::Reference,
+                            dark,
+                            |s| {
+                                s.prefs.coach_mode = CoachMode::Reference;
+                                if let Some(portrait) = &s.portrait {
+                                    portrait.update(|st, _| {
+                                        st.mode = CoachMode::Reference;
+                                    });
+                                }
+                                persist(s);
+                            },
+                        )),
                 ),
         )
         .child(
             col()
                 .w_full()
-                .grow(1.0)
-                .padding(14.0)
-                .gap(14.0)
-                // Privacy one-liner (replaces dogfood tip).
-                .child(meta(PRIVACY_STATEMENT, t.text_secondary))
-                // —— Coach ——
-                .child(section_title("Coach", t.text))
-                .child(meta(
-                    format!(
-                        "How Sherpa shows up · {}",
-                        prefs::coach_mode().label()
-                    ),
-                    t.text_secondary,
-                ))
+                .gap(4.0)
                 .child(
-                    row()
-                        .w_full()
-                        .gap(8.0)
-                        .flex_wrap()
-                        .child(toggle_chip(CoachMode::Teaching.label(), mode == CoachMode::Teaching, |s| {
-                            s.prefs.coach_mode = CoachMode::Teaching;
-                            if let Some(portrait) = &s.portrait {
-                                portrait.update(|st, _| {
-                                    st.mode = CoachMode::Teaching;
-                                });
-                            }
-                            persist(s);
-                        }))
-                        .child(toggle_chip(CoachMode::Reference.label(), mode == CoachMode::Reference, |s| {
-                            s.prefs.coach_mode = CoachMode::Reference;
-                            if let Some(portrait) = &s.portrait {
-                                portrait.update(|st, _| {
-                                    st.mode = CoachMode::Reference;
-                                });
-                            }
-                            persist(s);
-                        })),
+                    text("Sherpa speaks up")
+                        .font(type_::LABEL)
+                        .color(t.text_secondary),
                 )
-                .child(meta(
-                    format!("Interrupt · {}", interrupt.label()),
-                    t.text_secondary,
+                .child(radio_row(
+                    InterruptLevel::OnlyWhenAsked.label(),
+                    interrupt == InterruptLevel::OnlyWhenAsked,
+                    dark,
+                    |s| {
+                        s.prefs.interrupt_level = InterruptLevel::OnlyWhenAsked;
+                        persist(s);
+                    },
                 ))
-                .child(
-                    row()
-                        .w_full()
-                        .gap(8.0)
-                        .flex_wrap()
-                        .child(toggle_chip(
-                            InterruptLevel::OnlyWhenAsked.label(),
-                            interrupt == InterruptLevel::OnlyWhenAsked,
-                            |s| {
-                                s.prefs.interrupt_level = InterruptLevel::OnlyWhenAsked;
-                                persist(s);
-                            },
-                        ))
-                        .child(toggle_chip(
-                            InterruptLevel::AlsoWhenStuck.label(),
-                            interrupt == InterruptLevel::AlsoWhenStuck,
-                            |s| {
-                                s.prefs.interrupt_level = InterruptLevel::AlsoWhenStuck;
-                                persist(s);
-                            },
-                        ))
-                        .child(toggle_chip(
-                            InterruptLevel::AlsoWhenIErr.label(),
-                            interrupt == InterruptLevel::AlsoWhenIErr,
-                            |s| {
-                                s.prefs.interrupt_level = InterruptLevel::AlsoWhenIErr;
-                                persist(s);
-                            },
-                        )),
-                )
-                // —— Apps ——
-                .child(section_title("Apps", t.text))
-                .child(meta(
-                    "Editors Sherpa may watch. Privacy gate checks this list on every capture.",
-                    t.text_secondary,
+                .child(radio_row(
+                    InterruptLevel::AlsoWhenStuck.label(),
+                    interrupt == InterruptLevel::AlsoWhenStuck,
+                    dark,
+                    |s| {
+                        s.prefs.interrupt_level = InterruptLevel::AlsoWhenStuck;
+                        persist(s);
+                    },
                 ))
-                .child(apps_col)
-                .child(
-                    row()
-                        .w_full()
-                        .gap(8.0)
-                        .flex_wrap()
-                        .child(action_chip("Add frontmost app", |s| {
-                            match capture::frontmost::frontmost_app() {
-                                Ok(Some(front)) => {
-                                    let app = AllowedApp::new(front.name, front.bundle_id.clone());
-                                    let bundle = front.bundle_id;
-                                    let added = prefs::update(|p| {
-                                        let _ = capture::allowlist::add_app(app);
-                                        p.allowlist = capture::allowlist::current();
-                                    });
-                                    s.prefs = added;
-                                    s.apps_status = format!("Allowlist includes {bundle}");
-                                }
-                                Ok(None) => {
-                                    s.apps_status = "No frontmost app to add.".into();
-                                }
-                                Err(err) => {
-                                    s.apps_status = format!("Frontmost probe failed: {err}");
-                                }
-                            }
-                        }))
-                        .child(action_chip("Reset to six editors", |s| {
-                            s.prefs = prefs::update(|p| {
-                                p.allowlist = capture::allowlist::default_allowlist_entries();
+                .child(radio_row(
+                    InterruptLevel::AlsoWhenIErr.label(),
+                    interrupt == InterruptLevel::AlsoWhenIErr,
+                    dark,
+                    |s| {
+                        s.prefs.interrupt_level = InterruptLevel::AlsoWhenIErr;
+                        persist(s);
+                    },
+                ))
+                .child(meta(
+                    "Each level includes the ones above. Ask Sherpa always works.",
+                    t.text_secondary,
+                )),
+        )
+}
+
+fn apps_pane(s: &SettingsState, dark: bool) -> El {
+    let t = tok::theme(dark);
+    let allowlist = s.prefs.allowlist.clone();
+    let mut apps_col = col()
+        .w_full()
+        .gap(0.0)
+        .radius(6.0)
+        .border(1.0, t.card_border);
+    for (i, app) in allowlist.iter().enumerate() {
+        let bundle = app.bundle_id.clone();
+        let name = app.display_name.clone();
+        let app_row = row()
+            .w_full()
+            .h(28.0)
+            .px(10.0)
+            .center_y()
+            .justify_between()
+            .child(text(name).font(type_::LABEL).color(t.text).grow(1.0).wrap())
+            .child(action_chip("Remove", dark, move |s| {
+                let removed = prefs::update(|p| {
+                    let _ = capture::allowlist::remove_bundle(&bundle);
+                    p.allowlist = capture::allowlist::current();
+                    if p.allowlist.is_empty() {
+                        p.allowlist = capture::allowlist::default_allowlist_entries();
+                        capture::allowlist::install(p.allowlist.clone());
+                    }
+                });
+                s.prefs = removed;
+                s.apps_status = "Removed from allowlist.".into();
+            }));
+        if i > 0 {
+            apps_col = apps_col.child(el().w_full().h(0.5).fill(t.separator));
+        }
+        apps_col = apps_col.child(app_row);
+    }
+    col()
+        .w_full()
+        .gap(10.0)
+        .child(meta(
+            "Sherpa only watches these, and only while one is in front.",
+            t.text_secondary,
+        ))
+        .child(apps_col)
+        .child(
+            row()
+                .w_full()
+                .gap(8.0)
+                .flex_wrap()
+                .child(action_chip("Add frontmost app", dark, |s| {
+                    match capture::frontmost::frontmost_app() {
+                        Ok(Some(front)) => {
+                            let app = AllowedApp::new(front.name, front.bundle_id.clone());
+                            let bundle = front.bundle_id;
+                            let added = prefs::update(|p| {
+                                let _ = capture::allowlist::add_app(app);
+                                p.allowlist = capture::allowlist::current();
                             });
-                            s.apps_status = "Restored the six default editors.".into();
-                        })),
-                )
-                .child(meta(s.apps_status.as_str(), t.text_secondary))
-                // —— Access ——
-                .child(section_title("Access", t.text))
-                .child(meta(key_hint(s), t.text_secondary))
+                            s.prefs = added;
+                            s.apps_status = format!("Allowlist includes {bundle}");
+                        }
+                        Ok(None) => {
+                            s.apps_status = "No frontmost app to add.".into();
+                        }
+                        Err(err) => {
+                            s.apps_status = format!("Frontmost probe failed: {err}");
+                        }
+                    }
+                }))
+                .child(action_chip("Reset to the six editors", dark, |s| {
+                    s.prefs = prefs::update(|p| {
+                        p.allowlist = capture::allowlist::default_allowlist_entries();
+                    });
+                    s.apps_status = "Restored the six default editors.".into();
+                })),
+        )
+        .child(meta(s.apps_status.as_str(), t.text_secondary))
+}
+
+fn access_pane(s: &SettingsState, dark: bool) -> El {
+    let t = tok::theme(dark);
+    let access = access_input_view_model(s);
+    let mut pane = col()
+        .w_full()
+        .gap(10.0)
+        .child(
+            row()
+                .w_full()
+                .gap(12.0)
+                .center_y()
+                .justify_between()
                 .child(
-                    text_input(&s.api_key_draft, type_::BODY)
-                        .key("settings-api-key")
-                        .single_line()
-                        .secure()
-                        .w_full()
-                        .padding(8.0)
-                        .radius(8.0)
-                        .fill(t.card)
-                        .border(1.0, t.card_border)
-                        .placeholder("sk-…", t.text_secondary)
-                        .label("OpenAI API key")
-                        .on_edit(|s: &mut SettingsState| &mut s.api_key_draft),
+                    col()
+                        .gap(2.0)
+                        .grow(1.0)
+                        .child(text("OpenAI API key").font(type_::BODY).color(t.text))
+                        .child(meta(key_hint(s), t.text_secondary)),
                 )
                 .child(
                     row()
-                        .w_full()
-                        .gap(8.0)
-                        .flex_wrap()
-                        .child(action_chip("Save to Keychain", |s| {
-                            let draft = s.api_key_draft.text.trim().to_string();
+                        .gap(6.0)
+                        .child(action_chip("Replace", dark, |s| {
                             s.api_key_draft = blank_secure_draft();
-                            match secrets::save_api_key(&draft) {
-                                Ok(()) => {
-                                    refresh_access(s);
-                                    s.api_key_status = "Saved to Keychain.".into();
-                                    if let Some(portrait) = &s.portrait {
-                                        portrait.update(|st, _| {
-                                            st.api_key_source = secrets::api_key_source();
-                                            st.api_key_present = st.api_key_source.is_some();
-                                        });
-                                    }
-                                }
-                                Err(err) => {
-                                    s.api_key_status = format!("Save failed: {err}");
-                                }
-                            }
+                            s.api_key_status = "Paste a new key, then Save to Keychain.".into();
                         }))
-                        .child(action_chip("Clear Keychain", |s| {
+                        .child(action_chip("Clear", dark, |s| {
                             s.api_key_draft = blank_secure_draft();
                             match secrets::clear_api_key() {
                                 Ok(()) => {
@@ -442,56 +606,222 @@ fn view(s: &SettingsState, cx: &mut Cx<SettingsState>) -> El {
                                     s.api_key_status = format!("Clear failed: {err}");
                                 }
                             }
-                        }))
-                        .child(action_chip("Recheck access", |s| {
+                        })),
+                ),
+        )
+        .child(
+            text_input(&s.api_key_draft, type_::BODY)
+                .key("settings-api-key")
+                .single_line()
+                .secure()
+                .w_full()
+                .padding(8.0)
+                .radius(6.0)
+                .fill(t.card)
+                .border(1.0, t.card_border)
+                .placeholder("sk-…", t.text_secondary)
+                .label("OpenAI API key")
+                .on_edit(|s: &mut SettingsState| &mut s.api_key_draft),
+        )
+        .child(
+            row()
+                .w_full()
+                .gap(8.0)
+                .flex_wrap()
+                .child(action_chip("Save to Keychain", dark, |s| {
+                    let draft = s.api_key_draft.text.trim().to_string();
+                    s.api_key_draft = blank_secure_draft();
+                    match secrets::save_api_key(&draft) {
+                        Ok(()) => {
                             refresh_access(s);
-                            s.api_key_status = if s.api_key_present {
-                                "Key visible to Sherpa.".into()
-                            } else {
-                                "Still missing — Save to Keychain or use .env.".into()
-                            };
-                        })),
+                            s.api_key_status = "Saved to Keychain.".into();
+                            if let Some(portrait) = &s.portrait {
+                                portrait.update(|st, _| {
+                                    st.api_key_source = secrets::api_key_source();
+                                    st.api_key_present = st.api_key_source.is_some();
+                                });
+                            }
+                        }
+                        Err(err) => {
+                            s.api_key_status = format!("Save failed: {err}");
+                        }
+                    }
+                }))
+                .child(action_chip("Recheck", dark, |s| {
+                    refresh_access(s);
+                    s.api_key_status = if s.api_key_present {
+                        "Key visible to Sherpa.".into()
+                    } else {
+                        "Still missing — Save to Keychain or use .env.".into()
+                    };
+                })),
+        )
+        .child(meta(s.api_key_status.as_str(), t.text_secondary))
+        .child(meta(access.screen_status.as_str(), t.text))
+        .child(meta(access.screen_fix.as_str(), t.text_secondary))
+        .child(
+            row()
+                .w_full()
+                .gap(8.0)
+                .flex_wrap()
+                .child(action_chip("Open System Settings", dark, |_| {
+                    capture::open_screen_recording_settings();
+                }))
+                .child(action_chip("Recheck", dark, |s| {
+                    refresh_access(s);
+                })),
+        );
+
+    if access.show_microphone {
+        pane = pane
+            .child(meta(s.mic_status.as_str(), t.text))
+            .child(meta(s.mic_fix.as_str(), t.text_secondary));
+    }
+    pane
+}
+
+fn input_pane(s: &SettingsState, dark: bool) -> El {
+    let t = tok::theme(dark);
+    let access = access_input_view_model(s);
+    let modality = s.prefs.input_modality;
+    col()
+        .w_full()
+        .gap(12.0)
+        .child(meta(access.input_note, t.text_secondary))
+        .child(
+            row()
+                .w_full()
+                .justify_between()
+                .center_y()
+                .gap(16.0)
+                .child(
+                    col()
+                        .gap(2.0)
+                        .grow(1.0)
+                        .child(text("Talk to Sherpa").font(type_::BODY).color(t.text))
+                        .child(meta("Typing always works.", t.text_secondary)),
                 )
-                .child(meta(s.api_key_status.as_str(), t.text_secondary))
-                .child(meta(access.screen_status.as_str(), t.text))
-                .child(meta(access.screen_fix.as_str(), t.text_secondary))
+                .child(
+                    row()
+                        .gap(2.0)
+                        .padding(2.0)
+                        .radius(6.0)
+                        .fill(t.control_track)
+                        .child(toggle_chip(
+                            InputModality::VoiceAndTyping.label(),
+                            modality == InputModality::VoiceAndTyping,
+                            dark,
+                            |s| {
+                                s.prefs.input_modality = InputModality::VoiceAndTyping;
+                                persist(s);
+                            },
+                        ))
+                        .child(toggle_chip(
+                            InputModality::TypingOnly.label(),
+                            modality == InputModality::TypingOnly,
+                            dark,
+                            |s| {
+                                s.prefs.input_modality = InputModality::TypingOnly;
+                                persist(s);
+                            },
+                        )),
+                ),
+        )
+        .child(
+            row()
+                .w_full()
+                .justify_between()
+                .center_y()
+                .child(
+                    col()
+                        .gap(2.0)
+                        .grow(1.0)
+                        .child(text("Hold to talk").font(type_::BODY).color(t.text))
+                        .child(meta(
+                            "Stored default. Hold-to-talk wires up in a follow-up.",
+                            t.text_secondary,
+                        )),
+                )
+                .child(
+                    el().px(8.0)
+                        .py(4.0)
+                        .radius(4.0)
+                        .border(1.0, t.card_border)
+                        .child(
+                            text(s.prefs.push_to_talk_key.as_str())
+                                .font(type_::LABEL)
+                                .color(t.text_secondary),
+                        ),
+                ),
+        )
+}
+
+fn window_pane(s: &SettingsState, dark: bool) -> El {
+    let t = tok::theme(dark);
+    let appearance = appearance_view_model(&s.prefs);
+    let position = s.prefs.window_position;
+    let always_on_top = s.prefs.always_on_top;
+    col()
+        .w_full()
+        .gap(14.0)
+        .child(
+            row()
+                .w_full()
+                .justify_between()
+                .center_y()
+                .gap(16.0)
+                .child(
+                    col()
+                        .gap(2.0)
+                        .grow(1.0)
+                        .child(text("Appearance").font(type_::BODY).color(t.text))
+                        .child(meta("Dark, Light, or follow macOS.", t.text_secondary)),
+                )
+                .child(
+                    row()
+                        .gap(2.0)
+                        .padding(2.0)
+                        .radius(6.0)
+                        .fill(t.control_track)
+                        .child(appearance_chip(Appearance::Dark, appearance.selected, dark))
+                        .child(appearance_chip(
+                            Appearance::Light,
+                            appearance.selected,
+                            dark,
+                        ))
+                        .child(appearance_chip(
+                            Appearance::System,
+                            appearance.selected,
+                            dark,
+                        )),
+                ),
+        )
+        .child(
+            row()
+                .w_full()
+                .justify_between()
+                .center_y()
+                .child(text("Always on top").font(type_::BODY).color(t.text))
+                .child(toggle_chip("Always on top", always_on_top, dark, |s| {
+                    s.prefs.always_on_top = !s.prefs.always_on_top;
+                    persist(s);
+                    apply_window_prefs(s);
+                })),
+        )
+        .child(
+            col()
+                .w_full()
+                .gap(6.0)
+                .child(text("Position").font(type_::BODY).color(t.text))
                 .child(
                     row()
                         .w_full()
-                        .gap(8.0)
-                        .flex_wrap()
-                        .child(action_chip("Screen Recording…", |_| {
-                            capture::open_screen_recording_settings();
-                        })),
-                )
-                // —— Input ——
-                .child(section_title("Input", t.text))
-                .child(meta(access.input_note, t.text_secondary))
-                // —— Window ——
-                .child(section_title("Window", t.text))
-                .child(
-                    row()
-                        .w_full()
-                        .gap(8.0)
-                        .flex_wrap()
-                        .child(toggle_chip("Always on top", always_on_top, |s| {
-                            s.prefs.always_on_top = !s.prefs.always_on_top;
-                            persist(s);
-                            apply_window_prefs(s);
-                        })),
-                )
-                .child(meta(
-                    format!("Position · {}", position.label()),
-                    t.text_secondary,
-                ))
-                .child(
-                    row()
-                        .w_full()
-                        .gap(8.0)
+                        .gap(4.0)
                         .flex_wrap()
                         .child(toggle_chip(
                             WindowPosition::BottomRight.label(),
                             position == WindowPosition::BottomRight,
+                            dark,
                             |s| {
                                 s.prefs.window_position = WindowPosition::BottomRight;
                                 persist(s);
@@ -501,6 +831,7 @@ fn view(s: &SettingsState, cx: &mut Cx<SettingsState>) -> El {
                         .child(toggle_chip(
                             WindowPosition::BottomLeft.label(),
                             position == WindowPosition::BottomLeft,
+                            dark,
                             |s| {
                                 s.prefs.window_position = WindowPosition::BottomLeft;
                                 persist(s);
@@ -510,6 +841,7 @@ fn view(s: &SettingsState, cx: &mut Cx<SettingsState>) -> El {
                         .child(toggle_chip(
                             WindowPosition::TopRight.label(),
                             position == WindowPosition::TopRight,
+                            dark,
                             |s| {
                                 s.prefs.window_position = WindowPosition::TopRight;
                                 persist(s);
@@ -519,6 +851,7 @@ fn view(s: &SettingsState, cx: &mut Cx<SettingsState>) -> El {
                         .child(toggle_chip(
                             WindowPosition::TopLeft.label(),
                             position == WindowPosition::TopLeft,
+                            dark,
                             |s| {
                                 s.prefs.window_position = WindowPosition::TopLeft;
                                 persist(s);
@@ -526,6 +859,76 @@ fn view(s: &SettingsState, cx: &mut Cx<SettingsState>) -> El {
                             },
                         )),
                 ),
+        )
+}
+
+fn appearance_chip(value: Appearance, selected: Appearance, dark: bool) -> El {
+    let t = tok::theme(dark);
+    let on = value == selected;
+    let fill = if on {
+        t.indicator.alpha(0.9)
+    } else {
+        Color::TRANSPARENT
+    };
+    let color = if on { t.text } else { t.text_secondary };
+    el().px(10.0)
+        .py(6.0)
+        .radius(4.0)
+        .fill(fill)
+        .role("segment")
+        .label(value.label())
+        .checked(on)
+        .focusable(true)
+        .on_press_tx(move |s: &mut SettingsState, tx| {
+            apply_appearance(s, value, tx);
+        })
+        .child(text(value.label()).font(type_::LABEL).color(color))
+}
+
+fn pane_for(s: &SettingsState, dark: bool) -> El {
+    match s.section {
+        SettingsSection::Coach => coach_pane(s, dark),
+        SettingsSection::Apps => apps_pane(s, dark),
+        SettingsSection::Access => access_pane(s, dark),
+        SettingsSection::Input => input_pane(s, dark),
+        SettingsSection::Window => window_pane(s, dark),
+    }
+}
+
+fn view(s: &SettingsState, cx: &mut Cx<SettingsState>) -> El {
+    let dark = s.prefs.appearance.is_dark(cx.system_dark());
+    let t = tok::theme(dark);
+    let insets = cx.chrome_insets();
+
+    col()
+        .w_full()
+        .h_full()
+        .fill(t.bg)
+        .child(
+            el().w_full()
+                .h(insets.height.max(TITLEBAR_H))
+                .border_sides([0.0, 0.0, 0.5, 0.0], t.card_border.alpha(0.7))
+                .window_drag()
+                .child(
+                    row().w_full().h_full().center().window_drag().child(
+                        text("Sherpa Settings")
+                            .font(type_::LABEL)
+                            .color(t.text_secondary),
+                    ),
+                ),
+        )
+        .child(
+            row().w_full().grow(1.0).child(sidebar(s, dark)).child(
+                col()
+                    .grow(1.0)
+                    .h_full()
+                    .min_h(0.0)
+                    .padding(16.0)
+                    .scroll(ScrollSpec::default())
+                    .child(text(s.section.label()).font(type_::TITLE).color(t.text))
+                    .child(el().h(12.0))
+                    .child(pane_for(s, dark)),
+            ),
         )
 }
 
@@ -541,8 +944,10 @@ pub fn attach(
     let bridge_for_ready = bridge.clone();
     let portrait_handle = app.handle();
     let portrait_window_for_init = Arc::clone(&portrait_window);
+    let scheme = prefs::appearance().color_scheme();
 
     let mut bootstrap = SettingsState {
+        section: SettingsSection::Coach,
         api_key_present,
         api_key_source,
         api_key_draft: blank_secure_draft(),
@@ -559,6 +964,7 @@ pub fn attach(
         apps_status: String::new(),
         portrait: Some(portrait_handle),
         portrait_window: portrait_window_for_init,
+        settings_app: None,
     };
     refresh_access(&mut bootstrap);
     let init_state = bootstrap;
@@ -567,6 +973,7 @@ pub fn attach(
         "Sherpa Settings",
         SETTINGS_SIZE,
         || SettingsState {
+            section: SettingsSection::Coach,
             api_key_present: false,
             api_key_source: None,
             api_key_draft: blank_secure_draft(),
@@ -579,10 +986,12 @@ pub fn attach(
             apps_status: String::new(),
             portrait: None,
             portrait_window: Arc::new(Mutex::new(None)),
+            settings_app: None,
         },
         view,
     ))
     .init(move || init_state)
+    .color_scheme(scheme)
     .window_options(WindowOptions {
         visible: false,
         resizable: true,
@@ -604,6 +1013,10 @@ pub fn attach(
     );
     // Bind immediately too — on_ready may race tray/portrait presses.
     bridge.bind(window);
+    let settings_for_self = settings_handle.clone();
+    settings_handle.update(move |s, _| {
+        s.settings_app = Some(settings_for_self);
+    });
     (settings_handle, bridge)
 }
 
@@ -613,6 +1026,7 @@ mod tests {
 
     fn sample_settings_state() -> SettingsState {
         SettingsState {
+            section: SettingsSection::Coach,
             api_key_present: false,
             api_key_source: None,
             api_key_draft: blank_secure_draft(),
@@ -621,11 +1035,13 @@ mod tests {
             screen_status: String::new(),
             screen_fix: String::new(),
             mic_status: "Microphone: not required yet".into(),
-            mic_fix: "Voice input is not built. Sherpa will not ask for Microphone until that ships."
-                .into(),
+            mic_fix:
+                "Voice input is not built. Sherpa will not ask for Microphone until that ships."
+                    .into(),
             apps_status: String::new(),
             portrait: None,
             portrait_window: Arc::new(Mutex::new(None)),
+            settings_app: None,
         }
     }
 
@@ -633,6 +1049,33 @@ mod tests {
     fn settings_bridge_is_constructible() {
         let bridge = SettingsBridge::new();
         bridge.open();
+    }
+
+    #[test]
+    fn settings_sections_are_sidebar_order() {
+        assert_eq!(
+            SettingsSection::ALL.map(SettingsSection::label),
+            ["Coach", "Apps", "Access", "Input", "Window"]
+        );
+    }
+
+    #[test]
+    fn appearance_view_model_tracks_prefs_selection() {
+        let mut prefs = Prefs::default();
+        assert_eq!(
+            appearance_view_model(&prefs),
+            AppearanceViewModel {
+                selected: Appearance::System,
+                color_scheme: ColorScheme::System,
+            }
+        );
+        prefs.appearance = Appearance::Dark;
+        assert_eq!(
+            appearance_view_model(&prefs).color_scheme,
+            ColorScheme::Dark
+        );
+        prefs.appearance = Appearance::Light;
+        assert_eq!(appearance_view_model(&prefs).selected, Appearance::Light);
     }
 
     #[test]
@@ -645,12 +1088,18 @@ mod tests {
         let mismatch = access_input_view_model(&s);
         assert_eq!(mismatch.screen_status, "Screen Recording needs a reset");
         assert!(
-            !mismatch.screen_status.to_ascii_lowercase().contains("preflight"),
+            !mismatch
+                .screen_status
+                .to_ascii_lowercase()
+                .contains("preflight"),
             "{}",
             mismatch.screen_status
         );
         assert!(
-            !mismatch.screen_fix.to_ascii_lowercase().contains("preflight"),
+            !mismatch
+                .screen_fix
+                .to_ascii_lowercase()
+                .contains("preflight"),
             "{}",
             mismatch.screen_fix
         );

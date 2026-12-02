@@ -15,12 +15,10 @@ use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use rusqlite::{params, Connection, OptionalExtension};
+use rusqlite::{Connection, OptionalExtension, params};
 
 use crate::capture::allowlist::{self, AllowedApp};
-use crate::prefs::{
-    CoachMode, InputModality, InterruptLevel, Prefs, WindowPosition,
-};
+use crate::prefs::{Appearance, CoachMode, InputModality, InterruptLevel, Prefs, WindowPosition};
 
 const SCHEMA_VERSION: i64 = 1;
 pub const HISTORY_CAP: usize = 12;
@@ -272,6 +270,11 @@ pub fn load_prefs_conn(conn: &Connection) -> Result<Prefs, String> {
     {
         prefs.push_to_talk_key = v;
     }
+    if let Some(v) = setting_get(conn, "appearance")?
+        && let Some(appearance) = parse_enum::<Appearance>(&v)
+    {
+        prefs.appearance = appearance;
+    }
     prefs.allowlist = load_allowlist_conn(conn)?;
     if prefs.allowlist.is_empty() {
         prefs.allowlist = allowlist::default_allowlist_entries();
@@ -291,6 +294,7 @@ pub fn save_prefs_conn(conn: &Connection, prefs: &Prefs) -> Result<(), String> {
     setting_set(&tx, "window_position", &enum_str(&prefs.window_position)?)?;
     setting_set(&tx, "input_modality", &enum_str(&prefs.input_modality)?)?;
     setting_set(&tx, "push_to_talk_key", &prefs.push_to_talk_key)?;
+    setting_set(&tx, "appearance", &enum_str(&prefs.appearance)?)?;
     save_allowlist_conn(&tx, &prefs.allowlist)?;
     tx.commit().map_err(|e| e.to_string())?;
     Ok(())
@@ -615,6 +619,7 @@ mod tests {
             interrupt_level: InterruptLevel::AlsoWhenStuck,
             always_on_top: true,
             window_position: WindowPosition::TopLeft,
+            appearance: Appearance::Light,
             allowlist: allowlist.clone(),
             ..Prefs::default()
         };
@@ -635,6 +640,7 @@ mod tests {
         assert_eq!(loaded.interrupt_level, InterruptLevel::AlsoWhenStuck);
         assert!(loaded.always_on_top);
         assert_eq!(loaded.window_position, WindowPosition::TopLeft);
+        assert_eq!(loaded.appearance, Appearance::Light);
         assert!(
             loaded
                 .allowlist
@@ -711,12 +717,11 @@ mod tests {
             allowlist,
             ..Prefs::default()
         };
-        let json = serde_json::to_string_pretty(&prefs)
-            .unwrap_or_else(|e| panic!("json: {e}"));
+        let json = serde_json::to_string_pretty(&prefs).unwrap_or_else(|e| panic!("json: {e}"));
         fs::write(&json_path, json).unwrap_or_else(|e| panic!("write json: {e}"));
 
-        let conn = open_at(&db_path, Some(&json_path))
-            .unwrap_or_else(|e| panic!("open+migrate: {e}"));
+        let conn =
+            open_at(&db_path, Some(&json_path)).unwrap_or_else(|e| panic!("open+migrate: {e}"));
         assert!(
             !json_path.exists(),
             "settings.json must be retired after import"
@@ -734,8 +739,7 @@ mod tests {
 
         // Second open must not fail if JSON is already gone.
         drop(conn);
-        let conn =
-            open_at(&db_path, Some(&json_path)).unwrap_or_else(|e| panic!("reopen: {e}"));
+        let conn = open_at(&db_path, Some(&json_path)).unwrap_or_else(|e| panic!("reopen: {e}"));
         let loaded2 = must_ok(load_prefs_conn(&conn), "load again");
         assert_eq!(loaded2.coach_mode, CoachMode::Reference);
 

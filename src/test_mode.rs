@@ -123,12 +123,7 @@ mod tests {
         assert_eq!(crate::tray::resolved_tray_id(), "com.zgotsch.sherpa");
         // Path policy: SHERPA_STATE_DB must not redirect production.
         let home = std::path::PathBuf::from("/tmp/sherpa-home-fixture");
-        let prod = crate::store::resolve_state_db_path(
-            false,
-            Some("/tmp/evil-state.db"),
-            1,
-            &home,
-        );
+        let prod = crate::store::resolve_state_db_path(false, Some("/tmp/evil-state.db"), 1, &home);
         assert_eq!(
             prod,
             home.join("Library/Application Support/com.zgotsch.sherpa/sherpa.db")

@@ -21,7 +21,7 @@ use png::{BitDepth, ColorType, Encoder};
 
 use crate::attention::{QuartzRect, ScreenRect};
 
-use super::allowlist::{is_allowed, AllowedApp};
+use super::allowlist::{AllowedApp, is_allowed};
 use super::backend::{CaptureError, CaptureFrame, FrontmostApp};
 use super::frontmost;
 use super::macos_sck::{self, SckError};
@@ -150,9 +150,7 @@ fn pick_window_for_pid(pid: i32) -> Option<(CGWindowID, Option<String>, Option<S
     for item in infos.iter() {
         // Window info entries are CFDictionary objects.
         let dict: CFDictionary = unsafe {
-            CFDictionary::wrap_under_get_rule(
-                *item as core_foundation::dictionary::CFDictionaryRef,
-            )
+            CFDictionary::wrap_under_get_rule(*item as core_foundation::dictionary::CFDictionaryRef)
         };
         let owner_pid = dict_i64(&dict, "kCGWindowOwnerPID")?;
         if owner_pid != i64::from(pid) {

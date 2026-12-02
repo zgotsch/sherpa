@@ -60,7 +60,8 @@ mod tests {
 
     #[test]
     fn parse_json_reply_with_attention() {
-        let raw = r#"{"comment":"Check that match arm.","attention":{"x":0.1,"y":0.2,"w":0.4,"h":0.15}}"#;
+        let raw =
+            r#"{"comment":"Check that match arm.","attention":{"x":0.1,"y":0.2,"w":0.4,"h":0.15}}"#;
         let reply = parse_coach_reply(raw);
         assert_eq!(reply.comment, "Check that match arm.");
         let Some(attn) = reply.attention else {

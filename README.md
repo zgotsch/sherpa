@@ -22,7 +22,7 @@ Built with **[Rune](https://github.com/anomalyco/rune)** (Rust GPU UI). Not Swif
 | Ask Sherpa | Portrait / tray force-Speak (typed Send; bypasses Decisions Skip). TTS v2 later |
 | Spoken audio | Deferred to TTS v2 — Sherpa card text is the surface; Pause still stops any speech |
 | Agent harness | **Always Pi Durable** (auto-spawned, SQLite) |
-| Settings window | Five sections: Coach, Apps, Access, Input, Window |
+| Settings window | Sidebar five sections + Appearance (Dark/Light/System) |
 | API key | Keychain (`com.zgotsch.sherpa`); `OPENAI_API_KEY` / `.env` fallback |
 | App bundle | `mise run app` → `dist/Sherpa.app` |
 | ScreenCaptureKit | Preferred via `objc2-screen-capture-kit`; sticky CG fallback on TCC/API hard fail |

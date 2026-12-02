@@ -68,10 +68,7 @@ pub fn is_allowed(bundle_id: &str) -> Option<AllowedApp> {
 /// Display names for UI chrome (portrait debug footer removed in P0).
 #[allow(dead_code)]
 pub fn allowlist_labels() -> Vec<String> {
-    current()
-        .into_iter()
-        .map(|a| a.display_name)
-        .collect()
+    current().into_iter().map(|a| a.display_name).collect()
 }
 
 /// Add an app if its bundle id is not already present. Returns true when inserted.
@@ -120,10 +117,7 @@ mod tests {
                 "com.anysphere.cursor",
                 "com.todesktop.230313mzl4w4u92",
             ] {
-                assert!(
-                    is_allowed(id).is_some(),
-                    "expected {id} on allowlist"
-                );
+                assert!(is_allowed(id).is_some(), "expected {id} on allowlist");
             }
         });
     }
@@ -142,7 +136,10 @@ mod tests {
         with_defaults(|| {
             assert!(add_app(AllowedApp::new("Safari", "com.apple.Safari")));
             assert!(is_allowed("com.apple.Safari").is_some());
-            assert!(!add_app(AllowedApp::new("Safari again", "com.apple.Safari")));
+            assert!(!add_app(AllowedApp::new(
+                "Safari again",
+                "com.apple.Safari"
+            )));
             assert!(remove_bundle("com.apple.Safari"));
             assert!(is_allowed("com.apple.Safari").is_none());
         });
