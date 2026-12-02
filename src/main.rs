@@ -174,6 +174,7 @@ fn main() {
     let mut app = App::new(AppSpec {
         on_key: Some(on_portrait_key),
         scenes: &[
+            ("populated", ui::scene_populated),
             ("edit-request", ui::scene_edit_request),
             ("show-line", ui::scene_show_line),
             ("voice-honest", ui::scene_voice_honest),

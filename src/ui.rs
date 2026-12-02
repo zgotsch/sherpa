@@ -14,7 +14,7 @@
 
 use std::sync::{Arc, Mutex};
 
-use rune::{Color, Cx, El, TextEdit, WindowHandle, col, el, row, text, text_input};
+use rune::{ChromeInsets, Color, Cx, El, TextEdit, WindowHandle, col, el, row, text, text_input};
 
 use crate::theme::{self, ty};
 
@@ -611,31 +611,61 @@ fn status_mark(key: &str, dark: bool) -> El {
     }
 }
 
-fn tool_button(label: &str, dark: bool, on_press: impl Fn(&mut State) + 'static) -> El {
+fn icon_tool_button(
+    label: &str,
+    dark: bool,
+    glyph: El,
+    on_press: impl Fn(&mut State) + 'static,
+) -> El {
     let t = theme::get(dark);
-    el().h(24.0)
-        .px(6.0)
-        .center()
+    el().size(24.0, 24.0)
         .radius(5.0)
+        .center()
         .role("button")
         .label(label)
         .focusable(true)
         .hover(t.hover)
         .on_press(on_press)
-        .child(text(label).font(ty::META).color(t.text_secondary))
+        .child(glyph)
 }
 
-fn titlebar(s: &State, dark: bool, insets_h: f32) -> El {
+fn pause_glyph(color: Color) -> El {
+    row()
+        .gap(3.0)
+        .center()
+        .child(el().size(2.5, 10.0).radius(1.0).fill(color))
+        .child(el().size(2.5, 10.0).radius(1.0).fill(color))
+}
+
+fn gear_glyph(color: Color) -> El {
+    // Simple gear stand-in: ring + hub (full SVG pipeline deferred).
+    el().size(14.0, 14.0).center().child(
+        el().size(12.0, 12.0)
+            .radius(999.0)
+            .border(1.4, color)
+            .center()
+            .child(el().size(4.0, 4.0).radius(999.0).fill(color)),
+    )
+}
+
+fn chevron_right(color: Color) -> El {
+    text("›").font(ty::META).color(color)
+}
+
+fn titlebar(s: &State, dark: bool, insets: ChromeInsets) -> El {
     let t = theme::get(dark);
     let label = s.privacy.label(s.last_frontmost.as_deref());
     let mark = s.privacy.mark_key();
+    let pause_label = if s.paused { "Go" } else { "Pause" };
     row()
         .w_full()
-        .h(insets_h.max(TITLEBAR_H))
-        .px(10.0)
+        .h(insets.height.max(TITLEBAR_H))
+        .pl(insets.leading + 12.0)
+        .pr(10.0)
         .center_y()
-        .gap(6.0)
-        .border_sides([0.0, 0.0, 0.5, 0.0], t.card_border.alpha(0.7))
+        .gap(4.0)
+        .fill(t.panel)
+        .border_sides([0.0, 0.0, 1.0, 0.0], t.hair)
         .window_drag()
         .child(
             row()
@@ -644,23 +674,42 @@ fn titlebar(s: &State, dark: bool, insets_h: f32) -> El {
                 .grow(1.0)
                 .window_drag()
                 .child(status_mark(mark, dark))
-                .child(text(label).font(ty::META).color(t.text).max_lines(1)),
+                .child(text(label).font(ty::META).color(t.t1).max_lines(1)),
         )
-        .child(tool_button(
-            if s.paused { "Go" } else { "Pause" },
-            dark,
-            |s| {
-                s.paused = !s.paused;
-                sync_privacy_from_toggles(s);
-                if s.paused {
-                    crate::speech::speaker().stop();
-                }
-            },
-        ))
-        .child(tool_button("Settings", dark, |s| {
-            refresh_api_key_presence(s);
-            s.settings.open();
-        }))
+        .child(
+            text("Sherpa")
+                .font(ty::TITLE)
+                .color(t.t1)
+                .window_drag(),
+        )
+        .child(
+            row()
+                .gap(4.0)
+                .center_y()
+                .grow(1.0)
+                .child(el().grow(1.0).window_drag())
+                .child(icon_tool_button(
+                    pause_label,
+                    dark,
+                    pause_glyph(t.t2),
+                    |s| {
+                        s.paused = !s.paused;
+                        sync_privacy_from_toggles(s);
+                        if s.paused {
+                            crate::speech::speaker().stop();
+                        }
+                    },
+                ))
+                .child(icon_tool_button(
+                    "Settings",
+                    dark,
+                    gear_glyph(t.t2),
+                    |s| {
+                        refresh_api_key_presence(s);
+                        s.settings.open();
+                    },
+                )),
+        )
 }
 
 fn place_row(s: &State, dark: bool) -> El {
@@ -671,14 +720,15 @@ fn place_row(s: &State, dark: bool) -> El {
         .px(14.0)
         .gap(8.0)
         .center_y()
-        .border_sides([0.0, 0.0, 0.5, 0.0], t.separator)
-        .child(text(PLACE_LABEL).font(ty::META).color(t.text_secondary))
+        .border_sides([0.0, 0.0, 1.0, 0.0], t.hair)
+        .child(text(PLACE_LABEL).font(ty::META).color(t.t3))
         .child(
-            text_input(&s.place_edit, ty::META)
+            text_input(&s.place_edit, ty::TITLE)
                 .key("your-place")
                 .single_line()
                 .grow(1.0)
-                .placeholder("…", t.text_secondary)
+                .min_w(0.0)
+                .placeholder("…", t.t3)
                 .label(PLACE_LABEL)
                 .on_edit(|s: &mut State| &mut s.place_edit)
                 .on_submit(|s: &mut State, _tx| {
@@ -690,8 +740,8 @@ fn place_row(s: &State, dark: bool) -> El {
 fn one_liner_row(who: HistoryWho, text_body: &str, dark: bool) -> El {
     let t = theme::get(dark);
     let who_color = match who {
-        HistoryWho::You => theme::get(dark).you,
-        HistoryWho::Sherpa => theme::get(dark).sherpa,
+        HistoryWho::You => t.you,
+        HistoryWho::Sherpa => t.sherpa,
     };
     row()
         .w_full()
@@ -699,17 +749,13 @@ fn one_liner_row(who: HistoryWho, text_body: &str, dark: bool) -> El {
         .px(14.0)
         .gap(6.0)
         .center_y()
-        .child(
-            text(who.label())
-                .font(ty::META)
-                .color(who_color)
-                .w(52.0),
-        )
+        .child(text(who.label()).font(ty::META).color(who_color).w(52.0))
         .child(
             text(text_body)
-                .font(ty::META)
-                .color(t.text_secondary)
+                .font(ty::ROW)
+                .color(t.t2)
                 .grow(1.0)
+                .min_w(0.0)
                 .max_lines(1),
         )
 }
@@ -742,11 +788,11 @@ fn thread_panel(s: &State, dark: bool) -> El {
                         .h_full()
                         .gap(4.0)
                         .center_y()
-                        .child(text("›").font(ty::META).color(t.text_secondary))
+                        .child(chevron_right(t.t3))
                         .child(
                             text(format!("{n} earlier"))
                                 .font(ty::META)
-                                .color(t.text_secondary),
+                                .color(t.t3),
                         ),
                 ),
         );
@@ -769,15 +815,22 @@ fn thread_panel(s: &State, dark: bool) -> El {
         thread = thread.child(one_liner_row(*who, line, dark));
     }
 
+    let jump_dup = s
+        .ix
+        .jump_notice
+        .as_deref()
+        .is_some_and(|j| s.notice.as_deref() == Some(j));
     if let Some(notice) = s.notice.as_deref() {
-        thread = thread.child(
-            el().w_full()
-                .px(14.0)
-                .py(10.0)
-                .border_sides([0.5, 0.0, 0.0, 0.0], t.separator)
-                .fill(t.hover)
-                .child(body_copy(notice, t.text).max_lines(10)),
-        );
+        if !jump_dup {
+            thread = thread.child(
+                el().w_full()
+                    .px(14.0)
+                    .py(10.0)
+                    .border_sides([1.0, 0.0, 0.0, 0.0], t.hair)
+                    .fill(t.hover)
+                    .child(body_copy(notice, t.t1).max_lines(10)),
+            );
+        }
     } else if let Some(empty) = vm.empty_copy {
         thread = thread.child(
             el().w_full()
@@ -814,7 +867,7 @@ fn thread_panel(s: &State, dark: bool) -> El {
             el().w_full()
                 .px(14.0)
                 .py(10.0)
-                .border_sides([0.5, 0.0, 0.0, 0.0], t.separator)
+                .border_sides([1.0, 0.0, 0.0, 0.0], t.hair)
                 .fill(t.hover)
                 .child(open_col),
         );
@@ -828,6 +881,7 @@ fn kbd_chip(label: &str, dark: bool) -> El {
     // Solid hairline keycap (decision: no dashed border in Rune El).
     el().h(18.0)
         .px(5.0)
+        .mx(6.0)
         .radius(4.0)
         .border(1.0, t.hair2)
         .child(text(label).font(ty::KBD).color(t.t2))
@@ -859,6 +913,60 @@ fn action_chip_with_key(
         .child(row_el)
 }
 
+fn tag_chip(label: &str, dark: bool) -> El {
+    let t = theme::get(dark);
+    el().h(20.0)
+        .px(7.0)
+        .radius(4.0)
+        .border(1.0, t.hair2)
+        .center_y()
+        .child(text(label).font(ty::MONO).color(t.t1))
+}
+
+fn diff_box(before: &str, after: &str, dark: bool) -> El {
+    let t = theme::get(dark);
+    col()
+        .w_full()
+        .radius(6.0)
+        .border(1.0, t.hair)
+        .child(
+            row()
+                .w_full()
+                .h(24.0)
+                .px(8.0)
+                .gap(8.0)
+                .center_y()
+                .fill(t.hover)
+                .child(text("−").font(ty::MONO).color(t.t2).w(8.0))
+                .child(
+                    text(before)
+                        .font(ty::MONO)
+                        .color(t.t3)
+                        .grow(1.0)
+                        .min_w(0.0)
+                        .max_lines(1),
+                ),
+        )
+        .child(
+            row()
+                .w_full()
+                .h(24.0)
+                .px(8.0)
+                .gap(8.0)
+                .center_y()
+                .border_sides([1.0, 0.0, 0.0, 0.0], t.hair)
+                .child(text("+").font(ty::MONO).color(t.t2).w(8.0))
+                .child(
+                    text(after)
+                        .font(ty::MONO)
+                        .color(t.t1)
+                        .grow(1.0)
+                        .min_w(0.0)
+                        .max_lines(1),
+                ),
+        )
+}
+
 fn open_card_panel(s: &State, card: &OpenCard, dark: bool) -> El {
     let t = theme::get(dark);
     let mut open_col = col().w_full().gap(6.0);
@@ -870,52 +978,47 @@ fn open_card_panel(s: &State, card: &OpenCard, dark: bool) -> El {
             line_ref,
             has_attention,
         } => {
-            let mut meta_row = row().w_full().gap(8.0).center_y().child(
+            let mut meta_row = row().w_full().gap(8.0).center_y().h(20.0).child(
                 text("Sherpa")
                     .font(ty::META)
-                    .color(theme::get(dark).sherpa),
+                    .color(t.sherpa),
             );
             if tag.offers_interrupt_menu() {
                 let tag_label = format!("{} ▾", tag.label());
                 meta_row = meta_row.child(
-                    el().px(6.0)
-                        .py(2.0)
+                    el().h(20.0)
+                        .px(7.0)
                         .radius(4.0)
-                        .fill(t.control_track)
+                        .border(1.0, t.hair2)
                         .role("button")
                         .label(tag_label.clone())
                         .focusable(true)
                         .on_press(|s: &mut State| {
                             s.ix.interrupt_menu_open = !s.ix.interrupt_menu_open;
                         })
-                        .child(text(tag_label).font(ty::META).color(t.text_secondary)),
+                        .child(text(tag_label).font(ty::MONO).color(t.t1)),
                 );
             } else {
-                meta_row = meta_row.child(
-                    text(tag.label())
-                        .font(ty::META)
-                        .color(t.text_secondary),
-                );
+                meta_row = meta_row.child(tag_chip(tag.label(), dark));
             }
             if let Some((file, line)) = line_ref {
                 meta_row = meta_row.child(
                     text(format!("{file}:{line}"))
-                        .font(ty::META)
-                        .color(theme::get(dark).sherpa),
+                        .font(ty::MONO)
+                        .color(t.sherpa),
                 );
             } else if *has_attention {
-                meta_row =
-                    meta_row.child(el().size(8.0, 8.0).radius(999.0).fill(theme::get(dark).sherpa));
+                meta_row = meta_row.child(el().size(8.0, 8.0).radius(999.0).fill(t.sherpa));
             }
             open_col = open_col
                 .child(meta_row)
-                .child(body_copy(body, t.text).max_lines(12));
+                .child(body_copy(body, t.t1).max_lines(12));
 
             if s.ix.interrupt_menu_open && tag.offers_interrupt_menu() {
                 open_col = open_col.child(interrupt_menu(dark));
             }
 
-            let mut acts = row().w_full().gap(8.0).flex_wrap().child(
+            let mut acts = row().w_full().gap(4.0).center_y().child(
                 action_chip_with_key("Show line", Some("↵"), dark, false, action_show_line),
             );
             if s.ix.jump_back.as_ref().and_then(|j| j.was_line).is_some() {
@@ -946,7 +1049,7 @@ fn open_card_panel(s: &State, card: &OpenCard, dark: bool) -> El {
             ));
             open_col = open_col.child(acts);
             if let Some(notice) = s.ix.jump_notice.as_deref() {
-                open_col = open_col.child(muted_line(notice, t.text_secondary));
+                open_col = open_col.child(muted_line(notice, t.t3));
             }
         }
         OpenCard::EditRequest {
@@ -959,51 +1062,28 @@ fn open_card_panel(s: &State, card: &OpenCard, dark: bool) -> El {
                         .w_full()
                         .gap(8.0)
                         .center_y()
-                        .child(
-                            text("Sherpa")
-                                .font(ty::META)
-                                .color(theme::get(dark).sherpa),
-                        )
-                        .child(
-                            text("Edit request")
-                                .font(ty::META)
-                                .color(t.text_secondary),
-                        )
+                        .h(20.0)
+                        .child(text("Sherpa").font(ty::META).color(t.sherpa))
+                        .child(tag_chip("Edit request", dark))
                         .child(
                             text(format!("{}:{}", proposal.file, proposal.line))
-                                .font(ty::META)
-                                .color(theme::get(dark).sherpa),
+                                .font(ty::MONO)
+                                .color(t.sherpa),
                         ),
                 )
                 .child(
                     body_copy(
                         format!("{} {}", proposal.rationale, proposal.scope),
-                        t.text,
+                        t.t1,
                     )
                     .max_lines(8),
                 )
-                .child(
-                    col()
-                        .w_full()
-                        .gap(4.0)
-                        .child(
-                            text(format!("− {}", proposal.before))
-                                .font(ty::META)
-                                .color(t.text_secondary)
-                                .max_lines(2),
-                        )
-                        .child(
-                            text(format!("+ {}", proposal.after))
-                                .font(ty::META)
-                                .color(t.text)
-                                .max_lines(2),
-                        ),
-                )
+                .child(diff_box(&proposal.before, &proposal.after, dark))
                 .child(
                     row()
                         .w_full()
-                        .gap(8.0)
-                        .flex_wrap()
+                        .gap(4.0)
+                        .center_y()
                         .child(action_chip_with_key(
                             "Allow",
                             Some("⌘↵"),
@@ -1018,29 +1098,30 @@ fn open_card_panel(s: &State, card: &OpenCard, dark: bool) -> El {
                             false,
                             action_dismiss_or_decline,
                         ))
+                        .child(el().grow(1.0))
                         .child(action_chip("Show line", dark, action_show_line)),
                 );
             if let Some(note) = allow_note.as_deref() {
-                open_col = open_col.child(muted_line(note, t.text_secondary));
+                open_col = open_col.child(muted_line(note, t.t3));
             }
         }
         OpenCard::Applied { line, note, .. } => {
-            // Only reached when the editor bridge reported applied: true.
             open_col = open_col
                 .child(
                     text(format!("Applied to line {line}"))
                         .font(ty::META)
-                        .color(t.text),
+                        .color(t.t1),
                 )
-                .child(muted_line(note, t.text_secondary))
+                .child(muted_line(note, t.t3))
                 .child(action_chip("Undo", dark, action_undo_applied));
         }
     }
 
     el().w_full()
         .px(14.0)
-        .py(10.0)
-        .border_sides([0.5, 0.0, 0.0, 0.0], t.separator)
+        .pt(9.0)
+        .pb(11.0)
+        .border_sides([1.0, 0.0, 0.0, 0.0], t.hair)
         .fill(t.hover)
         .child(open_col)
 }
@@ -1122,25 +1203,20 @@ fn composer(s: &State, dark: bool) -> El {
             .gap(8.0)
             .center_y()
             .radius(7.0)
-            .border(1.0, theme::get(dark).you)
-            .fill(theme::get(dark).you.alpha(0.12))
+            .border(1.0, t.you)
             .child(status_mark("listening", dark))
             .child(
                 text(heard)
-                    .font(ty::BODY)
-                    .color(t.text)
+                    .font(ty::ROW)
+                    .color(t.t1)
                     .grow(1.0)
+                    .min_w(0.0)
                     .max_lines(1),
             )
-            .child(
-                text("Demo — never sends")
-                    .font(ty::META)
-                    .color(t.text_secondary)
-                    .max_lines(1),
-            ),
+            .child(text("Release to send").font(ty::META).color(t.t3).max_lines(1)),
         ComposerMode::Typing {
             show_hold_hint,
-            hold_hint,
+            hold_hint: _,
         } => {
             let mut row_el = row()
                 .h(40.0)
@@ -1166,11 +1242,14 @@ fn composer(s: &State, dark: bool) -> El {
                         }),
                 );
             if show_hold_hint {
+                // Mock-shaped hold row; honesty copy lives in the one notice line.
                 row_el = row_el.child(
-                    text(hold_hint)
-                        .font(ty::META)
-                        .color(t.t3)
-                        .max_lines(1),
+                    row()
+                        .gap(0.0)
+                        .center_y()
+                        .child(text("Hold").font(ty::META).color(t.t3))
+                        .child(kbd_chip("Right ⌥", dark))
+                        .child(text("to talk").font(ty::META).color(t.t3)),
                 );
             }
             row_el
@@ -1220,7 +1299,24 @@ pub fn scene_edit_request(s: &mut State) {
     s.privacy = PrivacyStatus::Watching;
     s.last_frontmost = Some("Zed".into());
     s.notice = None;
+    s.place_edit = TextEdit::new("Day 7 · part 2, J as joker");
+    s.place_user_set = true;
     s.history = vec![
+        HistoryEntry {
+            context: "Ask".into(),
+            body: "You asked: Split a line on spaces".into(),
+            attention: false,
+        },
+        HistoryEntry {
+            context: "Zed".into(),
+            body: "String.split_on_char ' ' gives a list; match it as [hand; bid].".into(),
+            attention: false,
+        },
+        HistoryEntry {
+            context: "Zed".into(),
+            body: "Part 1 passes. Part 2: J is wild, only strength changes.".into(),
+            attention: false,
+        },
         HistoryEntry {
             context: "Ask".into(),
             body: "You asked: Can you fix that?".into(),
@@ -1232,52 +1328,113 @@ pub fn scene_edit_request(s: &mut State) {
         line: 8,
         rationale: "Change the branch to return compare s1 s2 so List.sort gets an int."
             .into(),
-        scope: "edits line 8 only".into(),
+        scope: "This edits line 8 only.".into(),
         before: "if s1 <> s2 then b1".into(),
         after: "if s1 <> s2 then compare s1 s2".into(),
     });
 }
 
-/// Headless `--scene show-line` still: open comment + honest editor-not-connected notice.
+/// Headless `--scene show-line` still: open Mistake comment + one honesty line under actions.
 pub fn scene_show_line(s: &mut State) {
     s.privacy = PrivacyStatus::Watching;
     s.last_frontmost = Some("Zed".into());
     s.notice = None;
-    s.history = vec![HistoryEntry {
-        context: "Zed".into(),
-        body: "Line 8 returns b1, the bid. See day07.ml:8.".into(),
-        attention: true,
-    }];
+    s.place_edit = TextEdit::new("Day 7 · part 2, J as joker");
+    s.place_user_set = true;
+    s.history = vec![
+        HistoryEntry {
+            context: "Ask".into(),
+            body: "You asked: Split a line on spaces".into(),
+            attention: false,
+        },
+        HistoryEntry {
+            context: "Zed".into(),
+            body: "String.split_on_char ' ' gives a list; match it as [hand; bid].".into(),
+            attention: false,
+        },
+        HistoryEntry {
+            context: "Zed".into(),
+            body: "Part 1 passes. Part 2: J is wild, only strength changes.".into(),
+            attention: false,
+        },
+        HistoryEntry {
+            context: "Zed".into(),
+            body: "Line 8 returns b1, the bid. List.sort needs a negative, zero or positive int from compare_hands. See day07.ml:8.".into(),
+            attention: true,
+        },
+    ];
     s.ix = InteractionState::from_history_tail(
-        "Line 8 returns b1, the bid. See day07.ml:8.",
+        "Line 8 returns b1, the bid. List.sort needs a negative, zero or positive int from compare_hands. See day07.ml:8.",
         true,
         SpeakTag::Mistake,
     );
-    // Simulate Show line with the honest stub.
     let _ = interactions::show_line(&mut s.ix, editor_bridge::bridge());
-    if let Some(n) = s.ix.jump_notice.clone() {
-        s.set_notice(n);
-    }
+    // One honesty line under the card actions — not a duplicate full-width slab.
+    s.notice = None;
 }
 
-/// Headless `--scene voice-honest` still: Voice+typing with honest “not connected” composer.
-pub fn scene_voice_honest(s: &mut State) {
-    prefs::update(|p| p.input_modality = prefs::InputModality::VoiceAndTyping);
+/// Headless `--scene populated` still: mock thread density (history + open Mistake).
+pub fn scene_populated(s: &mut State) {
     s.privacy = PrivacyStatus::Watching;
     s.last_frontmost = Some("Zed".into());
-    s.ix = InteractionState::default();
+    s.notice = None;
+    s.place_edit = TextEdit::new("Day 7 · part 2, J as joker");
+    s.place_user_set = true;
+    s.history = vec![
+        HistoryEntry {
+            context: "Ask".into(),
+            body: "You asked: Read stdin lines in OCaml".into(),
+            attention: false,
+        },
+        HistoryEntry {
+            context: "Zed".into(),
+            body: "In_channel.input_lines stdin (OCaml 5.1+) returns a string list.".into(),
+            attention: false,
+        },
+        HistoryEntry {
+            context: "Ask".into(),
+            body: "You asked: Split a line on spaces".into(),
+            attention: false,
+        },
+        HistoryEntry {
+            context: "Zed".into(),
+            body: "String.split_on_char ' ' gives a list; match it as [hand; bid].".into(),
+            attention: false,
+        },
+        HistoryEntry {
+            context: "Zed".into(),
+            body: "Part 1 passes. Part 2: J is wild, only strength changes.".into(),
+            attention: false,
+        },
+        HistoryEntry {
+            context: "Zed".into(),
+            body: "Line 8 returns b1, the bid. List.sort needs a negative, zero or positive int from compare_hands. See day07.ml:8.".into(),
+            attention: true,
+        },
+    ];
+    s.ix = InteractionState::from_history_tail(
+        "Line 8 returns b1, the bid. List.sort needs a negative, zero or positive int from compare_hands. See day07.ml:8.",
+        true,
+        SpeakTag::Mistake,
+    );
+}
+
+/// Headless `--scene voice-honest` still: Voice+typing; honesty notice once.
+pub fn scene_voice_honest(s: &mut State) {
+    prefs::update(|p| p.input_modality = prefs::InputModality::VoiceAndTyping);
+    scene_populated(s);
     s.set_notice("Voice input not connected yet. Typing still works.");
 }
 
 /// Headless `--scene voice-demo` still: labelled demo listening (SHERPA_VOICE_DEMO must be set by caller).
 pub fn scene_voice_demo(s: &mut State) {
     prefs::update(|p| p.input_modality = prefs::InputModality::VoiceAndTyping);
-    s.privacy = PrivacyStatus::Watching;
-    s.last_frontmost = Some("Zed".into());
+    scene_populated(s);
     s.ix.listening = true;
     s.ix.demo_preview = true;
     s.ix.heard = "Sort by a custom comparison".into();
-    s.set_notice("Voice demo — preview only; release does not Ask Sherpa.");
+    s.ix.open = None;
+    s.notice = None;
 }
 
 pub fn view(s: &State, cx: &mut Cx<State>) -> El {
@@ -1300,7 +1457,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .w_full()
         .h_full()
         .fill(t.bg)
-        .child(titlebar(s, dark, insets.height))
+        .child(titlebar(s, dark, insets))
         .child(body)
 }
 

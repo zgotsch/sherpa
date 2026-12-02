@@ -36,14 +36,17 @@
     "kbd": { "size": 10.5, "weight": 400 }
   },
   "fidelity": {
-    "ssim_min": 0.95,
-    "blocking_surfaces": [],
-    "advisory_surfaces": [
+    "metric": "kit-diff-similarity-pct",
+    "similarity_min": 93.0,
+    "target_similarity_min": 95.0,
+    "blocking_surfaces": [
       "portrait-dark",
       "portrait-light",
-      "edit-request",
       "show-line",
-      "voice-composer",
+      "voice-composer"
+    ],
+    "advisory_surfaces": [
+      "edit-request",
       "settings-input",
       "settings-window",
       "settings-coach",

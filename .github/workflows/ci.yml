@@ -73,32 +73,12 @@ jobs:
           export SHERPA_TEST_MODE=1
           cargo run -- --smoke-fake
 
-      - name: fidelity harness (advisory)
-        # SSIM gate scaffolding: capture headless snaps when Metal is available,
-        # diff vs design/stills/r3. Non-blocking until metrics.json lists surfaces
-        # under fidelity.blocking_surfaces (PR2/PR3 polish).
-        continue-on-error: true
+      - name: fidelity portrait gate
+        # kit-diff similarity vs cropped mock windows. Surfaces listed in
+        # design/metrics.json fidelity.blocking_surfaces fail the job.
         run: |
           python3 -m pip install --user --break-system-packages pillow numpy
-          mkdir -p dist/fidelity
-          export SHERPA_TEST_MODE=1
-          # Portrait dark default scene (empty → advisory only).
-          cargo run -- --snap dist/fidelity/portrait-dark.png || true
-          if [[ -f dist/fidelity/portrait-dark.png ]]; then
-            python3 scripts/fidelity/diff.py \
-              --mock design/stills/r3/portrait.png \
-              --real dist/fidelity/portrait-dark.png \
-              --out dist/fidelity/portrait-dark \
-              --ssim-min 0.95 || true
-          fi
-          cargo run -- --scene edit-request --snap dist/fidelity/edit-request.png || true
-          if [[ -f dist/fidelity/edit-request.png ]]; then
-            python3 scripts/fidelity/diff.py \
-              --mock design/stills/r3/portrait-edit.png \
-              --real dist/fidelity/edit-request.png \
-              --out dist/fidelity/edit-request \
-              --ssim-min 0.95 || true
-          fi
+          bash scripts/fidelity/run-portrait.sh
 
       - name: upload fidelity artifacts
         if: always()

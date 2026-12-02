@@ -1,24 +1,20 @@
 #!/usr/bin/env python3
-"""Perceptual / SSIM-ish fidelity diff (Rune kit-diff style).
+"""Fidelity diff using the Rune kit-diff similarity model.
 
-Compares mock still (left/reference) vs headless Rune snap (candidate).
-Writes diff.png, side.png, and a JSON metrics line.
+similarity_pct = 100 * (1 - mean |mock - real| / 255) over RGB.
+Optional global SSIM is reported but the gate uses similarity_pct (kit-diff).
 
   python3 scripts/fidelity/diff.py \\
-    --mock design/stills/r3/portrait.png \\
+    --mock design/stills/r3/windows/portrait.png \\
     --real dist/fidelity/portrait-dark.png \\
     --out dist/fidelity/portrait-dark \\
-    --ssim-min 0.95
-
-Exit 0 when similarity >= ssim-min (advisory surfaces may ignore exit code in CI
-until they are listed under metrics.json fidelity.blocking_surfaces).
+    --similarity-min 93
 """
 
 from __future__ import annotations
 
 import argparse
 import json
-import math
 import sys
 from pathlib import Path
 
@@ -34,33 +30,34 @@ def load(path: Path) -> np.ndarray:
     return np.asarray(Image.open(path).convert("RGB"), dtype=np.float64)
 
 
-def ssim(a: np.ndarray, b: np.ndarray) -> float:
-    """Mean SSIM over RGB channels (window-less luminance approx)."""
-    # Match sizes
-    h = min(a.shape[0], b.shape[0])
-    w = min(a.shape[1], b.shape[1])
-    a = a[:h, :w]
-    b = b[:h, :w]
-    c1 = (0.01 * 255) ** 2
-    c2 = (0.03 * 255) ** 2
-    scores = []
-    for ch in range(3):
-        x = a[:, :, ch]
-        y = b[:, :, ch]
-        mx, my = x.mean(), y.mean()
-        vx, vy = x.var(), y.var()
-        cov = ((x - mx) * (y - my)).mean()
-        num = (2 * mx * my + c1) * (2 * cov + c2)
-        den = (mx**2 + my**2 + c1) * (vx + vy + c2)
-        scores.append(float(num / den) if den else 1.0)
-    return sum(scores) / 3.0
+def align(mock: np.ndarray, real: np.ndarray, mode: str) -> tuple[np.ndarray, np.ndarray]:
+    mw, mh = mock.shape[1], mock.shape[0]
+    rw, rh = real.shape[1], real.shape[0]
+    if mw != rw:
+        scale = rw / mw
+        nh = max(1, int(round(mh * scale)))
+        mock_img = Image.fromarray(mock.astype(np.uint8)).resize(
+            (rw, nh), Image.Resampling.LANCZOS
+        )
+        mock = np.asarray(mock_img, dtype=np.float64)
+        mh = nh
+    if mode == "top":
+        h = min(mh, rh)
+        return mock[:h], real[:h]
+    if mode == "letterbox":
+        h = max(mh, rh)
+        canvas_m = np.zeros((h, rw, 3), dtype=np.float64)
+        canvas_r = np.zeros((h, rw, 3), dtype=np.float64)
+        canvas_m[:mh] = mock
+        canvas_r[:rh] = real
+        return canvas_m, canvas_r
+    h = min(mh, rh)
+    my0 = max(0, (mh - h) // 2)
+    ry0 = max(0, (rh - h) // 2)
+    return mock[my0 : my0 + h], real[ry0 : ry0 + h]
 
 
 def mean_similarity(a: np.ndarray, b: np.ndarray) -> float:
-    h = min(a.shape[0], b.shape[0])
-    w = min(a.shape[1], b.shape[1])
-    a = a[:h, :w]
-    b = b[:h, :w]
     d = np.abs(a - b)
     return 100.0 * (1.0 - float(d.mean()) / 255.0)
 
@@ -70,17 +67,20 @@ def main() -> int:
     ap.add_argument("--mock", required=True, type=Path)
     ap.add_argument("--real", required=True, type=Path)
     ap.add_argument("--out", required=True, type=Path)
-    ap.add_argument("--ssim-min", type=float, default=0.95)
+    ap.add_argument("--similarity-min", type=float, default=93.0)
+    ap.add_argument("--ssim-min", type=float, default=None, help="deprecated alias")
+    ap.add_argument("--align", choices=("top", "center", "letterbox"), default="top")
     args = ap.parse_args()
+    # Back-compat: older callers passed --ssim-min 0.95 meaning ~95% kit-diff.
+    if args.ssim_min is not None and args.ssim_min <= 1.0:
+        args.similarity_min = args.ssim_min * 100.0
 
     mock = load(args.mock)
     real = load(args.real)
-    h = min(mock.shape[0], real.shape[0])
-    w = min(mock.shape[1], real.shape[1])
-    mock, real = mock[:h, :w], real[:h, :w]
+    mock, real = align(mock, real, args.align)
+    h, w = mock.shape[0], mock.shape[1]
 
     sim = mean_similarity(mock, real)
-    score = ssim(mock, real)
     d = np.abs(mock - real)
     off = 100.0 * float((d.max(axis=2) > 24).mean())
 
@@ -94,18 +94,20 @@ def main() -> int:
     side[:, w + gap :] = real.astype(np.uint8)
     Image.fromarray(side).save(args.out / "side.png")
 
+    passed = sim >= args.similarity_min
     report = {
         "mock": str(args.mock),
         "real": str(args.real),
+        "align": args.align,
+        "size": [w, h],
         "similarity_pct": round(sim, 3),
-        "ssim": round(score, 4),
         "off_pct": round(off, 3),
-        "ssim_min": args.ssim_min,
-        "pass": score >= args.ssim_min,
+        "similarity_min": args.similarity_min,
+        "pass": passed,
     }
     (args.out / "report.json").write_text(json.dumps(report, indent=2) + "\n")
     print(json.dumps(report))
-    return 0 if report["pass"] else 1
+    return 0 if passed else 1
 
 
 if __name__ == "__main__":

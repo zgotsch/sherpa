@@ -10,6 +10,7 @@
     "design:theme": "node design/scripts/gen-theme-from-v-css.mjs",
     "design:stills": "node design/scripts/render-stills.mjs",
     "fidelity:ban": "bash scripts/fidelity/check-no-rune-defaults.sh",
-    "fidelity:diff": "python3 scripts/fidelity/diff.py"
+    "fidelity:diff": "python3 scripts/fidelity/diff.py",
+    "fidelity:portrait": "bash scripts/fidelity/run-portrait.sh"
   }
 }

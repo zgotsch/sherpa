@@ -70,6 +70,10 @@ run = [
 description = "Fail if default Rune tok::theme / accent / type_ leak outside theme.rs"
 run = "bash scripts/fidelity/check-no-rune-defaults.sh"
 
+[tasks.fidelity-portrait]
+description = "Capture portrait scenes and kit-diff vs design/stills/r3/windows"
+run = "bash scripts/fidelity/run-portrait.sh"
+
 [tasks.design-theme]
 description = "Regenerate design/theme.json from design/scene/v.css"
 run = "node design/scripts/gen-theme-from-v-css.mjs"
