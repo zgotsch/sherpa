@@ -748,7 +748,9 @@ mod tests {
         s.consider_place_from_capture("Zed", Some("auth.rs — sherpa"));
         assert_eq!(s.your_place(), "auth.rs");
         // Persistence deferred — prefs must not grow a your_place field.
-        let json = serde_json::to_string(&prefs::current()).expect("prefs json");
+        let Ok(json) = serde_json::to_string(&prefs::current()) else {
+            panic!("prefs json should serialize");
+        };
         assert!(
             !json.contains("your_place"),
             "inferred place must not hit settings.json: {json}"
