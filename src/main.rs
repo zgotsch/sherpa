@@ -7,6 +7,7 @@ mod attention;
 mod cadence;
 mod capture;
 mod coach;
+mod edit_splice;
 mod editor_bridge;
 #[cfg(target_os = "macos")]
 mod editor_ax;

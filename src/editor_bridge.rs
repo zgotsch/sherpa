@@ -83,6 +83,7 @@ pub const UNDO_BUFFER_CHANGED: &str =
     "Couldn't undo — the buffer changed since Allow. Nothing was reverted.";
 pub const NOTHING_TO_UNDO: &str = "Nothing to undo — no edit was applied to the buffer.";
 
+
 fn strip_file_url(document: &str) -> String {
     let path = document
         .strip_prefix("file://")
@@ -466,6 +467,14 @@ impl EditorBridge for LiveEditorBridge {
     }
 }
 
+/// Successful recording-bridge apply (line-local UTF-8 span of `after`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RecordingApplied {
+    pub proposal: EditProposal,
+    pub start: usize,
+    pub end: usize,
+}
+
 /// Recording bridge for behavior tests and headless show-line / apply snaps.
 #[derive(Debug)]
 pub struct RecordingEditorBridge {
@@ -480,7 +489,7 @@ pub struct RecordingEditorBridge {
     pub fail_scroll: Mutex<bool>,
     /// Synthetic line buffer keyed by 1-based line number (apply/undo).
     pub lines: Mutex<std::collections::BTreeMap<u32, String>>,
-    pub last_applied: Mutex<Option<EditProposal>>,
+    pub last_applied: Mutex<Option<RecordingApplied>>,
 }
 
 impl Default for RecordingEditorBridge {
@@ -632,21 +641,31 @@ impl EditorBridge for RecordingEditorBridge {
         let mut lines = self.lines.lock().unwrap_or_else(|e| e.into_inner());
         let current = lines
             .entry(proposal.line)
-            .or_insert_with(|| proposal.before.clone());
-        if current.as_str() != proposal.before.as_str()
-            && !current.contains(proposal.before.as_str())
-        {
+            .or_insert_with(|| proposal.before.clone())
+            .clone();
+        let (rel_start, rel_end) = crate::edit_splice::resolve_replace_span(&current, &proposal.before)
+            .map_err(|e| e.as_notice().to_string())?;
+        if !crate::edit_splice::span_eq(&current, rel_start, rel_end, &proposal.before) {
             return Err(BUFFER_MISMATCH.into());
         }
-        if let Some(pos) = current.find(&proposal.before) {
-            current.replace_range(pos..pos + proposal.before.len(), &proposal.after);
-        } else {
-            *current = proposal.after.clone();
+        let Some(new_line) =
+            crate::edit_splice::splice_replace(&current, rel_start, rel_end, &proposal.after)
+        else {
+            return Err(BUFFER_MISMATCH.into());
+        };
+        let after_end = rel_start + proposal.after.len();
+        if !crate::edit_splice::span_eq(&new_line, rel_start, after_end, &proposal.after) {
+            return Err(crate::edit_splice::EDIT_NOT_KEPT.into());
         }
+        lines.insert(proposal.line, new_line);
         *self
             .last_applied
             .lock()
-            .unwrap_or_else(|e| e.into_inner()) = Some(proposal.clone());
+            .unwrap_or_else(|e| e.into_inner()) = Some(RecordingApplied {
+            proposal: proposal.clone(),
+            start: rel_start,
+            end: after_end,
+        });
         Ok(ApplyResult {
             file: proposal.file.clone(),
             line: proposal.line,
@@ -658,7 +677,7 @@ impl EditorBridge for RecordingEditorBridge {
     fn undo_last_apply(&self, ctx: JumpContext) -> Result<(), String> {
         apply_preflight(ctx)?;
         self.ensure_ax()?;
-        let Some(proposal) = self
+        let Some(applied) = self
             .last_applied
             .lock()
             .unwrap_or_else(|e| e.into_inner())
@@ -666,27 +685,34 @@ impl EditorBridge for RecordingEditorBridge {
         else {
             return Err(NOTHING_TO_UNDO.into());
         };
-        self.ensure_file(&proposal.file)?;
+        self.ensure_file(&applied.proposal.file)?;
         let mut lines = self.lines.lock().unwrap_or_else(|e| e.into_inner());
-        let Some(current) = lines.get_mut(&proposal.line) else {
-            return Err(UNDO_BUFFER_CHANGED.into());
-        };
-        if current.as_str() != proposal.after.as_str()
-            && !current.contains(proposal.after.as_str())
-        {
-            // Put it back — undo refused.
+        let Some(current) = lines.get(&applied.proposal.line).cloned() else {
             *self
                 .last_applied
                 .lock()
-                .unwrap_or_else(|e| e.into_inner()) = Some(proposal);
+                .unwrap_or_else(|e| e.into_inner()) = Some(applied);
             return Err(UNDO_BUFFER_CHANGED.into());
+        };
+        match crate::edit_splice::undo_span(
+            &current,
+            applied.start,
+            applied.end,
+            &applied.proposal.before,
+            &applied.proposal.after,
+        ) {
+            Ok((new_line, ..)) => {
+                lines.insert(applied.proposal.line, new_line);
+                Ok(())
+            }
+            Err(err) => {
+                *self
+                    .last_applied
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner()) = Some(applied);
+                Err(err)
+            }
         }
-        if let Some(pos) = current.find(&proposal.after) {
-            current.replace_range(pos..pos + proposal.after.len(), &proposal.before);
-        } else {
-            *current = proposal.before.clone();
-        }
-        Ok(())
     }
 }
 

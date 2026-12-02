@@ -947,12 +947,22 @@
         "actions": {
           "rect_pt": [
             8,
-            260,
-            80,
+            255,
+            90,
+            32
+          ],
+          "min": 86.0,
+          "require_ink": true
+        },
+        "notice_gap": {
+          "rect_pt": [
+            14,
+            292,
+            340,
             28
           ],
-          "min": 88.0,
-          "require_ink": true
+          "min": 96.0,
+          "forbid_ink": true
         },
         "composer": {
           "rect_pt": [

@@ -489,35 +489,38 @@ fn jump_ctx(s: &State) -> editor_bridge::JumpContext {
     editor_bridge::JumpContext::new(s.paused, s.last_editor_pid)
 }
 
-fn apply_show_line_result(s: &mut State, ring_reshown: bool) {
-    let ctx = jump_ctx(s);
-    if let Some(notice) = interactions::show_line(&mut s.ix, editor_bridge::bridge(), ctx) {
-        let notice = if ring_reshown {
-            if notice.to_ascii_lowercase().contains("moved to line") {
-                format!(
-                    "Ring shown and cursor moved{}",
-                    notice.trim_start_matches("Cursor moved")
-                )
-            } else if editor_bridge::notice_needs_accessibility(&notice)
-                || notice == editor_bridge::EDITOR_NOT_CONNECTED
-            {
-                format!("Ring shown. {notice}")
-            } else {
-                notice
-            }
-        } else {
-            notice
-        };
-        s.ix.jump_notice = Some(notice.clone());
-        s.set_notice(notice);
+fn decorate_show_line_notice(notice: String, ring_reshown: bool) -> String {
+    if !ring_reshown {
+        return notice;
+    }
+    if notice.to_ascii_lowercase().contains("moved to line") {
+        format!(
+            "Ring shown and cursor moved{}",
+            notice.trim_start_matches("Cursor moved")
+        )
+    } else if editor_bridge::notice_needs_accessibility(&notice)
+        || notice == editor_bridge::EDITOR_NOT_CONNECTED
+    {
+        format!("Ring shown. {notice}")
+    } else {
+        notice
     }
 }
 
+fn apply_show_line_commit(s: &mut State, line: u32, result: Result<editor_bridge::JumpResult, String>, ring_reshown: bool) {
+    let notice = interactions::commit_show_line(&mut s.ix, line, result);
+    let notice = decorate_show_line_notice(notice, ring_reshown);
+    s.ix.jump_notice = Some(notice.clone());
+    s.set_notice(notice);
+}
+
+/// Run editor bridge work on a worker thread; post only resulting state via `update`.
+/// Activate-wait / AX must never run inside `AppHandle::update` (that is the UI thread).
 pub(crate) fn action_show_line(s: &mut State) {
-    if !interactions::open_has_line(s.ix.open.as_ref()) {
+    let Some((file, line)) = interactions::show_line_target(s.ix.open.as_ref()) else {
         // Hidden/disabled path — never a silent success.
         return;
-    }
+    };
     // Ring re-show is UI-only; AX reads still respect pause inside the bridge.
     let ring_reshown = if !s.paused
         && let Some(ring) = s.ix.last_ring
@@ -528,36 +531,41 @@ pub(crate) fn action_show_line(s: &mut State) {
     } else {
         false
     };
+    let ctx = jump_ctx(s);
     if let Some(handle) = portrait_app() {
-        // Activate-wait + AX must not block the UI thread.
         std::thread::spawn(move || {
+            let result = editor_bridge::bridge().jump_to_line(&file, line, ctx);
             handle.update(move |s, _| {
-                apply_show_line_result(s, ring_reshown);
+                apply_show_line_commit(s, line, result, ring_reshown);
             });
         });
     } else {
-        apply_show_line_result(s, ring_reshown);
+        // Headless scenes: no AppHandle — bridge on this thread is fine.
+        if let Some(notice) = interactions::show_line(&mut s.ix, editor_bridge::bridge(), ctx) {
+            let notice = decorate_show_line_notice(notice, ring_reshown);
+            s.ix.jump_notice = Some(notice.clone());
+            s.set_notice(notice);
+        }
     }
 }
 
 pub(crate) fn action_back_from_jump(s: &mut State) {
+    let ctx = jump_ctx(s);
     if let Some(handle) = portrait_app() {
+        let Some((file, range, ctx, was)) = interactions::back_jump_snapshot(&s.ix, ctx) else {
+            return;
+        };
         std::thread::spawn(move || {
-            handle.update(|s, _| {
-                let ctx = jump_ctx(s);
-                if let Some(notice) =
-                    interactions::back_from_jump(&mut s.ix, editor_bridge::bridge(), ctx)
-                {
-                    s.set_notice(notice);
-                }
+            let result = editor_bridge::bridge().restore_selection(&file, range, ctx);
+            handle.update(move |s, _| {
+                let notice = interactions::commit_back_from_jump(&mut s.ix, was, result);
+                s.set_notice(notice);
             });
         });
-    } else {
-        let ctx = jump_ctx(s);
-        if let Some(notice) = interactions::back_from_jump(&mut s.ix, editor_bridge::bridge(), ctx)
-        {
-            s.set_notice(notice);
-        }
+    } else if let Some(notice) =
+        interactions::back_from_jump(&mut s.ix, editor_bridge::bridge(), ctx)
+    {
+        s.set_notice(notice);
     }
 }
 
@@ -574,42 +582,49 @@ pub(crate) fn action_dismiss_or_decline(s: &mut State) {
 }
 
 pub(crate) fn action_allow_edit(s: &mut State) {
+    let Some(proposal) = interactions::allow_proposal(&s.ix) else {
+        return;
+    };
+    let ctx = jump_ctx(s);
     if let Some(handle) = portrait_app() {
         std::thread::spawn(move || {
-            handle.update(|s, _| {
-                let ctx = jump_ctx(s);
-                if let Some(note) =
-                    interactions::allow_edit(&mut s.ix, editor_bridge::bridge(), ctx)
-                {
+            let result = editor_bridge::bridge().apply_edit(&proposal, ctx);
+            handle.update(move |s, _| {
+                if let Some(note) = interactions::commit_allow_edit(&mut s.ix, proposal, result) {
                     s.set_notice(note);
+                } else {
+                    // Applied card is enough — clear any leftover strip.
+                    s.clear_notice();
                 }
             });
         });
+    } else if let Some(note) =
+        interactions::allow_edit(&mut s.ix, editor_bridge::bridge(), ctx)
+    {
+        s.set_notice(note);
     } else {
-        let ctx = jump_ctx(s);
-        if let Some(note) = interactions::allow_edit(&mut s.ix, editor_bridge::bridge(), ctx) {
-            s.set_notice(note);
-        }
+        s.clear_notice();
     }
 }
 
 pub(crate) fn action_undo_applied(s: &mut State) {
+    if !interactions::undo_is_available(&s.ix) {
+        return;
+    }
+    let ctx = jump_ctx(s);
     if let Some(handle) = portrait_app() {
         std::thread::spawn(move || {
-            handle.update(|s, _| {
-                let ctx = jump_ctx(s);
-                if let Some(note) =
-                    interactions::undo_applied(&mut s.ix, editor_bridge::bridge(), ctx)
-                {
+            let result = editor_bridge::bridge().undo_last_apply(ctx);
+            handle.update(move |s, _| {
+                if let Some(note) = interactions::commit_undo_applied(&mut s.ix, result) {
                     s.set_notice(note);
                 }
             });
         });
-    } else {
-        let ctx = jump_ctx(s);
-        if let Some(note) = interactions::undo_applied(&mut s.ix, editor_bridge::bridge(), ctx) {
-            s.set_notice(note);
-        }
+    } else if let Some(note) =
+        interactions::undo_applied(&mut s.ix, editor_bridge::bridge(), ctx)
+    {
+        s.set_notice(note);
     }
 }
 

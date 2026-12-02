@@ -3,8 +3,9 @@
 //! Targets the last allowlisted editor pid (not frontmost — Sherpa may be front
 //! after a click). Verifies AXDocument / AXTitle against the requested file
 //! before moving or writing anything. Uses a collapsed caret and scrolls the
-//! line into view. Activate-wait sleeps must run off the UI thread (callers
-//! spawn; see `ui::run_editor_op`).
+//! line into view. Activate-wait sleeps must run off the UI thread: callers
+//! spawn a worker that invokes this module, then post only resulting state
+//! through `AppHandle::update` (never AX inside `update`).
 
 #![cfg(target_os = "macos")]
 
@@ -20,10 +21,12 @@ use objc2_app_kit::{NSApplicationActivationOptions, NSRunningApplication, NSWork
 
 use std::sync::Mutex;
 
+use crate::edit_splice::{self, EDIT_NOT_KEPT};
 use crate::editor_bridge::{
     ApplyResult, EditProposal, JumpResult, SelectionRange, BUFFER_MISMATCH, FILE_NOT_OPEN,
     NO_EDITOR, NOTHING_TO_UNDO, UNDO_BUFFER_CHANGED,
 };
+use crate::store::{self, AppliedEditRow};
 
 /// Honest copy when Accessibility is off. UI paints this amber (`theme.you`).
 pub const NEEDS_ACCESSIBILITY: &str =
@@ -40,7 +43,6 @@ pub const EDITOR_ACTIVATE_TIMEOUT: &str =
 #[derive(Debug, Clone)]
 struct AppliedRecord {
     file: String,
-    #[allow(dead_code)]
     line: u32,
     before: String,
     after: String,
@@ -48,9 +50,57 @@ struct AppliedRecord {
     start: usize,
     end: usize,
     editor_pid: i32,
+    applied_at: i64,
 }
 
 static LAST_APPLY: Mutex<Option<AppliedRecord>> = Mutex::new(None);
+static LOADED_PERSIST: Mutex<bool> = Mutex::new(false);
+
+fn now_unix() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs() as i64)
+        .unwrap_or(0)
+}
+
+fn ensure_persist_loaded() {
+    let Ok(mut loaded) = LOADED_PERSIST.lock() else {
+        return;
+    };
+    if *loaded {
+        return;
+    }
+    *loaded = true;
+    if let Some(row) = store::load_applied_edit()
+        && !row.undone
+        && let Ok(mut slot) = LAST_APPLY.lock()
+    {
+        *slot = Some(AppliedRecord {
+            file: row.file,
+            line: row.line,
+            before: row.before,
+            after: row.after,
+            start: row.start_offset,
+            end: row.end_offset,
+            editor_pid: row.editor_pid,
+            applied_at: row.applied_at,
+        });
+    }
+}
+
+fn persist_record(record: &AppliedRecord) {
+    store::save_applied_edit(&AppliedEditRow {
+        file: record.file.clone(),
+        line: record.line,
+        before: record.before.clone(),
+        after: record.after.clone(),
+        start_offset: record.start,
+        end_offset: record.end,
+        editor_pid: record.editor_pid,
+        applied_at: record.applied_at,
+        undone: false,
+    });
+}
 
 #[link(name = "ApplicationServices", kind = "framework")]
 unsafe extern "C" {
@@ -487,44 +537,64 @@ fn line_span(text: &str, line: u32) -> Option<(usize, usize)> {
     let end = offset_for_line(text, line.saturating_add(1)).unwrap_or(text.len());
     // Exclude trailing newline from the editable span.
     let mut end = end;
-    if end > start && text.as_bytes()[end - 1] == b'\n' {
+    if end > start && text.as_bytes().get(end - 1) == Some(&b'\n') {
         end -= 1;
     }
     Some((start, end))
 }
 
-fn find_replace_span(line_text: &str, needle: &str) -> Option<(usize, usize)> {
-    if needle.is_empty() {
-        return None;
+/// Prefer ranged replace; fall back to whole-buffer AXValue.
+fn write_span(text_el: CFTypeRef, start: usize, old_len: usize, new_text: &str) -> bool {
+    let range = CfRange {
+        location: start as i64,
+        length: old_len as i64,
+    };
+    if let Some(value) = make_range_value(range) {
+        let range_ok = set_attr(text_el, "AXSelectedTextRange", value);
+        release(value);
+        if range_ok && set_string_attr(text_el, "AXSelectedText", new_text) {
+            return true;
+        }
     }
-    let at = line_text.find(needle)?;
-    Some((at, at + needle.len()))
+    false
+}
+
+fn write_buffer(text_el: CFTypeRef, body: &str) -> bool {
+    set_string_attr(text_el, "AXValue", body)
 }
 
 /// Apply an Allow-approved line edit after file verify. Stores undo record.
 pub fn apply_edit(proposal: &EditProposal, pid: i32) -> Result<ApplyResult, String> {
+    ensure_persist_loaded();
     if proposal.line == 0 {
         return Err(LINE_OUT_OF_RANGE.into());
     }
     with_matched_text_element(&proposal.file, pid, |text_el| {
         let body = get_string_attr(text_el, "AXValue").ok_or_else(|| NO_TEXT_VIEW.to_string())?;
-        let Some((line_start, line_end)) = line_span(&body, proposal.line) else {
-            return Err(LINE_OUT_OF_RANGE.into());
-        };
-        let line_text = &body[line_start..line_end];
-        let Some((rel_start, rel_end)) = find_replace_span(line_text, &proposal.before) else {
+        let (new_body, abs_start, after_end) = edit_splice::apply_on_line(
+            &body,
+            proposal.line,
+            &proposal.before,
+            &proposal.after,
+            line_span,
+        )?;
+        let old_len = proposal.before.len();
+        // Re-verify the live span immediately before writing.
+        let live = get_string_attr(text_el, "AXValue").ok_or_else(|| NO_TEXT_VIEW.to_string())?;
+        if !edit_splice::span_eq(&live, abs_start, abs_start + old_len, &proposal.before) {
             return Err(BUFFER_MISMATCH.into());
-        };
-        let abs_start = line_start + rel_start;
-        let abs_end = line_start + rel_end;
-        let mut new_body = String::with_capacity(body.len() - proposal.before.len() + proposal.after.len());
-        new_body.push_str(&body[..abs_start]);
-        new_body.push_str(&proposal.after);
-        new_body.push_str(&body[abs_end..]);
-        if !set_string_attr(text_el, "AXValue", &new_body) {
+        }
+        let wrote_range = write_span(text_el, abs_start, old_len, &proposal.after);
+        if !wrote_range && !write_buffer(text_el, &new_body) {
             return Err(NO_TEXT_VIEW.into());
         }
-        let caret = abs_start + proposal.after.len();
+        // Confirm the editor kept the edit before claiming Applied.
+        let verified =
+            get_string_attr(text_el, "AXValue").ok_or_else(|| NO_TEXT_VIEW.to_string())?;
+        if !edit_splice::span_eq(&verified, abs_start, after_end, &proposal.after) {
+            return Err(EDIT_NOT_KEPT.into());
+        }
+        let caret = after_end;
         let _ = set_collapsed_caret_and_scroll(text_el, caret);
         let record = AppliedRecord {
             file: proposal.file.clone(),
@@ -532,9 +602,11 @@ pub fn apply_edit(proposal: &EditProposal, pid: i32) -> Result<ApplyResult, Stri
             before: proposal.before.clone(),
             after: proposal.after.clone(),
             start: abs_start,
-            end: abs_start + proposal.after.len(),
+            end: after_end,
             editor_pid: pid,
+            applied_at: now_unix(),
         };
+        persist_record(&record);
         if let Ok(mut slot) = LAST_APPLY.lock() {
             *slot = Some(record);
         }
@@ -549,6 +621,7 @@ pub fn apply_edit(proposal: &EditProposal, pid: i32) -> Result<ApplyResult, Stri
 
 /// Undo the last successful Allow apply when the buffer still matches.
 pub fn undo_last_apply(pid: i32) -> Result<(), String> {
+    ensure_persist_loaded();
     let record = {
         let Ok(slot) = LAST_APPLY.lock() else {
             return Err(NOTHING_TO_UNDO.into());
@@ -563,23 +636,33 @@ pub fn undo_last_apply(pid: i32) -> Result<(), String> {
     }
     with_matched_text_element(&record.file, pid, |text_el| {
         let body = get_string_attr(text_el, "AXValue").ok_or_else(|| NO_TEXT_VIEW.to_string())?;
-        if record.end > body.len() || record.start > record.end {
+        let (new_body, start, before_end) = edit_splice::undo_span(
+            &body,
+            record.start,
+            record.end,
+            &record.before,
+            &record.after,
+        )?;
+        // Re-verify immediately before writing.
+        let live = get_string_attr(text_el, "AXValue").ok_or_else(|| NO_TEXT_VIEW.to_string())?;
+        if !edit_splice::span_eq(&live, record.start, record.end, &record.after) {
             return Err(UNDO_BUFFER_CHANGED.into());
         }
-        if &body[record.start..record.end] != record.after.as_str() {
-            return Err(UNDO_BUFFER_CHANGED.into());
-        }
-        let mut new_body = String::with_capacity(body.len() - record.after.len() + record.before.len());
-        new_body.push_str(&body[..record.start]);
-        new_body.push_str(&record.before);
-        new_body.push_str(&body[record.end..]);
-        if !set_string_attr(text_el, "AXValue", &new_body) {
+        let old_len = record.after.len();
+        let wrote_range = write_span(text_el, start, old_len, &record.before);
+        if !wrote_range && !write_buffer(text_el, &new_body) {
             return Err(NO_TEXT_VIEW.into());
         }
-        let _ = set_collapsed_caret_and_scroll(text_el, record.start + record.before.len());
+        let verified =
+            get_string_attr(text_el, "AXValue").ok_or_else(|| NO_TEXT_VIEW.to_string())?;
+        if !edit_splice::span_eq(&verified, start, before_end, &record.before) {
+            return Err(UNDO_BUFFER_CHANGED.into());
+        }
+        let _ = set_collapsed_caret_and_scroll(text_el, before_end);
         if let Ok(mut slot) = LAST_APPLY.lock() {
             *slot = None;
         }
+        store::mark_applied_edit_undone();
         Ok(())
     })
 }

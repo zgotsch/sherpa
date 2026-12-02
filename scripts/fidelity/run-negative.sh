@@ -6,6 +6,8 @@ root="$(cd "$(dirname "$0")/../.." && pwd)"
 cd "$root"
 out="${FIDELITY_OUT:-dist/fidelity/negative}"
 mkdir -p "$out"
+# Drop prior fixtures so renamed/removed element erasures cannot linger.
+rm -f "$out"/*.png
 
 python3 - <<'PY'
 from PIL import Image
@@ -22,6 +24,9 @@ def wipe(mock_path: Path, surface: str, bg):
     H, W = mock.shape[0], mock.shape[1]
     elems = metrics[surface]
     for name, spec in elems.items():
+        # forbid_ink regions are empty by design — wiping them cannot fail the gate.
+        if spec.get("forbid_ink"):
+            continue
         x, y, w, h = spec["rect_pt"]
         img = Image.fromarray(mock.copy())
         box = (x * 2, y * 2, (x + w) * 2, (y + h) * 2)
@@ -103,6 +108,16 @@ if coach_src.exists() and replies_mock.exists():
     fitted.save(out / "coach-legacy-as-real.png")
     print("wrote coach-legacy-as-real.png", fitted.size)
 
+# 8) Extra Applied notice strip in the notice_gap — forbid_ink must reject.
+applied_mock = Path("design/stills/r3/windows/portrait-applied.png")
+if applied_mock.exists():
+    notice = np.asarray(Image.open(applied_mock).convert("RGB")).copy()
+    # metrics applied.notice_gap: [14, 292, 340, 28] pt → @2×
+    x0, y0, w, h = 14 * 2, 292 * 2, 340 * 2, 28 * 2
+    notice[y0 : y0 + h, x0 : x0 + w] = (200, 200, 210)
+    Image.fromarray(notice).save(out / "applied-extra-notice.png")
+    print("wrote applied-extra-notice.png")
+
 print("wrote negative fixtures under", out)
 PY
 
@@ -144,6 +159,9 @@ run_one old-resized "$out/old-resized.png" portrait-dark "$mock_dark" || fail=1
 run_one color-role-swap "$out/color-role-swap.png" portrait-dark "$mock_dark" || fail=1
 if [[ -f "$out/coach-legacy-as-real.png" ]]; then
   run_one coach-legacy-as-real "$out/coach-legacy-as-real.png" settings-replies "$mock_replies" || fail=1
+fi
+if [[ -f "$out/applied-extra-notice.png" ]]; then
+  run_one applied-extra-notice "$out/applied-extra-notice.png" applied "$mock_applied" || fail=1
 fi
 
 # Every element erasure from metrics must FAIL the gate.

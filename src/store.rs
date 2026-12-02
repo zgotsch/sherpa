@@ -20,8 +20,22 @@ use rusqlite::{Connection, OptionalExtension, params};
 use crate::capture::allowlist::{self, AllowedApp};
 use crate::prefs::{Appearance, CoachMode, InputModality, InterruptLevel, Prefs, WindowPosition};
 
-const SCHEMA_VERSION: i64 = 1;
+const SCHEMA_VERSION: i64 = 2;
 pub const HISTORY_CAP: usize = 12;
+
+/// Last Allow apply persisted so Undo can refuse honestly after restart.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AppliedEditRow {
+    pub file: String,
+    pub line: u32,
+    pub before: String,
+    pub after: String,
+    pub start_offset: usize,
+    pub end_offset: usize,
+    pub editor_pid: i32,
+    pub applied_at: i64,
+    pub undone: bool,
+}
 
 /// Quiet "your place" line + flags.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
@@ -137,6 +151,18 @@ fn migrate_schema(conn: &Connection) -> Result<(), String> {
             body TEXT NOT NULL,
             attention INTEGER NOT NULL DEFAULT 0,
             created_at INTEGER NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS applied_edit (
+            id INTEGER PRIMARY KEY NOT NULL CHECK (id = 1),
+            file TEXT NOT NULL,
+            line INTEGER NOT NULL,
+            before_text TEXT NOT NULL,
+            after_text TEXT NOT NULL,
+            start_offset INTEGER NOT NULL,
+            end_offset INTEGER NOT NULL,
+            editor_pid INTEGER NOT NULL,
+            applied_at INTEGER NOT NULL,
+            undone INTEGER NOT NULL DEFAULT 0
         );
         ",
     )
@@ -546,6 +572,98 @@ pub fn replace_history(entries: &[HistoryEntry]) {
     }
 }
 
+pub fn save_applied_edit_conn(conn: &Connection, row: &AppliedEditRow) -> Result<(), String> {
+    conn.execute(
+        "INSERT INTO applied_edit(
+            id, file, line, before_text, after_text, start_offset, end_offset,
+            editor_pid, applied_at, undone
+         ) VALUES(1, ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
+         ON CONFLICT(id) DO UPDATE SET
+            file = excluded.file,
+            line = excluded.line,
+            before_text = excluded.before_text,
+            after_text = excluded.after_text,
+            start_offset = excluded.start_offset,
+            end_offset = excluded.end_offset,
+            editor_pid = excluded.editor_pid,
+            applied_at = excluded.applied_at,
+            undone = excluded.undone",
+        params![
+            row.file,
+            row.line as i64,
+            row.before,
+            row.after,
+            row.start_offset as i64,
+            row.end_offset as i64,
+            row.editor_pid,
+            row.applied_at,
+            if row.undone { 1 } else { 0 },
+        ],
+    )
+    .map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+pub fn load_applied_edit_conn(conn: &Connection) -> Result<Option<AppliedEditRow>, String> {
+    conn.query_row(
+        "SELECT file, line, before_text, after_text, start_offset, end_offset,
+                editor_pid, applied_at, undone
+         FROM applied_edit WHERE id = 1",
+        [],
+        |row| {
+            Ok(AppliedEditRow {
+                file: row.get(0)?,
+                line: row.get::<_, i64>(1)? as u32,
+                before: row.get(2)?,
+                after: row.get(3)?,
+                start_offset: row.get::<_, i64>(4)? as usize,
+                end_offset: row.get::<_, i64>(5)? as usize,
+                editor_pid: row.get(6)?,
+                applied_at: row.get(7)?,
+                undone: row.get::<_, i64>(8)? != 0,
+            })
+        },
+    )
+    .optional()
+    .map_err(|e| e.to_string())
+}
+
+#[cfg(test)]
+pub fn clear_applied_edit_conn(conn: &Connection) -> Result<(), String> {
+    conn.execute("DELETE FROM applied_edit WHERE id = 1", [])
+        .map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+pub fn save_applied_edit(row: &AppliedEditRow) {
+    let guard = global().lock().unwrap_or_else(|e| e.into_inner());
+    if let Err(err) = save_applied_edit_conn(&guard.conn, row) {
+        eprintln!("sherpa: failed to persist applied edit: {err}");
+    }
+}
+
+pub fn load_applied_edit() -> Option<AppliedEditRow> {
+    let guard = global().lock().unwrap_or_else(|e| e.into_inner());
+    match load_applied_edit_conn(&guard.conn) {
+        Ok(row) => row,
+        Err(err) => {
+            eprintln!("sherpa: failed to load applied edit: {err}");
+            None
+        }
+    }
+}
+
+pub fn mark_applied_edit_undone() {
+    let guard = global().lock().unwrap_or_else(|e| e.into_inner());
+    if let Ok(Some(mut row)) = load_applied_edit_conn(&guard.conn) {
+        row.undone = true;
+        if let Err(err) = save_applied_edit_conn(&guard.conn, &row) {
+            eprintln!("sherpa: failed to mark applied edit undone: {err}");
+        }
+    }
+}
+
+
 /// Re-read allowlist from SQLite and install into the live privacy gate.
 pub fn refresh_live_allowlist_from_store() -> Vec<AllowedApp> {
     let guard = global().lock().unwrap_or_else(|e| e.into_inner());
@@ -676,6 +794,27 @@ mod tests {
         let _ = fs::remove_file(path.with_extension("db-wal"));
         let _ = fs::remove_file(path.with_extension("db-shm"));
         allowlist::install(allowlist::default_allowlist_entries());
+    }
+
+    #[test]
+    fn applied_edit_round_trips_and_clears() {
+        let (_path, conn) = open_temp("applied");
+        let row = AppliedEditRow {
+            file: "day07.ml".into(),
+            line: 8,
+            before: "b1".into(),
+            after: "compare".into(),
+            start_offset: 10,
+            end_offset: 17,
+            editor_pid: 4242,
+            applied_at: 1_700_000_000,
+            undone: false,
+        };
+        must_ok(save_applied_edit_conn(&conn, &row), "save applied");
+        let loaded = must_ok(load_applied_edit_conn(&conn), "load applied");
+        assert_eq!(loaded.as_ref(), Some(&row));
+        must_ok(clear_applied_edit_conn(&conn), "clear");
+        assert!(must_ok(load_applied_edit_conn(&conn), "load after clear").is_none());
     }
 
     #[test]

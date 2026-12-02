@@ -257,21 +257,27 @@ pub fn open_has_line(open: Option<&OpenCard>) -> bool {
     )
 }
 
-pub fn show_line(
-    state: &mut InteractionState,
-    bridge: &dyn editor_bridge::EditorBridge,
-    ctx: JumpContext,
-) -> Option<String> {
-    let (file, line) = match state.open.as_ref() {
+/// File/line for Show line — None when the open card has no line (hide path).
+pub fn show_line_target(open: Option<&OpenCard>) -> Option<(String, u32)> {
+    match open {
         Some(OpenCard::Comment {
             line_ref: Some((f, l)),
             ..
-        }) => (f.clone(), *l),
-        Some(OpenCard::EditRequest { proposal, .. }) => (proposal.file.clone(), proposal.line),
-        // No line attached — hide/disable path; never fabricate success.
-        _ => return None,
-    };
-    match bridge.jump_to_line(&file, line, ctx) {
+        }) => Some((f.clone(), *l)),
+        Some(OpenCard::EditRequest { proposal, .. }) => {
+            Some((proposal.file.clone(), proposal.line))
+        }
+        _ => None,
+    }
+}
+
+/// Commit a jump result that was produced off the UI thread.
+pub fn commit_show_line(
+    state: &mut InteractionState,
+    line: u32,
+    result: Result<editor_bridge::JumpResult, String>,
+) -> String {
+    match result {
         Ok(jump) => {
             let notice = if jump.scrolled {
                 match jump.was_line {
@@ -281,21 +287,62 @@ pub fn show_line(
                     None => format!("Cursor moved to line {line}"),
                 }
             } else {
-                // Caret moved, but don't claim the line is on screen.
                 format!(
                     "Moved the caret to line {line}, but couldn't scroll it into view."
                 )
             };
             state.jump_back = Some(jump);
             state.jump_notice = Some(notice.clone());
-            Some(notice)
+            notice
         }
         Err(err) => {
-            // Keep any ring re-show separate; never claim the caret moved.
             state.jump_back = None;
-            let notice = err;
+            state.jump_notice = Some(err.clone());
+            err
+        }
+    }
+}
+
+pub fn show_line(
+    state: &mut InteractionState,
+    bridge: &dyn editor_bridge::EditorBridge,
+    ctx: JumpContext,
+) -> Option<String> {
+    let (file, line) = show_line_target(state.open.as_ref())?;
+    let result = bridge.jump_to_line(&file, line, ctx);
+    Some(commit_show_line(state, line, result))
+}
+
+/// Snapshot needed to restore a prior jump off the UI thread.
+pub fn back_jump_snapshot(
+    state: &InteractionState,
+    ctx: JumpContext,
+) -> Option<(String, editor_bridge::SelectionRange, JumpContext, u32)> {
+    let jump = state.jump_back.as_ref()?;
+    let was = jump.was_line?;
+    let range = jump.was_range?;
+    let ctx = JumpContext {
+        paused: ctx.paused,
+        editor_pid: jump.editor_pid.or(ctx.editor_pid),
+    };
+    Some((jump.file.clone(), range, ctx, was))
+}
+
+pub fn commit_back_from_jump(
+    state: &mut InteractionState,
+    was: u32,
+    result: Result<(), String>,
+) -> String {
+    match result {
+        Ok(()) => {
+            state.jump_back = None;
+            let notice = format!("Back to line {was}");
             state.jump_notice = Some(notice.clone());
-            Some(notice)
+            notice
+        }
+        Err(err) => {
+            state.jump_notice = Some(err.clone());
+            err
         }
     }
 }
@@ -305,48 +352,39 @@ pub fn back_from_jump(
     bridge: &dyn editor_bridge::EditorBridge,
     ctx: JumpContext,
 ) -> Option<String> {
-    let jump = state.jump_back.as_ref()?.clone();
-    let was = jump.was_line?;
-    let range = jump.was_range?;
-    // Prefer the pid from the original jump; fall back to current context.
-    let ctx = JumpContext {
-        paused: ctx.paused,
-        editor_pid: jump.editor_pid.or(ctx.editor_pid),
-    };
-    match bridge.restore_selection(&jump.file, range, ctx) {
-        Ok(()) => {
-            state.jump_back = None;
-            let notice = format!("Back to line {was}");
-            state.jump_notice = Some(notice.clone());
-            Some(notice)
-        }
-        Err(err) => {
-            state.jump_notice = Some(err.clone());
-            Some(err)
-        }
+    let (file, range, ctx, was) = back_jump_snapshot(state, ctx)?;
+    let result = bridge.restore_selection(&file, range, ctx);
+    Some(commit_back_from_jump(state, was, result))
+}
+
+/// Pending Allow proposal snapshot (bridge runs off the UI thread).
+pub fn allow_proposal(state: &InteractionState) -> Option<EditProposal> {
+    match state.open.as_ref() {
+        Some(OpenCard::EditRequest { proposal, .. }) => Some(proposal.clone()),
+        _ => None,
     }
 }
 
-pub fn allow_edit(
+/// Apply an Allow bridge result. Returns a **banner** notice only on failure /
+/// non-write — success Applied has no strip above the card (card already says it).
+pub fn commit_allow_edit(
     state: &mut InteractionState,
-    bridge: &dyn editor_bridge::EditorBridge,
-    ctx: JumpContext,
+    proposal: EditProposal,
+    result: Result<editor_bridge::ApplyResult, String>,
 ) -> Option<String> {
-    let OpenCard::EditRequest { proposal, .. } = state.open.clone()? else {
-        return None;
-    };
-    match bridge.apply_edit(&proposal, ctx) {
+    match result {
         Ok(result) if result.applied => {
             let note = format!("Applied to line {}", result.line);
             state.open = Some(OpenCard::Applied {
                 line: result.line,
                 file: result.file,
-                note: note.clone(),
+                note,
             });
-            Some(note)
+            // No portrait notice strip — Applied card is the surface.
+            state.jump_notice = None;
+            None
         }
         Ok(result) => {
-            // Stay on the edit request — do not show Applied.
             state.open = Some(OpenCard::EditRequest {
                 proposal,
                 allow_note: Some(result.note.clone()),
@@ -355,6 +393,16 @@ pub fn allow_edit(
         }
         Err(err) => Some(err),
     }
+}
+
+pub fn allow_edit(
+    state: &mut InteractionState,
+    bridge: &dyn editor_bridge::EditorBridge,
+    ctx: JumpContext,
+) -> Option<String> {
+    let proposal = allow_proposal(state)?;
+    let result = bridge.apply_edit(&proposal, ctx);
+    commit_allow_edit(state, proposal, result)
 }
 
 pub fn decline_edit(state: &mut InteractionState) -> bool {
@@ -366,21 +414,36 @@ pub fn decline_edit(state: &mut InteractionState) -> bool {
     }
 }
 
-pub fn undo_applied(
+pub fn undo_is_available(state: &InteractionState) -> bool {
+    matches!(state.open, Some(OpenCard::Applied { .. }))
+}
+
+pub fn commit_undo_applied(
     state: &mut InteractionState,
-    bridge: &dyn editor_bridge::EditorBridge,
-    ctx: JumpContext,
+    result: Result<(), String>,
 ) -> Option<String> {
-    if !matches!(state.open, Some(OpenCard::Applied { .. })) {
+    if !undo_is_available(state) {
         return None;
     }
-    match bridge.undo_last_apply(ctx) {
+    match result {
         Ok(()) => {
             state.open = None;
             Some("Undo applied.".into())
         }
         Err(err) => Some(err),
     }
+}
+
+pub fn undo_applied(
+    state: &mut InteractionState,
+    bridge: &dyn editor_bridge::EditorBridge,
+    ctx: JumpContext,
+) -> Option<String> {
+    if !undo_is_available(state) {
+        return None;
+    }
+    let result = bridge.undo_last_apply(ctx);
+    commit_undo_applied(state, result)
 }
 
 pub fn set_interrupt_level(level: InterruptLevel) -> InterruptLevel {
@@ -819,11 +882,12 @@ mod tests {
             }),
             ..Default::default()
         };
-        let Some(note) = allow_edit(&mut state, &bridge, ctx(3)) else {
-            panic!("allow");
+        // Success Applied: no banner strip — only the card note.
+        assert!(allow_edit(&mut state, &bridge, ctx(3)).is_none());
+        let Some(OpenCard::Applied { note, .. }) = state.open.clone() else {
+            panic!("expected Applied card");
         };
         assert!(note.starts_with("Applied to line 8"));
-        assert!(matches!(state.open, Some(OpenCard::Applied { .. })));
         assert_eq!(
             bridge
                 .lines
@@ -950,7 +1014,7 @@ mod tests {
             }),
             ..Default::default()
         };
-        assert!(allow_edit(&mut state, &bridge, ctx(3)).is_some());
+        assert!(allow_edit(&mut state, &bridge, ctx(3)).is_none());
         bridge
             .lines
             .lock()
@@ -961,6 +1025,69 @@ mod tests {
         };
         assert_eq!(err, editor_bridge::UNDO_BUFFER_CHANGED);
         assert!(matches!(state.open, Some(OpenCard::Applied { .. })));
+    }
+
+    #[test]
+    fn allow_refuses_partial_identifier_match() {
+        let bridge = RecordingEditorBridge::new(1)
+            .with_open_file("day07.ml")
+            .with_line(8, "let x = ab12");
+        let proposal = EditProposal {
+            file: "day07.ml".into(),
+            line: 8,
+            rationale: "fix".into(),
+            scope: "edits line 8 only".into(),
+            before: "b1".into(),
+            after: "ZZ".into(),
+        };
+        let mut state = InteractionState {
+            open: Some(OpenCard::EditRequest {
+                proposal,
+                allow_note: None,
+            }),
+            ..Default::default()
+        };
+        let Some(note) = allow_edit(&mut state, &bridge, ctx(3)) else {
+            panic!("expected refusal notice");
+        };
+        assert_eq!(note, editor_bridge::BUFFER_MISMATCH);
+        assert!(matches!(state.open, Some(OpenCard::EditRequest { .. })));
+        assert_eq!(
+            bridge
+                .lines
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .get(&8)
+                .map(String::as_str),
+            Some("let x = ab12")
+        );
+    }
+
+    #[test]
+    fn allow_refuses_ambiguous_token() {
+        let bridge = RecordingEditorBridge::new(1)
+            .with_open_file("day07.ml")
+            .with_line(8, "b1 + b1");
+        let proposal = EditProposal {
+            file: "day07.ml".into(),
+            line: 8,
+            rationale: "fix".into(),
+            scope: "edits line 8 only".into(),
+            before: "b1".into(),
+            after: "compare".into(),
+        };
+        let mut state = InteractionState {
+            open: Some(OpenCard::EditRequest {
+                proposal,
+                allow_note: None,
+            }),
+            ..Default::default()
+        };
+        let Some(note) = allow_edit(&mut state, &bridge, ctx(3)) else {
+            panic!("expected ambiguous notice");
+        };
+        assert_eq!(note, crate::edit_splice::AMBIGUOUS_EDIT);
+        assert!(matches!(state.open, Some(OpenCard::EditRequest { .. })));
     }
 
     #[test]
