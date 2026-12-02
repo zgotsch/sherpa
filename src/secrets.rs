@@ -5,11 +5,11 @@ use std::path::PathBuf;
 use rune::credentials::Credentials;
 
 /// Product Keychain service — matches Sherpa.app bundle id.
-/// Prefer [`keychain_service`] so `SHERPA_TEST_MODE` / `SHERPA_KEYCHAIN_SERVICE` work.
+/// Prefer [`keychain_service`] so test-mode Keychain isolation works.
 pub const KEYCHAIN_SERVICE: &str = "com.zgotsch.sherpa";
 pub const KEYCHAIN_ACCOUNT: &str = "openai_api_key";
 
-/// Effective Keychain service (honors minimal test-mode overrides).
+/// Effective Keychain service (test-mode overrides only when `SHERPA_TEST_MODE` is on).
 pub fn keychain_service() -> String {
     crate::test_mode::keychain_service_override().unwrap_or_else(|| KEYCHAIN_SERVICE.to_string())
 }

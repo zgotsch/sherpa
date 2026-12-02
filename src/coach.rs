@@ -10,16 +10,18 @@ use rune::AppHandle;
 
 use crate::cadence::{Cadence, FocusSnapshot};
 use crate::capture::{
-    self, CaptureBackend, CaptureError, PlatformCaptureBackend, is_allowed,
+    self, CaptureBackend, CaptureError, CaptureFrame, PlatformCaptureBackend, is_allowed,
 };
 use crate::harness;
-use crate::openai::SpeakDecision;
+use crate::openai::{CoachReply, SpeakDecision};
 use crate::overlay::AttentionOverlay;
 use crate::portrait;
 use crate::secrets;
 use crate::settings::SettingsBridge;
 use crate::speech;
 use crate::ui::{PrivacyStatus, State};
+
+type DecideFn<'a> = dyn Fn(&CaptureFrame) -> Result<(SpeakDecision, Option<CoachReply>), String> + 'a;
 
 /// Shared pause / dogfood force-speak flags toggled by the UI / tray.
 ///
@@ -85,8 +87,71 @@ pub fn requeue_force_speak_after_capture_failure(
 /// Whether the coach loop may start an outbound capture+network turn.
 ///
 /// Ground rule: off-allowlist or paused ⇒ no capture and no network.
+/// Live loop capture + model calls must go through [`attempt_outbound_turn`],
+/// which consults this gate (never a duplicated pause/allowlist check).
 pub fn may_run_outbound_turn(paused: bool, allowlisted: bool) -> bool {
     !paused && allowlisted
+}
+
+/// Whether the live loop should skip this poll due to error/permission cooldown.
+/// Comment now (`force_speak`) bypasses cooldown.
+pub fn cooldown_blocks_poll(
+    force_speak: bool,
+    cooldown_until: Option<Instant>,
+    now: Instant,
+) -> bool {
+    !force_speak && cooldown_until.is_some_and(|t| now < t)
+}
+
+/// Result of one privacy-gated capture + optional model call.
+#[derive(Debug)]
+pub enum OutboundTurnOutcome {
+    /// Shared privacy gate refused — capture and brain were not invoked.
+    BlockedByPrivacyGate,
+    /// Capture ran but returned no frame.
+    NoFrame,
+    CaptureFailed(CaptureError),
+    Decided {
+        decision: SpeakDecision,
+        reply: Option<CoachReply>,
+        frame: CaptureFrame,
+    },
+    DecideFailed(String),
+}
+
+/// Live-loop outbound path: every capture and every model call goes through
+/// [`may_run_outbound_turn`] before running.
+///
+/// `paused` / `allowlisted` are re-read via `is_paused` before capture and again
+/// before the brain call so a mid-poll Pause cannot race past the gate.
+pub fn attempt_outbound_turn(
+    is_paused: &dyn Fn() -> bool,
+    allowlisted: bool,
+    backend: &dyn CaptureBackend,
+    decide: &DecideFn<'_>,
+) -> OutboundTurnOutcome {
+    if !may_run_outbound_turn(is_paused(), allowlisted) {
+        return OutboundTurnOutcome::BlockedByPrivacyGate;
+    }
+
+    let frame = match backend.capture_allowlisted_frontmost() {
+        Ok(Some(frame)) => frame,
+        Ok(None) => return OutboundTurnOutcome::NoFrame,
+        Err(err) => return OutboundTurnOutcome::CaptureFailed(err),
+    };
+
+    if !may_run_outbound_turn(is_paused(), allowlisted) {
+        return OutboundTurnOutcome::BlockedByPrivacyGate;
+    }
+
+    match decide(&frame) {
+        Ok((decision, reply)) => OutboundTurnOutcome::Decided {
+            decision,
+            reply,
+            frame,
+        },
+        Err(err) => OutboundTurnOutcome::DecideFailed(err),
+    }
 }
 
 const POLL_EVERY: Duration = Duration::from_secs(2);
@@ -212,7 +277,7 @@ fn run_loop(
 
         // Comment now bypasses the rate-limit wait (still needs allowlisted focus).
         let force_speak = flags.take_force_speak();
-        if !force_speak && cooldown_until.is_some_and(|t| now < t) {
+        if cooldown_blocks_poll(force_speak, cooldown_until, now) {
             continue;
         }
 
@@ -255,15 +320,41 @@ fn run_loop(
             Some(allowed.display_name),
         );
 
-        let frame = match backend.capture_allowlisted_frontmost() {
-            Ok(frame) => frame,
-            Err(CaptureError::NotAllowlisted) | Err(CaptureError::Halted) => {
+        // Shared privacy gate — capture + model call only if still live + allowlisted.
+        let flags_for_gate = Arc::clone(&flags);
+        let is_paused = move || flags_for_gate.paused();
+        let brain = harness::brain(api_key);
+        let decide = move |frame: &CaptureFrame| {
+            let data_url = frame.data_url();
+            brain.decide_and_maybe_comment(
+                &data_url,
+                frame.app.display_name,
+                frame.window_title.as_deref(),
+                force_speak,
+            )
+        };
+
+        match attempt_outbound_turn(&is_paused, true, &backend, &decide) {
+            OutboundTurnOutcome::BlockedByPrivacyGate => {
+                requeue_force_speak_after_capture_failure(&flags, force_speak);
+                attention.clear();
+                speech::speaker().stop();
+                cadence.reset_focus();
+                last_raised_bundle = None;
+                let privacy = if flags.paused() {
+                    PrivacyStatus::Paused
+                } else {
+                    PrivacyStatus::Idle
+                };
+                set_status(&handle, &mut last_status_key, privacy, None);
+            }
+            OutboundTurnOutcome::CaptureFailed(CaptureError::NotAllowlisted)
+            | OutboundTurnOutcome::CaptureFailed(CaptureError::Halted) => {
                 requeue_force_speak_after_capture_failure(&flags, force_speak);
                 cadence.reset_focus();
                 set_status(&handle, &mut last_status_key, PrivacyStatus::Idle, None);
-                continue;
             }
-            Err(CaptureError::PermissionDenied) => {
+            OutboundTurnOutcome::CaptureFailed(CaptureError::PermissionDenied) => {
                 requeue_force_speak_after_capture_failure(&flags, force_speak);
                 attention.clear();
                 cadence.reset_focus();
@@ -285,9 +376,8 @@ fn run_loop(
                     s.comment = hint;
                 });
                 cooldown_until = Some(now + PERMISSION_BACKOFF);
-                continue;
             }
-            Err(err) => {
+            OutboundTurnOutcome::CaptureFailed(err) => {
                 requeue_force_speak_after_capture_failure(&flags, force_speak);
                 eprintln!("sherpa: capture failed: {err}");
                 set_status(
@@ -296,30 +386,21 @@ fn run_loop(
                     PrivacyStatus::Watching,
                     Some(allowed.display_name),
                 );
-                continue;
             }
-        };
-
-        let Some(frame) = frame else {
-            requeue_force_speak_after_capture_failure(&flags, force_speak);
-            set_status(
-                &handle,
-                &mut last_status_key,
-                PrivacyStatus::Watching,
-                Some(allowed.display_name),
-            );
-            continue;
-        };
-
-        let brain = harness::brain(api_key);
-        let data_url = frame.data_url();
-        match brain.decide_and_maybe_comment(
-            &data_url,
-            frame.app.display_name,
-            frame.window_title.as_deref(),
-            force_speak,
-        ) {
-            Ok((decision, reply)) => {
+            OutboundTurnOutcome::NoFrame => {
+                requeue_force_speak_after_capture_failure(&flags, force_speak);
+                set_status(
+                    &handle,
+                    &mut last_status_key,
+                    PrivacyStatus::Watching,
+                    Some(allowed.display_name),
+                );
+            }
+            OutboundTurnOutcome::Decided {
+                decision,
+                reply,
+                frame,
+            } => {
                 if let Some(reply) = reply.as_ref()
                     && let (Some(region), Some(bounds)) =
                         (reply.attention, frame.window_bounds)
@@ -372,7 +453,7 @@ fn run_loop(
                 }
                 cadence.note_decide_attempted(now);
             }
-            Err(err) => {
+            OutboundTurnOutcome::DecideFailed(err) => {
                 eprintln!("sherpa: coach turn failed: {err}");
                 let msg = format!("Coach error: {err}");
                 handle.update(move |s, _| {
@@ -420,6 +501,10 @@ fn set_status(
 mod tests {
     //! Features: F5, F11, SHE-20 (Comment now).
     use super::*;
+    use crate::capture::allowlist::AllowedApp;
+    use crate::capture::backend::FrontmostApp;
+    use std::sync::atomic::AtomicUsize;
+    use std::sync::Mutex;
 
     #[test]
     fn f11_pause_blocks_outbound() {
@@ -482,13 +567,165 @@ mod tests {
 
     #[test]
     fn she20_force_speak_bypasses_cooldown_gate() {
-        // Mirrors the coach loop: force_speak skips the cooldown continue.
-        let cooldown_active = true;
-        let force_speak = true;
-        let blocked = !force_speak && cooldown_active;
-        assert!(!blocked);
-        let force_speak = false;
-        let blocked = !force_speak && cooldown_active;
-        assert!(blocked);
+        let now = Instant::now();
+        let until = Some(now + Duration::from_secs(60));
+        assert!(
+            !cooldown_blocks_poll(true, until, now),
+            "force_speak must bypass the live-loop cooldown helper"
+        );
+        assert!(
+            cooldown_blocks_poll(false, until, now),
+            "without force_speak an active cooldown must block"
+        );
+        assert!(!cooldown_blocks_poll(false, until, now + Duration::from_secs(61)));
+        assert!(!cooldown_blocks_poll(false, None, now));
+    }
+
+    /// Counting capture used to prove the live outbound path never images when gated.
+    struct CountingCapture {
+        paused: bool,
+        front: Option<FrontmostApp>,
+        frame: Option<CaptureFrame>,
+        captures: AtomicUsize,
+    }
+
+    impl CaptureBackend for CountingCapture {
+        fn frontmost_app(&self) -> Result<Option<FrontmostApp>, CaptureError> {
+            Ok(self.front.clone())
+        }
+
+        fn capture_allowlisted_frontmost(&self) -> Result<Option<CaptureFrame>, CaptureError> {
+            self.captures.fetch_add(1, Ordering::SeqCst);
+            if self.paused {
+                return Err(CaptureError::Halted);
+            }
+            let Some(front) = &self.front else {
+                return Ok(None);
+            };
+            if is_allowed(&front.bundle_id).is_none() {
+                return Err(CaptureError::NotAllowlisted);
+            }
+            Ok(self.frame.clone())
+        }
+    }
+
+    struct CountingBrain {
+        calls: AtomicUsize,
+        last_force: Mutex<Option<bool>>,
+    }
+
+    impl CountingBrain {
+        fn new() -> Self {
+            Self {
+                calls: AtomicUsize::new(0),
+                last_force: Mutex::new(None),
+            }
+        }
+    }
+
+    fn zed_app() -> AllowedApp {
+        AllowedApp {
+            display_name: "Zed",
+            bundle_id: "dev.zed.Zed",
+        }
+    }
+
+    fn tiny_frame() -> CaptureFrame {
+        CaptureFrame {
+            app: zed_app(),
+            window_title: Some("main.rs".into()),
+            image_bytes: vec![0x89, 0x50, 0x4E, 0x47],
+            mime: "image/png",
+            window_bounds: None,
+        }
+    }
+
+    fn zed_front() -> FrontmostApp {
+        FrontmostApp {
+            bundle_id: "dev.zed.Zed".into(),
+            name: "Zed".into(),
+            window_title: Some("main.rs".into()),
+            pid: Some(1),
+        }
+    }
+
+    fn run_live_outbound_path(
+        paused: bool,
+        allowlisted: bool,
+        backend: &CountingCapture,
+        brain: &CountingBrain,
+    ) -> OutboundTurnOutcome {
+        let is_paused = || paused;
+        let decide = |frame: &CaptureFrame| {
+            brain.calls.fetch_add(1, Ordering::SeqCst);
+            if let Ok(mut slot) = brain.last_force.lock() {
+                *slot = Some(false);
+            }
+            let _ = frame;
+            Ok((
+                SpeakDecision::Skip {
+                    reason: "test".into(),
+                    highlight: false,
+                },
+                None::<CoachReply>,
+            ))
+        };
+        attempt_outbound_turn(&is_paused, allowlisted, backend, &decide)
+    }
+
+    #[test]
+    fn live_loop_outbound_path_no_capture_or_model_when_paused() {
+        let backend = CountingCapture {
+            paused: false, // even if capture would succeed, gate must win first
+            front: Some(zed_front()),
+            frame: Some(tiny_frame()),
+            captures: AtomicUsize::new(0),
+        };
+        let brain = CountingBrain::new();
+        let outcome = run_live_outbound_path(true, true, &backend, &brain);
+        assert!(matches!(
+            outcome,
+            OutboundTurnOutcome::BlockedByPrivacyGate
+        ));
+        assert_eq!(backend.captures.load(Ordering::SeqCst), 0);
+        assert_eq!(brain.calls.load(Ordering::SeqCst), 0);
+    }
+
+    #[test]
+    fn live_loop_outbound_path_no_capture_or_model_when_off_allowlist() {
+        let backend = CountingCapture {
+            paused: false,
+            front: Some(FrontmostApp {
+                bundle_id: "com.apple.Safari".into(),
+                name: "Safari".into(),
+                window_title: Some("news".into()),
+                pid: Some(2),
+            }),
+            frame: Some(tiny_frame()),
+            captures: AtomicUsize::new(0),
+        };
+        let brain = CountingBrain::new();
+        let outcome = run_live_outbound_path(false, false, &backend, &brain);
+        assert!(matches!(
+            outcome,
+            OutboundTurnOutcome::BlockedByPrivacyGate
+        ));
+        assert_eq!(backend.captures.load(Ordering::SeqCst), 0);
+        assert_eq!(brain.calls.load(Ordering::SeqCst), 0);
+    }
+
+    #[test]
+    fn live_loop_outbound_path_captures_and_calls_model_when_allowed() {
+        let backend = CountingCapture {
+            paused: false,
+            front: Some(zed_front()),
+            frame: Some(tiny_frame()),
+            captures: AtomicUsize::new(0),
+        };
+        let brain = CountingBrain::new();
+        let outcome = run_live_outbound_path(false, true, &backend, &brain);
+        assert!(matches!(outcome, OutboundTurnOutcome::Decided { .. }));
+        assert_eq!(backend.captures.load(Ordering::SeqCst), 1);
+        assert_eq!(brain.calls.load(Ordering::SeqCst), 1);
     }
 }

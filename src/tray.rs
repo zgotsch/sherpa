@@ -14,8 +14,13 @@ use crate::ui::{PrivacyStatus, State};
 
 const TRAY_ID: &str = "com.zgotsch.sherpa";
 
-fn tray_id() -> String {
+/// Effective tray id (production unless test mode supplies an override).
+pub fn resolved_tray_id() -> String {
     crate::test_mode::tray_id_override().unwrap_or_else(|| TRAY_ID.to_string())
+}
+
+fn tray_id() -> String {
+    resolved_tray_id()
 }
 
 /// Shared bridge between the portrait UI and the menu-bar item.

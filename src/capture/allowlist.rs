@@ -1,6 +1,10 @@
 //! Frontmost-app allowlist for capture gating.
 //!
 //! Features: F5 (allowlist gate — no capture / no OpenAI off-list).
+//!
+//! **How a user sets it today:** edit [`default_allowlist`] in this file and rebuild.
+//! There is no Settings UI / env override for the allowlist yet. Every capture path
+//! must call [`is_allowed`] (or return `NotAllowlisted`) before imaging.
 
 /// A coding app we are willing to image.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -10,6 +14,8 @@ pub struct AllowedApp {
 }
 
 /// MVP allowlist. Bundle IDs confirmed on Bespoke where installed.
+///
+/// User-facing config today = source edit + rebuild (see module docs).
 pub fn default_allowlist() -> &'static [AllowedApp] {
     &[
         AllowedApp {

@@ -5,10 +5,12 @@
  *   node --test test/decision-contract.test.mjs
  */
 import assert from "node:assert/strict";
+import http from "node:http";
 import { describe, it } from "node:test";
 
 import { gateFromClassify } from "../src/classify.mjs";
 import { applyForceSpeakOverride } from "../src/force_speak.mjs";
+import { createRequestHandler, healthPayload } from "../src/http_routes.mjs";
 
 function boolAns(p) {
   return { type: "bool", probability: p };
@@ -112,19 +114,32 @@ describe("applyForceSpeakOverride", () => {
   });
 });
 
-describe("health contract shape", () => {
-  it("documents the /health payload fields the Rust supervisor requires", () => {
-    // Mirror of server.mjs /health — kept as a fixture so drift fails CI.
-    const health = {
-      ok: true,
-      harness: "pi-durable",
-      brain: "sherpa.coach-turn",
-      decisions: "models.classify",
-      storage: "sqlite",
-      extensions: ["codemode", "sherpa-coach"],
-    };
-    assert.equal(health.ok, true);
-    assert.equal(health.harness, "pi-durable");
-    assert.equal(health.brain, "sherpa.coach-turn");
+describe("GET /health via production handler", () => {
+  it("serves the production healthPayload fields the Rust supervisor requires", async () => {
+    const payload = healthPayload();
+    assert.equal(payload.ok, true);
+    assert.equal(payload.harness, "pi-durable");
+    assert.equal(payload.brain, "sherpa.coach-turn");
+    assert.equal(payload.decisions, "models.classify");
+
+    const server = http.createServer(
+      createRequestHandler({
+        coachTurn: async () => {
+          throw new Error("coachTurn must not run for /health");
+        },
+      }),
+    );
+    await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+    const { port } = server.address();
+    try {
+      const res = await fetch(`http://127.0.0.1:${port}/health`);
+      assert.equal(res.status, 200);
+      const body = await res.json();
+      assert.deepEqual(body, payload);
+    } finally {
+      await new Promise((resolve, reject) =>
+        server.close((err) => (err ? reject(err) : resolve())),
+      );
+    }
   });
 });

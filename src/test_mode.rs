@@ -4,6 +4,9 @@
 //! When test mode is on, unset overrides fall back to disposable names so a
 //! verification run does not share the user's tray id, Keychain service, or
 //! sidecar SQLite with a live dogfood instance.
+//!
+//! `SHERPA_TRAY_ID` / `SHERPA_KEYCHAIN_SERVICE` are ignored unless test mode is on,
+//! so a stray env cannot spoof production identities.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -30,31 +33,39 @@ fn warn_once(msg: &str) {
 }
 
 fn env_nonempty(key: &str) -> Option<String> {
-    std::env::var(key).ok().map(|v| v.trim().to_string()).filter(|v| !v.is_empty())
+    std::env::var(key)
+        .ok()
+        .map(|v| v.trim().to_string())
+        .filter(|v| !v.is_empty())
+}
+
+/// Pure resolver so tests can prove override policy without racing ambient env.
+pub fn resolve_identity_override(
+    test_mode: bool,
+    explicit: Option<String>,
+    disposable: impl FnOnce() -> String,
+) -> Option<String> {
+    if !test_mode {
+        // Production: ignore explicit spoof overrides.
+        return None;
+    }
+    Some(explicit.unwrap_or_else(disposable))
 }
 
 /// Override for menu-bar tray id, if any.
 pub fn tray_id_override() -> Option<String> {
-    if let Some(v) = env_nonempty("SHERPA_TRAY_ID") {
-        return Some(v);
-    }
-    if enabled() {
+    resolve_identity_override(enabled(), env_nonempty("SHERPA_TRAY_ID"), || {
         warn_once("using disposable tray / Keychain identities");
-        return Some(format!("com.zgotsch.sherpa.test.{}", std::process::id()));
-    }
-    None
+        format!("com.zgotsch.sherpa.test.{}", std::process::id())
+    })
 }
 
 /// Override for Keychain service name, if any.
 pub fn keychain_service_override() -> Option<String> {
-    if let Some(v) = env_nonempty("SHERPA_KEYCHAIN_SERVICE") {
-        return Some(v);
-    }
-    if enabled() {
+    resolve_identity_override(enabled(), env_nonempty("SHERPA_KEYCHAIN_SERVICE"), || {
         warn_once("using disposable tray / Keychain identities");
-        return Some(format!("com.zgotsch.sherpa.test.{}", std::process::id()));
-    }
-    None
+        format!("com.zgotsch.sherpa.test.{}", std::process::id())
+    })
 }
 
 #[cfg(test)]
@@ -62,16 +73,52 @@ mod tests {
     use super::*;
 
     #[test]
-    fn overrides_absent_when_test_mode_off() {
-        // Ambient CI may set vars; only assert the pure enabled() parser shape.
-        assert!(matches!(
-            std::env::var("SHERPA_TEST_MODE")
-                .unwrap_or_default()
-                .to_ascii_lowercase()
-                .as_str(),
-            "" | "0" | "false" | "no" | "off" | "1" | "true" | "yes" | "on"
-        ));
-        let _ = tray_id_override();
-        let _ = keychain_service_override();
+    fn resolve_ignores_explicit_override_when_test_mode_off() {
+        assert_eq!(
+            resolve_identity_override(false, Some("com.evil.spoof".into()), || {
+                panic!("disposable must not run")
+            }),
+            None
+        );
+    }
+
+    #[test]
+    fn resolve_honors_explicit_override_when_test_mode_on() {
+        assert_eq!(
+            resolve_identity_override(true, Some("com.zgotsch.sherpa.test.ci".into()), || {
+                panic!("disposable must not run when explicit set")
+            }),
+            Some("com.zgotsch.sherpa.test.ci".into())
+        );
+    }
+
+    #[test]
+    fn resolve_uses_disposable_when_test_mode_on_without_explicit() {
+        let got = resolve_identity_override(true, None, || "com.zgotsch.sherpa.test.42".into());
+        assert_eq!(got.as_deref(), Some("com.zgotsch.sherpa.test.42"));
+    }
+
+    #[test]
+    fn production_identities_ignore_overrides_without_test_mode() {
+        // CI runs this step with SHERPA_TEST_MODE unset and spoof overrides set.
+        // Developers with SHERPA_TEST_MODE=1 locally skip the env assertion.
+        if enabled() {
+            return;
+        }
+        assert_eq!(
+            tray_id_override(),
+            None,
+            "SHERPA_TRAY_ID must be ignored when test mode is off"
+        );
+        assert_eq!(
+            keychain_service_override(),
+            None,
+            "SHERPA_KEYCHAIN_SERVICE must be ignored when test mode is off"
+        );
+        assert_eq!(
+            crate::secrets::keychain_service(),
+            crate::secrets::KEYCHAIN_SERVICE
+        );
+        assert_eq!(crate::tray::resolved_tray_id(), "com.zgotsch.sherpa");
     }
 }

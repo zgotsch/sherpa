@@ -53,6 +53,15 @@ jobs:
           echo "SHERPA_NODE=$SHERPA_NODE $($SHERPA_NODE -v)"
           cargo test
 
+      - name: production identities (test mode off)
+        run: |
+          # Prove SHERPA_TRAY_ID / SHERPA_KEYCHAIN_SERVICE cannot spoof production
+          # identities unless SHERPA_TEST_MODE is on.
+          unset SHERPA_TEST_MODE || true
+          export SHERPA_TRAY_ID=com.evil.spoof
+          export SHERPA_KEYCHAIN_SERVICE=com.evil.keychain
+          cargo test test_mode::tests::production_identities_ignore_overrides_without_test_mode -- --exact
+
       - name: cargo clippy
         run: cargo clippy --all-targets -- -D warnings
 

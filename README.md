@@ -67,8 +67,14 @@ mise run verify-headless
 
 Agents: use project skill `.cursor/skills/verify-sherpa/` (feature map + doctor/drive/cleanup).
 For parallel runs set `SHERPA_TEST_MODE=1` plus ephemeral `SHERPA_PI_DURABLE_PORT` / `SHERPA_PI_DURABLE_DATA`.
+`SHERPA_TRAY_ID` / `SHERPA_KEYCHAIN_SERVICE` apply **only** when `SHERPA_TEST_MODE` is on.
 
 ## Allowlist (bundle IDs)
+
+Today the capture allowlist is **hardcoded** in `src/capture/allowlist.rs` (no Settings UI yet).
+Users configure it by editing that list and rebuilding (`mise run app` / `cargo run`).
+Every capture path (`MacCaptureBackend::capture_frame`, coach outbound turn, smoke fake)
+calls `is_allowed` / refuses `NotAllowlisted` before imaging.
 
 - `com.microsoft.VSCode` / `com.microsoft.VSCodeInsiders`
 - `dev.zed.Zed` / `dev.zed.Zed-Preview`

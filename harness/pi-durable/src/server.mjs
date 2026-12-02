@@ -22,6 +22,7 @@ import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite
 
 import { CoachTurn, SherpaCoach } from "./coach-extension.mjs";
 import { applyForceSpeakOverride } from "./force_speak.mjs";
+import { createRequestHandler } from "./http_routes.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, "..");
@@ -142,52 +143,7 @@ async function coachTurn(body) {
   return { gate, commentary };
 }
 
-function readJson(req) {
-  return new Promise((resolve, reject) => {
-    const chunks = [];
-    req.on("data", (c) => chunks.push(c));
-    req.on("end", () => {
-      try {
-        resolve(JSON.parse(Buffer.concat(chunks).toString("utf8") || "{}"));
-      } catch (err) {
-        reject(err);
-      }
-    });
-    req.on("error", reject);
-  });
-}
-
-const server = http.createServer(async (req, res) => {
-  try {
-    if (req.method === "GET" && req.url === "/health") {
-      res.writeHead(200, { "Content-Type": "application/json" });
-      res.end(
-        JSON.stringify({
-          ok: true,
-          harness: "pi-durable",
-          brain: "sherpa.coach-turn",
-          decisions: "models.classify",
-          storage: "sqlite",
-          extensions: ["codemode", "sherpa-coach"],
-        }),
-      );
-      return;
-    }
-    if (req.method === "POST" && req.url === "/v1/coach/turn") {
-      const body = await readJson(req);
-      const out = await coachTurn(body);
-      res.writeHead(200, { "Content-Type": "application/json" });
-      res.end(JSON.stringify(out));
-      return;
-    }
-    res.writeHead(404, { "Content-Type": "application/json" });
-    res.end(JSON.stringify({ error: "not found" }));
-  } catch (err) {
-    console.error("sherpa-pi-durable:", err);
-    res.writeHead(500, { "Content-Type": "application/json" });
-    res.end(JSON.stringify({ error: String(err?.message || err) }));
-  }
-});
+const server = http.createServer(createRequestHandler({ coachTurn }));
 
 server.listen(PORT, HOST, () => {
   console.log(`sherpa-pi-durable listening on http://${HOST}:${PORT}`);
