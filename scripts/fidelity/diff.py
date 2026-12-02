@@ -239,9 +239,14 @@ def eval_elements(
         sim = mean_similarity(m, r)
         min_sim = float(spec.get("min", default_min))
         require_ink = bool(spec.get("require_ink", False))
+        forbid_ink = bool(spec.get("forbid_ink", False))
         dark_bg = bool(spec.get("dark_bg", True))
         ink = ink_ratio(r, dark_bg=dark_bg)
-        ink_ok = (ink >= 0.01) if require_ink else True
+        ink_ok = True
+        if require_ink and ink < 0.01:
+            ink_ok = False
+        if forbid_ink and ink >= 0.01:
+            ink_ok = False
         # Flat erasure: real region nearly uniform while mock has structure.
         mock_std = float(m.std())
         real_std = float(r.std())
@@ -258,6 +263,7 @@ def eval_elements(
                 "min": min_sim,
                 "ink_ratio": round(ink, 4),
                 "require_ink": require_ink,
+                "forbid_ink": forbid_ink,
                 "erased": erased,
                 "ok": passed,
             }

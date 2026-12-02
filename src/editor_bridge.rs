@@ -1,8 +1,7 @@
 //! Editor integration seam for Show line jumps and write-with-permission applies.
 //!
-//! Production jumps go through the macOS Accessibility (AX) seam (`editor_ax`).
-//! Apply / Undo stay stubbed until the Apply PR — callers must never claim a
-//! buffer write when `applied` is false.
+//! Production jumps and Allow/Undo go through the macOS Accessibility (AX) seam
+//! (`editor_ax`). Callers must never claim a buffer write when `applied` is false.
 
 use std::sync::{Mutex, OnceLock};
 
@@ -69,20 +68,71 @@ pub struct ApplyResult {
 }
 
 pub const EDITOR_NOT_CONNECTED: &str = "Editor control not connected yet";
+#[cfg(test)]
 pub const EDIT_NOT_APPLIED: &str =
     "Allow recorded. Editor write is not connected yet — nothing was changed in the buffer.";
 pub const PAUSED_NO_JUMP: &str = "Unpause Sherpa to use Show line.";
+pub const PAUSED_NO_APPLY: &str = "Unpause Sherpa to apply an edit.";
 pub const FILE_NOT_OPEN: &str =
     "That file isn't open in the editor. Open it, then Show line.";
 pub const NO_EDITOR: &str =
     "No allowlisted editor remembered. Focus VS Code, Zed, or Cursor, then Show line.";
+pub const BUFFER_MISMATCH: &str =
+    "Buffer changed — that line no longer matches. Nothing was written.";
+pub const UNDO_BUFFER_CHANGED: &str =
+    "Couldn't undo — the buffer changed since Allow. Nothing was reverted.";
+pub const NOTHING_TO_UNDO: &str = "Nothing to undo — no edit was applied to the buffer.";
+/// Verify-after-write failed and the buffer is no longer identical to the pre-write read.
+pub const UNEXPECTED_EDIT: &str =
+    "Editor changed the buffer, but not to the edit we sent. Check the file before retrying.";
+/// Undo verify-after-write failed and the buffer is no longer identical to the pre-undo read.
+/// Must not claim “Nothing was reverted” when something did change.
+pub const UNEXPECTED_UNDO: &str =
+    "Editor changed the buffer during Undo, but not back to the prior text. Check the file before retrying.";
+/// Allow worker panicked — write may have landed; never claim the buffer is unchanged.
+pub const APPLY_PANIC: &str =
+    "Apply failed unexpectedly. Check the file before retrying.";
+/// Undo worker panicked — revert may be partial; never claim nothing changed.
+pub const UNDO_PANIC: &str =
+    "Undo failed unexpectedly. Check the file before retrying.";
 
-fn strip_file_url(document: &str) -> &str {
+
+fn strip_file_url(document: &str) -> String {
     let path = document
         .strip_prefix("file://")
         .or_else(|| document.strip_prefix("file:"))
         .unwrap_or(document);
-    path.split('?').next().unwrap_or(path)
+    let path = path.split('?').next().unwrap_or(path);
+    percent_decode(path)
+}
+
+/// Decode `%XX` sequences in AXDocument paths (`my%20file.ml` → `my file.ml`).
+fn percent_decode(input: &str) -> String {
+    let bytes = input.as_bytes();
+    let mut out: Vec<u8> = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%'
+            && i + 2 < bytes.len()
+            && let (Some(hi), Some(lo)) = (from_hex(bytes[i + 1]), from_hex(bytes[i + 2]))
+        {
+            out.push((hi << 4) | lo);
+            i += 3;
+            continue;
+        }
+        out.push(bytes[i]);
+        i += 1;
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+fn from_hex(b: u8) -> Option<u8> {
+    match b {
+        b'0'..=b'9' => Some(b - b'0'),
+        b'a'..=b'f' => Some(b - b'a' + 10),
+        b'A'..=b'F' => Some(b - b'A' + 10),
+        _ => None,
+    }
 }
 
 fn path_basename(path: &str) -> &str {
@@ -95,12 +145,16 @@ fn document_matches_expected(expected_file: &str, document: &str) -> bool {
     if expected.is_empty() {
         return false;
     }
-    let path = strip_file_url(document).trim();
+    let path = strip_file_url(document);
+    let path = path.trim();
     if path.is_empty() {
         return false;
     }
     let path_norm = path.replace('\\', "/").to_ascii_lowercase();
-    let expected_norm = expected.replace('\\', "/").to_ascii_lowercase();
+    // Decode expected too so a comment that somehow carries %20 still matches.
+    let expected_norm = percent_decode(expected)
+        .replace('\\', "/")
+        .to_ascii_lowercase();
 
     // Comment carries a path → require that path suffix (or equality), not basename alone.
     if expected_norm.contains('/') {
@@ -186,8 +240,12 @@ pub trait EditorBridge: Send + Sync {
         ctx: JumpContext,
     ) -> Result<(), String>;
 
-    fn apply_edit(&self, proposal: &EditProposal) -> Result<ApplyResult, String>;
-    fn undo_last_apply(&self) -> Result<(), String>;
+    fn apply_edit(
+        &self,
+        proposal: &EditProposal,
+        ctx: JumpContext,
+    ) -> Result<ApplyResult, String>;
+    fn undo_last_apply(&self, ctx: JumpContext) -> Result<(), String>;
 }
 
 /// Shared preflight: pause and editor pid. No AX / no claims.
@@ -198,13 +256,23 @@ pub fn jump_preflight(ctx: JumpContext) -> Result<i32, String> {
     ctx.editor_pid.ok_or_else(|| NO_EDITOR.to_string())
 }
 
-/// Honest stub: refuses jumps and does not write the buffer.
+/// Same pause / pid gate as jump, with apply-specific pause copy.
+pub fn apply_preflight(ctx: JumpContext) -> Result<i32, String> {
+    if ctx.paused {
+        return Err(PAUSED_NO_APPLY.into());
+    }
+    ctx.editor_pid.ok_or_else(|| NO_EDITOR.to_string())
+}
+
+/// Honest stub: refuses jumps and does not write the buffer (tests only).
+#[cfg(test)]
 #[derive(Debug, Default)]
 pub struct StubEditorBridge {
     last_allowed: Mutex<Option<EditProposal>>,
     last_applied: Mutex<Option<EditProposal>>,
 }
 
+#[cfg(test)]
 impl StubEditorBridge {
     pub fn new() -> Self {
         Self {
@@ -213,7 +281,6 @@ impl StubEditorBridge {
         }
     }
 
-    #[cfg(test)]
     pub fn last_allowed(&self) -> Option<EditProposal> {
         self.last_allowed
             .lock()
@@ -221,7 +288,6 @@ impl StubEditorBridge {
             .clone()
     }
 
-    #[cfg(test)]
     pub fn last_applied(&self) -> Option<EditProposal> {
         self.last_applied
             .lock()
@@ -230,6 +296,7 @@ impl StubEditorBridge {
     }
 }
 
+#[cfg(test)]
 impl EditorBridge for StubEditorBridge {
     fn jump_to_line(
         &self,
@@ -251,7 +318,12 @@ impl EditorBridge for StubEditorBridge {
         Err(EDITOR_NOT_CONNECTED.into())
     }
 
-    fn apply_edit(&self, proposal: &EditProposal) -> Result<ApplyResult, String> {
+    fn apply_edit(
+        &self,
+        proposal: &EditProposal,
+        ctx: JumpContext,
+    ) -> Result<ApplyResult, String> {
+        apply_preflight(ctx)?;
         *self
             .last_allowed
             .lock()
@@ -264,7 +336,8 @@ impl EditorBridge for StubEditorBridge {
         })
     }
 
-    fn undo_last_apply(&self) -> Result<(), String> {
+    fn undo_last_apply(&self, ctx: JumpContext) -> Result<(), String> {
+        apply_preflight(ctx)?;
         let applied = self
             .last_applied
             .lock()
@@ -273,15 +346,14 @@ impl EditorBridge for StubEditorBridge {
         if applied.is_some() {
             Ok(())
         } else {
-            Err("Nothing to undo — no edit was applied to the buffer.".into())
+            Err(NOTHING_TO_UNDO.into())
         }
     }
 }
 
-/// Production bridge: real AX jumps; Apply still stubbed (hands/ears PR2).
+/// Production bridge: real AX jumps + Allow/Undo buffer edits.
 #[derive(Debug, Default)]
 pub struct LiveEditorBridge {
-    apply: StubEditorBridge,
     /// Test-only: when set, skip AX and return this error after preflight.
     #[cfg(test)]
     pub test_ax_error: Mutex<Option<String>>,
@@ -290,7 +362,6 @@ pub struct LiveEditorBridge {
 impl LiveEditorBridge {
     pub fn new() -> Self {
         Self {
-            apply: StubEditorBridge::new(),
             #[cfg(test)]
             test_ax_error: Mutex::new(None),
         }
@@ -356,28 +427,82 @@ impl EditorBridge for LiveEditorBridge {
         }
     }
 
-    fn apply_edit(&self, proposal: &EditProposal) -> Result<ApplyResult, String> {
-        self.apply.apply_edit(proposal)
+    fn apply_edit(
+        &self,
+        proposal: &EditProposal,
+        ctx: JumpContext,
+    ) -> Result<ApplyResult, String> {
+        let pid = apply_preflight(ctx)?;
+        #[cfg(test)]
+        {
+            if let Some(err) = self
+                .test_ax_error
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .clone()
+            {
+                return Err(err);
+            }
+        }
+        #[cfg(target_os = "macos")]
+        {
+            crate::editor_ax::apply_edit(proposal, pid)
+        }
+        #[cfg(not(target_os = "macos"))]
+        {
+            let _ = (proposal, pid);
+            Err(EDITOR_NOT_CONNECTED.into())
+        }
     }
 
-    fn undo_last_apply(&self) -> Result<(), String> {
-        self.apply.undo_last_apply()
+    fn undo_last_apply(&self, ctx: JumpContext) -> Result<(), String> {
+        let pid = apply_preflight(ctx)?;
+        #[cfg(test)]
+        {
+            if let Some(err) = self
+                .test_ax_error
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .clone()
+            {
+                return Err(err);
+            }
+        }
+        #[cfg(target_os = "macos")]
+        {
+            crate::editor_ax::undo_last_apply(pid)
+        }
+        #[cfg(not(target_os = "macos"))]
+        {
+            let _ = pid;
+            Err(EDITOR_NOT_CONNECTED.into())
+        }
     }
 }
 
-/// Recording bridge for behavior tests and headless show-line snaps.
+/// Successful recording-bridge apply (line-local UTF-8 span of `after`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RecordingApplied {
+    pub proposal: EditProposal,
+    pub start: usize,
+    pub end: usize,
+}
+
+/// Recording bridge for behavior tests and headless show-line / apply snaps.
 #[derive(Debug)]
 pub struct RecordingEditorBridge {
     pub jumps: Mutex<Vec<JumpResult>>,
     pub restores: Mutex<Vec<SelectionRange>>,
     pub caret: Mutex<SelectionRange>,
-    /// When set, jump/restore require the request file to match (basename).
+    /// When set, jump/restore/apply require the request file to match.
     pub open_file: Mutex<Option<String>>,
     /// When true, refuse like missing Accessibility (after preflight).
     pub needs_accessibility: Mutex<bool>,
     /// When true, jump succeeds but reports `scrolled: false`.
     pub fail_scroll: Mutex<bool>,
-    last_applied: Mutex<Option<EditProposal>>,
+    /// Synthetic line buffer keyed by 1-based line number (apply/undo).
+    pub lines: Mutex<std::collections::BTreeMap<u32, String>>,
+    pub last_applied: Mutex<Option<RecordingApplied>>,
 }
 
 impl Default for RecordingEditorBridge {
@@ -399,6 +524,7 @@ impl RecordingEditorBridge {
             open_file: Mutex::new(None),
             needs_accessibility: Mutex::new(false),
             fail_scroll: Mutex::new(false),
+            lines: Mutex::new(std::collections::BTreeMap::new()),
             last_applied: Mutex::new(None),
         }
     }
@@ -408,6 +534,15 @@ impl RecordingEditorBridge {
             .open_file
             .lock()
             .unwrap_or_else(|e| e.into_inner()) = Some(file.into());
+        self
+    }
+
+    /// Seed a line's buffer text (behavior tests + headless Applied scene).
+    pub fn with_line(self, line: u32, text: impl Into<String>) -> Self {
+        self.lines
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .insert(line, text.into());
         self
     }
 
@@ -508,11 +643,42 @@ impl EditorBridge for RecordingEditorBridge {
         Ok(())
     }
 
-    fn apply_edit(&self, proposal: &EditProposal) -> Result<ApplyResult, String> {
+    fn apply_edit(
+        &self,
+        proposal: &EditProposal,
+        ctx: JumpContext,
+    ) -> Result<ApplyResult, String> {
+        apply_preflight(ctx)?;
+        self.ensure_ax()?;
+        self.ensure_file(&proposal.file)?;
+        let mut lines = self.lines.lock().unwrap_or_else(|e| e.into_inner());
+        let current = lines
+            .entry(proposal.line)
+            .or_insert_with(|| proposal.before.clone())
+            .clone();
+        let (rel_start, rel_end) = crate::edit_splice::resolve_replace_span(&current, &proposal.before)
+            .map_err(|e| e.as_notice().to_string())?;
+        if !crate::edit_splice::span_eq(&current, rel_start, rel_end, &proposal.before) {
+            return Err(BUFFER_MISMATCH.into());
+        }
+        let Some(new_line) =
+            crate::edit_splice::splice_replace(&current, rel_start, rel_end, &proposal.after)
+        else {
+            return Err(BUFFER_MISMATCH.into());
+        };
+        let after_end = rel_start + proposal.after.len();
+        if !crate::edit_splice::span_eq(&new_line, rel_start, after_end, &proposal.after) {
+            return Err(crate::edit_splice::EDIT_NOT_KEPT.into());
+        }
+        lines.insert(proposal.line, new_line);
         *self
             .last_applied
             .lock()
-            .unwrap_or_else(|e| e.into_inner()) = Some(proposal.clone());
+            .unwrap_or_else(|e| e.into_inner()) = Some(RecordingApplied {
+            proposal: proposal.clone(),
+            start: rel_start,
+            end: after_end,
+        });
         Ok(ApplyResult {
             file: proposal.file.clone(),
             line: proposal.line,
@@ -521,12 +687,44 @@ impl EditorBridge for RecordingEditorBridge {
         })
     }
 
-    fn undo_last_apply(&self) -> Result<(), String> {
-        let mut slot = self.last_applied.lock().unwrap_or_else(|e| e.into_inner());
-        if slot.take().is_some() {
-            Ok(())
-        } else {
-            Err("Nothing to undo.".into())
+    fn undo_last_apply(&self, ctx: JumpContext) -> Result<(), String> {
+        apply_preflight(ctx)?;
+        self.ensure_ax()?;
+        let Some(applied) = self
+            .last_applied
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .take()
+        else {
+            return Err(NOTHING_TO_UNDO.into());
+        };
+        self.ensure_file(&applied.proposal.file)?;
+        let mut lines = self.lines.lock().unwrap_or_else(|e| e.into_inner());
+        let Some(current) = lines.get(&applied.proposal.line).cloned() else {
+            *self
+                .last_applied
+                .lock()
+                .unwrap_or_else(|e| e.into_inner()) = Some(applied);
+            return Err(UNDO_BUFFER_CHANGED.into());
+        };
+        match crate::edit_splice::undo_span(
+            &current,
+            applied.start,
+            applied.end,
+            &applied.proposal.before,
+            &applied.proposal.after,
+        ) {
+            Ok((new_line, ..)) => {
+                lines.insert(applied.proposal.line, new_line);
+                Ok(())
+            }
+            Err(err) => {
+                *self
+                    .last_applied
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner()) = Some(applied);
+                Err(err)
+            }
         }
     }
 }
@@ -534,7 +732,7 @@ impl EditorBridge for RecordingEditorBridge {
 static LIVE: OnceLock<LiveEditorBridge> = OnceLock::new();
 static OVERRIDE: Mutex<Option<&'static dyn EditorBridge>> = Mutex::new(None);
 
-/// Process-wide editor bridge (AX jumps; Apply stubbed until PR2).
+/// Process-wide editor bridge (AX jumps + Allow/Undo).
 pub fn bridge() -> &'static dyn EditorBridge {
     if let Ok(guard) = OVERRIDE.lock()
         && let Some(over) = *guard
@@ -611,6 +809,25 @@ mod tests {
             parse_line_ref("Look at day07.ml:8 in compare_hands"),
             Some(("day07.ml".into(), 8))
         );
+    }
+
+    #[test]
+    fn file_match_percent_decoded_axdocument() {
+        assert!(file_matches_window(
+            "my file.ml",
+            Some("file:///Users/z/proj/my%20file.ml"),
+            None
+        ));
+        assert!(file_matches_window(
+            "my%20file.ml",
+            Some("file:///Users/z/proj/my%20file.ml"),
+            None
+        ));
+        assert!(!file_matches_window(
+            "my file.ml",
+            Some("file:///Users/z/proj/my%20file.mli"),
+            Some("my file.ml — title")
+        ));
     }
 
     #[test]
@@ -777,13 +994,30 @@ mod tests {
             before: "if s1 <> s2 then b1".into(),
             after: "if s1 <> s2 then compare s1 s2".into(),
         };
-        let Ok(result) = b.apply_edit(&proposal) else {
+        let Ok(result) = b.apply_edit(&proposal, JumpContext::new(false, Some(1))) else {
             panic!("apply_edit should return Ok with applied:false");
         };
         assert!(!result.applied);
         assert!(!result.note.to_ascii_lowercase().starts_with("applied to"));
         assert!(b.last_applied().is_none());
         assert_eq!(b.last_allowed().as_ref(), Some(&proposal));
-        assert!(b.undo_last_apply().is_err(), "undo without apply must fail");
+        assert!(b.undo_last_apply(JumpContext::new(false, Some(1))).is_err(), "undo without apply must fail");
+    }
+
+    #[test]
+    fn apply_panic_notice_does_not_claim_unchanged_buffer() {
+        // Worker may have written before unwind — same honesty as UNEXPECTED_EDIT / Undo panic.
+        assert!(
+            !APPLY_PANIC.to_ascii_lowercase().contains("nothing was changed"),
+            "APPLY_PANIC must not claim the buffer is unchanged: {APPLY_PANIC}"
+        );
+        assert!(
+            APPLY_PANIC.contains("Check the file before retrying"),
+            "APPLY_PANIC should steer the user to inspect the file: {APPLY_PANIC}"
+        );
+        assert_eq!(
+            UNDO_PANIC,
+            "Undo failed unexpectedly. Check the file before retrying."
+        );
     }
 }

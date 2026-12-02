@@ -33,6 +33,7 @@ const shots = [
   { name: "portrait", select: '[data-still="portrait"]', width: 420 },
   { name: "portrait-light", select: '[data-still="portrait-light"]', dark: false, width: 420 },
   { name: "portrait-edit", select: '[data-still="portrait-edit"]', width: 420 },
+  { name: "portrait-applied", select: '[data-still="portrait-applied"]', width: 420 },
   { name: "portrait-listening", select: '[data-still="portrait-listening"]', width: 420 },
   { name: "portrait-show", select: '[data-still="portrait-show"]', width: 420 },
   // Settings stages are 720×490 around fixed 672×420 SETTINGS_SIZE windows.

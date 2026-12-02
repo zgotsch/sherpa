@@ -84,6 +84,7 @@
       "show-line",
       "voice-composer",
       "edit-request",
+      "applied",
       "settings-input",
       "settings-window",
       "settings-replies",
@@ -136,6 +137,10 @@
       "settings-access-ax-off": [
         672,
         420
+      ],
+      "applied": [
+        372,
+        356
       ]
     },
     "color_roles": {
@@ -896,6 +901,97 @@
             28
           ],
           "min": 88.0,
+          "require_ink": true
+        }
+      },
+      "applied": {
+        "titlebar": {
+          "rect_pt": [
+            0,
+            0,
+            372,
+            38
+          ],
+          "min": 92.0
+        },
+        "place": {
+          "rect_pt": [
+            0,
+            38,
+            372,
+            32
+          ],
+          "min": 92.0,
+          "require_ink": true
+        },
+        "thread": {
+          "rect_pt": [
+            0,
+            70,
+            372,
+            120
+          ],
+          "min": 90.0,
+          "require_ink": true
+        },
+        "comment": {
+          "rect_pt": [
+            0,
+            200,
+            372,
+            70
+          ],
+          "min": 90.0,
+          "require_ink": true
+        },
+        "actions": {
+          "rect_pt": [
+            8,
+            255,
+            90,
+            32
+          ],
+          "min": 86.0,
+          "require_ink": true
+        },
+        "notice_gap": {
+          "rect_pt": [
+            14,
+            297,
+            340,
+            8
+          ],
+          "min": 96.0,
+          "forbid_ink": true
+        },
+        "card_divider": {
+          "rect_pt": [
+            0,
+            198,
+            372,
+            2
+          ],
+          "min": 92.0,
+          "require_ink": true
+        },
+        "card_pack": {
+          "rect_pt": [
+            14,
+            210,
+            220,
+            20
+          ],
+          "min": 89.5,
+          "require_ink": true
+        },
+        "composer": {
+          "rect_pt": [
+            10,
+            306,
+            352,
+            40
+          ],
+          "min": 92.0,
           "require_ink": true
         }
       }

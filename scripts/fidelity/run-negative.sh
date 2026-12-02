@@ -6,6 +6,8 @@ root="$(cd "$(dirname "$0")/../.." && pwd)"
 cd "$root"
 out="${FIDELITY_OUT:-dist/fidelity/negative}"
 mkdir -p "$out"
+# Drop prior fixtures so renamed/removed element erasures cannot linger.
+rm -f "$out"/*.png
 
 python3 - <<'PY'
 from PIL import Image
@@ -22,6 +24,9 @@ def wipe(mock_path: Path, surface: str, bg):
     H, W = mock.shape[0], mock.shape[1]
     elems = metrics[surface]
     for name, spec in elems.items():
+        # forbid_ink regions are empty by design — wiping them cannot fail the gate.
+        if spec.get("forbid_ink"):
+            continue
         x, y, w, h = spec["rect_pt"]
         img = Image.fromarray(mock.copy())
         box = (x * 2, y * 2, (x + w) * 2, (y + h) * 2)
@@ -51,6 +56,9 @@ Image.new("RGB", (W, H), (0, 0, 0)).save(out / "blank-black.png")
 # 3) Element erasures for every rect on blocking portrait/show-line/access.
 wipe(Path("design/stills/r3/windows/portrait.png"), "portrait-dark", (15, 16, 17))
 wipe(Path("design/stills/r3/windows/portrait-show.png"), "show-line", (15, 16, 17))
+applied = Path("design/stills/r3/windows/portrait-applied.png")
+if applied.exists():
+    wipe(applied, "applied", (15, 16, 17))
 wipe(Path("design/stills/r3/windows/settings-access.png"), "settings-access", (15, 16, 17))
 ax_off = Path("design/stills/r3/windows/settings-access-ax-off.png")
 if ax_off.exists():
@@ -100,6 +108,28 @@ if coach_src.exists() and replies_mock.exists():
     fitted.save(out / "coach-legacy-as-real.png")
     print("wrote coach-legacy-as-real.png", fitted.size)
 
+# 8) Extra Applied notice strip in the notice_gap — forbid_ink must reject.
+applied_mock = Path("design/stills/r3/windows/portrait-applied.png")
+if applied_mock.exists():
+    notice = np.asarray(Image.open(applied_mock).convert("RGB")).copy()
+    # metrics applied.notice_gap: [14, 297, 340, 8] pt → @2×
+    x0, y0, w, h = 14 * 2, 297 * 2, 340 * 2, 8 * 2
+    notice[y0 : y0 + h, x0 : x0 + w] = (200, 200, 210)
+    Image.fromarray(notice).save(out / "applied-extra-notice.png")
+    print("wrote applied-extra-notice.png")
+
+    # 9) 22pt blank at y≈190–212 — card_divider / card_pack require_ink must reject.
+    shifted = np.asarray(Image.open(applied_mock).convert("RGB")).copy()
+    H = shifted.shape[0]
+    shift_px = 22 * 2
+    band_y = 190 * 2  # above Applied card divider (mock hairline ~198)
+    if band_y + shift_px < H:
+        shifted[band_y + shift_px :, :] = shifted[band_y : H - shift_px, :]
+        # Flat bg blank where the divider / card head used to be.
+        shifted[band_y : band_y + shift_px, :] = (16, 16, 17)
+        Image.fromarray(shifted).save(out / "applied-blank-shift.png")
+        print("wrote applied-blank-shift.png")
+
 print("wrote negative fixtures under", out)
 PY
 
@@ -126,6 +156,7 @@ fail=0
 mock_dark=design/stills/r3/windows/portrait.png
 mock_light=design/stills/r3/windows/portrait-light.png
 mock_show=design/stills/r3/windows/portrait-show.png
+mock_applied=design/stills/r3/windows/portrait-applied.png
 mock_access=design/stills/r3/windows/settings-access.png
 mock_access_ax_off=design/stills/r3/windows/settings-access-ax-off.png
 mock_replies=design/stills/r3/windows/settings.png
@@ -141,6 +172,12 @@ run_one color-role-swap "$out/color-role-swap.png" portrait-dark "$mock_dark" ||
 if [[ -f "$out/coach-legacy-as-real.png" ]]; then
   run_one coach-legacy-as-real "$out/coach-legacy-as-real.png" settings-replies "$mock_replies" || fail=1
 fi
+if [[ -f "$out/applied-extra-notice.png" ]]; then
+  run_one applied-extra-notice "$out/applied-extra-notice.png" applied "$mock_applied" || fail=1
+fi
+if [[ -f "$out/applied-blank-shift.png" ]]; then
+  run_one applied-blank-shift "$out/applied-blank-shift.png" applied "$mock_applied" || fail=1
+fi
 
 # Every element erasure from metrics must FAIL the gate.
 while IFS= read -r real; do
@@ -151,6 +188,9 @@ while IFS= read -r real; do
       ;;
     erase-show-line-*)
       run_one "$base" "$real" show-line "$mock_show" || fail=1
+      ;;
+    erase-applied-*)
+      run_one "$base" "$real" applied "$mock_applied" || fail=1
       ;;
     erase-settings-access-ax-off-*)
       run_one "$base" "$real" settings-access-ax-off "$mock_access_ax_off" || fail=1

@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """Crop Stageshow stills to the ss-window (exclude stage canvas/pad/legend/shadow).
 
-Portrait windows are 372×375 (edit 372×433; show 372×397) per design-r3.
+Portrait windows are 372×375 (edit 372×433; show 372×397; applied 372×356) per design-r3.
+Applied crops to the real window content height (~356) — 375 pulled in stage canvas
+and left a ~22pt blank band above the short Applied card in real captures.
 Settings windows are always SETTINGS_SIZE 672×420 — never crop to pane content.
 """
 
@@ -20,6 +22,8 @@ PORTRAIT_H = {
     "portrait-listening.png": 375,
     "portrait-show.png": 397,
     "portrait-edit.png": 433,
+    # Content-packed Applied window (card tight under history; no stage pad).
+    "portrait-applied.png": 356,
 }
 
 # Full Settings window (SETTINGS_SIZE). Do not shrink to pane content.

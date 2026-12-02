@@ -96,7 +96,7 @@ Every element in `index.tsx` carries a `data-story` attribute naming the story n
 
 ## Not shown / state notes
 - "Your place" empty state ("What are you working on?") and a paused composer are states of the same elements; not filmed.
-- Allow/Decline outcomes ("Applied", "Declined") are not mocked (open question).
+- Decline leaves nothing (no Declined row). **Applied** is mocked (`portrait-applied`) after Allow: “Applied to line 8” + Undo.
 
 ## Gate and lint notes (`film.mjs --still --gate`, advisory)
 - Portrait: "nearly square" (a 372px-wide panel is the design), "tight stack" on one-line history rows, and a "touching" note on the hold-to-talk hint where the key chip sits inside the sentence with 6px margins (judged fine).

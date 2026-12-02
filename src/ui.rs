@@ -15,7 +15,8 @@
 use std::sync::{Arc, Mutex};
 
 use rune::{
-    ChromeInsets, Color, Cx, El, Icon, TextEdit, WindowHandle, col, el, icon, row, text, text_input,
+    AppHandle, ChromeInsets, Color, Cx, El, Icon, TextEdit, WindowHandle, col, el, icon, row, text,
+    text_input,
 };
 
 use crate::theme::{self, ty};
@@ -30,6 +31,19 @@ use crate::secrets::{self, ApiKeySource};
 use crate::settings::SettingsBridge;
 use crate::store::{self, YourPlace};
 use crate::tray::StatusTray;
+
+static PORTRAIT_APP: Mutex<Option<AppHandle<State>>> = Mutex::new(None);
+
+/// Bind the live portrait handle so editor AX work can run off the UI thread.
+pub fn bind_portrait_app(handle: AppHandle<State>) {
+    if let Ok(mut slot) = PORTRAIT_APP.lock() {
+        *slot = Some(handle);
+    }
+}
+
+fn portrait_app() -> Option<AppHandle<State>> {
+    PORTRAIT_APP.lock().ok().and_then(|g| g.clone())
+}
 
 pub const PORTRAIT_SIZE: (f32, f32) = (372.0, 640.0);
 pub const PORTRAIT_MIN: (f32, f32) = (320.0, 480.0);
@@ -444,15 +458,29 @@ fn refresh_api_key_presence(s: &mut State) {
 }
 
 fn action_chip(label: &str, dark: bool, on_press: impl Fn(&mut State) + 'static) -> El {
+    action_chip_enabled(label, dark, true, on_press)
+}
+
+fn action_chip_enabled(
+    label: &str,
+    dark: bool,
+    enabled: bool,
+    on_press: impl Fn(&mut State) + 'static,
+) -> El {
     let t = theme::get(dark);
-    el().h(24.0)
+    let fg = if enabled { t.t2 } else { t.t3 };
+    let mut chip = el()
+        .h(24.0)
         .px(6.0)
         .radius(5.0)
         .role("button")
         .label(label)
-        .focusable(true)
-        .on_press(on_press)
-        .child(text(label).font(ty::META).color(t.t2))
+        .focusable(enabled)
+        .child(text(label).font(ty::META).color(fg));
+    if enabled {
+        chip = chip.on_press(on_press);
+    }
+    chip
 }
 
 fn sync_privacy_from_toggles(s: &mut State) {
@@ -475,11 +503,38 @@ fn jump_ctx(s: &State) -> editor_bridge::JumpContext {
     editor_bridge::JumpContext::new(s.paused, s.last_editor_pid)
 }
 
+fn decorate_show_line_notice(notice: String, ring_reshown: bool) -> String {
+    if !ring_reshown {
+        return notice;
+    }
+    if notice.to_ascii_lowercase().contains("moved to line") {
+        format!(
+            "Ring shown and cursor moved{}",
+            notice.trim_start_matches("Cursor moved")
+        )
+    } else if editor_bridge::notice_needs_accessibility(&notice)
+        || notice == editor_bridge::EDITOR_NOT_CONNECTED
+    {
+        format!("Ring shown. {notice}")
+    } else {
+        notice
+    }
+}
+
+fn apply_show_line_commit(s: &mut State, line: u32, result: Result<editor_bridge::JumpResult, String>, ring_reshown: bool) {
+    let notice = interactions::commit_show_line(&mut s.ix, line, result);
+    let notice = decorate_show_line_notice(notice, ring_reshown);
+    s.ix.jump_notice = Some(notice.clone());
+    s.set_notice(notice);
+}
+
+/// Run editor bridge work on a worker thread; post only resulting state via `update`.
+/// Activate-wait / AX must never run inside `AppHandle::update` (that is the UI thread).
 pub(crate) fn action_show_line(s: &mut State) {
-    if !interactions::open_has_line(s.ix.open.as_ref()) {
+    let Some((file, line)) = interactions::show_line_target(s.ix.open.as_ref()) else {
         // Hidden/disabled path — never a silent success.
         return;
-    }
+    };
     // Ring re-show is UI-only; AX reads still respect pause inside the bridge.
     let ring_reshown = if !s.paused
         && let Some(ring) = s.ix.last_ring
@@ -491,32 +546,39 @@ pub(crate) fn action_show_line(s: &mut State) {
         false
     };
     let ctx = jump_ctx(s);
-    if let Some(notice) = interactions::show_line(&mut s.ix, editor_bridge::bridge(), ctx) {
-        let notice = if ring_reshown {
-            if notice.to_ascii_lowercase().contains("moved to line") {
-                format!(
-                    "Ring shown and cursor moved{}",
-                    notice.trim_start_matches("Cursor moved")
-                )
-            } else if editor_bridge::notice_needs_accessibility(&notice)
-                || notice == editor_bridge::EDITOR_NOT_CONNECTED
-            {
-                format!("Ring shown. {notice}")
-            } else {
-                notice
-            }
-        } else {
-            notice
-        };
-        // Keep jump_notice on the card in sync with what we surface.
-        s.ix.jump_notice = Some(notice.clone());
-        s.set_notice(notice);
+    if let Some(handle) = portrait_app() {
+        std::thread::spawn(move || {
+            let result = editor_bridge::bridge().jump_to_line(&file, line, ctx);
+            handle.update(move |s, _| {
+                apply_show_line_commit(s, line, result, ring_reshown);
+            });
+        });
+    } else {
+        // Headless scenes: no AppHandle — bridge on this thread is fine.
+        if let Some(notice) = interactions::show_line(&mut s.ix, editor_bridge::bridge(), ctx) {
+            let notice = decorate_show_line_notice(notice, ring_reshown);
+            s.ix.jump_notice = Some(notice.clone());
+            s.set_notice(notice);
+        }
     }
 }
 
 pub(crate) fn action_back_from_jump(s: &mut State) {
     let ctx = jump_ctx(s);
-    if let Some(notice) = interactions::back_from_jump(&mut s.ix, editor_bridge::bridge(), ctx) {
+    if let Some(handle) = portrait_app() {
+        let Some((file, range, ctx, was)) = interactions::back_jump_snapshot(&s.ix, ctx) else {
+            return;
+        };
+        std::thread::spawn(move || {
+            let result = editor_bridge::bridge().restore_selection(&file, range, ctx);
+            handle.update(move |s, _| {
+                let notice = interactions::commit_back_from_jump(&mut s.ix, was, result);
+                s.set_notice(notice);
+            });
+        });
+    } else if let Some(notice) =
+        interactions::back_from_jump(&mut s.ix, editor_bridge::bridge(), ctx)
+    {
         s.set_notice(notice);
     }
 }
@@ -533,14 +595,90 @@ pub(crate) fn action_dismiss_or_decline(s: &mut State) {
     s.clear_notice();
 }
 
+/// If the Allow/Undo worker panics before `commit_*`, re-enable the buttons.
+struct EditFlightResetGuard {
+    handle: AppHandle<State>,
+    armed: bool,
+}
+
+impl Drop for EditFlightResetGuard {
+    fn drop(&mut self) {
+        if !self.armed {
+            return;
+        }
+        let handle = self.handle.clone();
+        handle.update(|s, _| {
+            interactions::clear_edit_flight(&mut s.ix);
+        });
+    }
+}
+
 pub(crate) fn action_allow_edit(s: &mut State) {
-    if let Some(note) = interactions::allow_edit(&mut s.ix, editor_bridge::bridge()) {
+    let ctx = jump_ctx(s);
+    if let Some(handle) = portrait_app() {
+        let Some(proposal) = interactions::begin_allow(&mut s.ix) else {
+            return;
+        };
+        std::thread::spawn(move || {
+            let mut guard = EditFlightResetGuard {
+                handle: handle.clone(),
+                armed: true,
+            };
+            let result = match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                editor_bridge::bridge().apply_edit(&proposal, ctx)
+            })) {
+                Ok(r) => r,
+                Err(_) => Err(editor_bridge::APPLY_PANIC.into()),
+            };
+            handle.update(move |s, _| {
+                if let Some(note) = interactions::commit_allow_edit(&mut s.ix, proposal, result) {
+                    s.set_notice(note);
+                } else {
+                    // Applied card is enough — clear any leftover strip.
+                    s.clear_notice();
+                }
+            });
+            guard.armed = false;
+        });
+    } else if let Some(note) =
+        interactions::allow_edit(&mut s.ix, editor_bridge::bridge(), ctx)
+    {
         s.set_notice(note);
+    } else {
+        // Applied success clears the strip; unavailable Allow is a no-op.
+        if matches!(s.ix.open, Some(OpenCard::Applied { .. })) {
+            s.clear_notice();
+        }
     }
 }
 
 pub(crate) fn action_undo_applied(s: &mut State) {
-    if let Some(note) = interactions::undo_applied(&mut s.ix, editor_bridge::bridge()) {
+    let ctx = jump_ctx(s);
+    if let Some(handle) = portrait_app() {
+        if !interactions::begin_undo(&mut s.ix) {
+            return;
+        }
+        std::thread::spawn(move || {
+            let mut guard = EditFlightResetGuard {
+                handle: handle.clone(),
+                armed: true,
+            };
+            let result = match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                editor_bridge::bridge().undo_last_apply(ctx)
+            })) {
+                Ok(r) => r,
+                Err(_) => Err(editor_bridge::UNDO_PANIC.into()),
+            };
+            handle.update(move |s, _| {
+                if let Some(note) = interactions::commit_undo_applied(&mut s.ix, result) {
+                    s.set_notice(note);
+                }
+            });
+            guard.armed = false;
+        });
+    } else if let Some(note) =
+        interactions::undo_applied(&mut s.ix, editor_bridge::bridge(), ctx)
+    {
         s.set_notice(note);
     }
 }
@@ -950,8 +1088,9 @@ fn thread_panel(s: &State, dark: bool) -> El {
         );
     }
 
-    // Push the open card to the bottom of the thread so the composer sits tight under it
-    // (mock portrait stills pack card→composer with little empty gap).
+    // Push the open card to the bottom of the thread so the composer sits tight under it.
+    // Applied fidelity snaps at content height (356pt) so this grow collapses — a taller
+    // snap left a ~22pt blank band above the short Applied card.
     if s.ix.open.is_some() || vm.open_sherpa.is_some() || s.notice.is_some() {
         thread = thread.child(el().grow(1.0).min_h(0.0));
     }
@@ -1019,24 +1158,44 @@ fn action_chip_with_key(
     filled: bool,
     on_press: impl Fn(&mut State) + 'static,
 ) -> El {
+    action_chip_with_key_enabled(label, key, dark, filled, true, on_press)
+}
+
+fn action_chip_with_key_enabled(
+    label: &str,
+    key: Option<&str>,
+    dark: bool,
+    filled: bool,
+    enabled: bool,
+    on_press: impl Fn(&mut State) + 'static,
+) -> El {
     let t = theme::get(dark);
     // Allow = filled primary (t1 on bg). Other actions = quiet text buttons.
-    let fg = if filled { t.bg } else { t.t2 };
+    let fg = if !enabled {
+        t.t3
+    } else if filled {
+        t.bg
+    } else {
+        t.t2
+    };
     let mut row_el = row().gap(0.0).center_y().child(text(label).font(ty::META).color(fg));
     if let Some(k) = key {
-        row_el = row_el.child(kbd_chip_on(k, dark, filled));
+        row_el = row_el.child(kbd_chip_on(k, dark, filled && enabled));
     }
     let chip = if filled {
         // Match mock `.p-allow` height (26).
-        el().h(26.0).px(9.0).radius(6.0).fill(t.t1)
+        el().h(26.0)
+            .px(9.0)
+            .radius(6.0)
+            .fill(if enabled { t.t1 } else { t.hair2 })
     } else {
         el().h(24.0).px(6.0).radius(5.0)
     };
-    chip.role("button")
-        .label(label)
-        .focusable(true)
-        .on_press(on_press)
-        .child(row_el)
+    let mut chip = chip.role("button").label(label).focusable(enabled).child(row_el);
+    if enabled {
+        chip = chip.on_press(on_press);
+    }
+    chip
 }
 
 fn tag_chip(label: &str, dark: bool) -> El {
@@ -1251,24 +1410,27 @@ fn open_card_panel(s: &State, card: &OpenCard, dark: bool) -> El {
                         ),
                 )
                 .child(diff_box(&proposal.before, &proposal.after, dark))
-                .child(
+                .child({
+                    let allow_on = interactions::allow_is_available(&s.ix);
                     row()
                         .w_full()
                         .h(24.0)
                         .gap(4.0)
                         .center_y()
-                        .child(action_chip_with_key(
+                        .child(action_chip_with_key_enabled(
                             "Allow",
                             Some("⌘↵"),
                             dark,
                             true,
+                            allow_on,
                             action_allow_edit,
                         ))
-                        .child(action_chip_with_key(
+                        .child(action_chip_with_key_enabled(
                             "Decline",
                             Some("esc"),
                             dark,
                             false,
+                            allow_on,
                             action_dismiss_or_decline,
                         ))
                         .child(el().grow(1.0))
@@ -1282,8 +1444,8 @@ fn open_card_panel(s: &State, card: &OpenCard, dark: bool) -> El {
                                 .focusable(true)
                                 .on_press(action_show_line)
                                 .child(text("Show line").font(ty::META).color(t.t2)),
-                        ),
-                );
+                        )
+                });
             if let Some(notice) = s.ix.jump_notice.as_deref() {
                 let color = if editor_bridge::notice_needs_accessibility(notice) {
                     t.you
@@ -1296,22 +1458,53 @@ fn open_card_panel(s: &State, card: &OpenCard, dark: bool) -> El {
                 open_col = open_col.child(muted_line(note, t.t3));
             }
         }
-        OpenCard::Applied { line, note, .. } => {
+        OpenCard::Applied { line, file, note } => {
+            let undo_on = interactions::undo_is_available(&s.ix);
             open_col = open_col
                 .child(
-                    text(format!("Applied to line {line}"))
-                        .font(ty::META)
-                        .color(t.t1),
+                    row()
+                        .w_full()
+                        .gap(8.0)
+                        .center_y()
+                        .h(20.0)
+                        .child(text("Sherpa").font(ty::META).color(t.sherpa))
+                        .child(tag_chip("Applied", dark))
+                        .child(
+                            text(format!("{file}:{line}"))
+                                .font(ty::MONO)
+                                .color(t.sherpa),
+                        ),
                 )
-                .child(muted_line(note, t.t3))
-                .child(action_chip("Undo", dark, action_undo_applied));
+                .child(text(note.as_str()).font(ty::BODY).color(t.t1))
+                .child(
+                    // Match mock `.p-acts` margin-top (8) — open_col gap is 6 elsewhere.
+                    row()
+                        .w_full()
+                        .h(24.0)
+                        .mt(2.0)
+                        .gap(4.0)
+                        .center_y()
+                        .ml(-6.0)
+                        .child(action_chip_enabled(
+                            "Undo",
+                            dark,
+                            undo_on,
+                            action_undo_applied,
+                        )),
+                );
         }
     }
 
+    // Applied: +4pt bottom pad packs the top hairline up to the mock (~y=198), matching
+    // mock `.p-open` depth without tuning the fidelity rect to the real capture.
+    let (pt, pb) = match card {
+        OpenCard::Applied { .. } => (9.0, 12.0),
+        _ => (9.0, 11.0),
+    };
     el().w_full()
         .px(14.0)
-        .pt(9.0)
-        .pb(11.0)
+        .pt(pt)
+        .pb(pb)
         .border_sides([1.0, 0.0, 0.0, 0.0], t.hair)
         .fill(t.hover)
         .child(open_col)
@@ -1540,6 +1733,23 @@ pub fn scene_edit_request(s: &mut State) {
         before: "if s1 <> s2 then b1".into(),
         after: "if s1 <> s2 then compare s1 s2".into(),
     });
+}
+
+/// Headless `--scene applied` still: drive real Allow → Applied via a recording bridge.
+pub fn scene_applied(s: &mut State) {
+    scene_edit_request(s);
+    s.last_editor_pid = Some(4242);
+    s.paused = false;
+    static SCENE_BRIDGE: std::sync::OnceLock<editor_bridge::RecordingEditorBridge> =
+        std::sync::OnceLock::new();
+    let bridge = SCENE_BRIDGE.get_or_init(|| {
+        editor_bridge::RecordingEditorBridge::new(1)
+            .with_open_file("day07.ml")
+            .with_line(8, "if s1 <> s2 then b1")
+    });
+    editor_bridge::set_bridge_override(Some(bridge));
+    action_allow_edit(s);
+    s.notice = None;
 }
 
 /// Headless `--scene show-line` still: drive real `action_show_line` via a recording bridge.

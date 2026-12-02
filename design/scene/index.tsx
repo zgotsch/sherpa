@@ -40,10 +40,10 @@ function Mark({ k }: { k: string }) {
   )
 }
 
-type Mode = 'default' | 'edit' | 'listening' | 'show'
+type Mode = 'default' | 'edit' | 'applied' | 'listening' | 'show'
 function Portrait({ mode = 'default' }: { mode?: Mode }) {
   const earlier = R2_HISTORY.slice(0, -1)
-  const shown = mode === 'edit' ? [R2_HISTORY[3], R2_HISTORY[4]] : earlier.slice(-3)
+  const shown = mode === 'edit' || mode === 'applied' ? [R2_HISTORY[3], R2_HISTORY[4]] : earlier.slice(-3)
   const hidden = earlier.length - shown.length
   const state = mode === 'listening' ? 'listening' : 'watching'
   const label = STATES.find((x) => x.k === state)!.label
@@ -61,8 +61,8 @@ function Portrait({ mode = 'default' }: { mode?: Mode }) {
           {shown.map((e) => (
             <div key={e.id} className="p-row" data-who={e.who}><span className="p-who">{e.who === 'you' ? 'You' : 'Sherpa'}</span><span className="p-etext">{e.text}</span></div>
           ))}
-          {mode === 'edit' && <div className="p-row" data-who="you"><span className="p-who">You</span><span className="p-etext">Can you fix that?</span></div>}
-          <div className="p-open" data-story={mode === 'edit' ? '9' : '4,5'}>
+          {(mode === 'edit' || mode === 'applied') && <div className="p-row" data-who="you"><span className="p-who">You</span><span className="p-etext">Can you fix that?</span></div>}
+          <div className="p-open" data-story={mode === 'edit' || mode === 'applied' ? '9' : '4,5'}>
             {mode === 'edit' ? (
               <>
                 <div className="p-meta"><span className="p-who p-who-s">Sherpa</span><span className="p-tag" data-story="9">Edit request</span><span className="p-ref">{R2_LATEST.ref}</span></div>
@@ -75,6 +75,14 @@ function Portrait({ mode = 'default' }: { mode?: Mode }) {
                   <button className="p-allow">Allow<Kbd k="⌘↵" /></button>
                   <button className="p-act">Decline<Kbd k="esc" /></button>
                   <button className="p-act p-right">Show line</button>
+                </div>
+              </>
+            ) : mode === 'applied' ? (
+              <>
+                <div className="p-meta"><span className="p-who p-who-s">Sherpa</span><span className="p-tag" data-story="9">Applied</span><span className="p-ref">{R2_LATEST.ref}</span></div>
+                <p className="p-body" data-story="9">Applied to line 8</p>
+                <div className="p-acts" data-story="9">
+                  <button className="p-act">Undo</button>
                 </div>
               </>
             ) : (
@@ -236,6 +244,7 @@ export default function R3() {
       <section id="portrait" data-still="portrait"><Stage {...mk('dark')} width={420} height={430}>{() => <><Portrait /><Legend /></>}</Stage></section>
       <section id="portrait-light" data-still="portrait-light"><Stage {...mk('light')} width={420} height={430}>{() => <><Portrait /><Legend /></>}</Stage></section>
       <section id="portrait-edit" data-still="portrait-edit"><Stage {...mk('dark')} width={420} height={488}>{() => <><Portrait mode="edit" /><Legend /></>}</Stage></section>
+      <section id="portrait-applied" data-still="portrait-applied"><Stage {...mk('dark')} width={420} height={430}>{() => <><Portrait mode="applied" /><Legend /></>}</Stage></section>
       <section id="portrait-listening" data-still="portrait-listening"><Stage {...mk('dark')} width={420} height={430}>{() => <><Portrait mode="listening" /><Legend /></>}</Stage></section>
       <section id="portrait-show" data-still="portrait-show"><Stage {...mk('dark')} width={420} height={460}>{() => <><Portrait mode="show" /><Legend /></>}</Stage></section>
       <section id="ring" data-still="ring"><Stage {...mk('dark')} width={900} height={376}>{() => <><Ring /><Legend /></>}</Stage></section>
