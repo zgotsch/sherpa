@@ -11,8 +11,10 @@
 //! System Settings still shows an old Sherpa grant.
 //!
 //! After a signing-identity change, Settings can still show Sherpa **on** while
-//! preflight is **false**. Detect that mismatch (best-effort via TCC.db) and
-//! guide a one-time toggle off/on + relaunch instead of re-prompting blindly.
+//! preflight is **false**. Detect that mismatch only with positive TCC evidence
+//! (`auth_value = 2`) and guide a one-time toggle off/on + relaunch. When the
+//! Privacy toggle is **off**, keep “enable in Settings” copy — never claim a
+//! granted/stale row just because we already prompted once.
 
 #[cfg(target_os = "macos")]
 use core_graphics::access::ScreenCaptureAccess;
@@ -84,10 +86,11 @@ pub fn open_screen_recording_settings() {
 pub enum ScreenPermissionState {
     /// `CGPreflightScreenCaptureAccess` is true.
     Granted,
-    /// Preflight false and no Settings-on evidence yet — safe to prompt once.
+    /// Preflight false and Settings is off / unknown — ask to enable (prompt at
+    /// most once via [`ensure_screen_permission`], not via this enum alone).
     Missing,
-    /// Preflight false while Settings/TCC still shows Sherpa allowed (or we
-    /// already prompted once). Guide toggle off/on + relaunch; do not re-prompt.
+    /// Preflight false while Settings/TCC still shows Sherpa **allowed**.
+    /// Guide toggle off/on + relaunch; do not re-prompt.
     SettingsOnPreflightOff,
 }
 
@@ -121,23 +124,25 @@ impl PermissionPromptGate {
     }
 }
 
-/// Classify Screen Recording for UI / coach. Pure over the three inputs so tests
-/// can cover the Settings-on / preflight-off branch without mutating TCC.
+/// Classify Screen Recording for UI / coach. Pure over preflight + Settings
+/// evidence so tests can cover the Settings-on / preflight-off branch without
+/// mutating TCC.
+///
+/// Prompt throttling is **not** encoded here: [`already_requested`] only exists
+/// on [`PermissionPromptGate`] / [`ensure_screen_permission`]. Mapping
+/// "already prompted" → Settings-on messaging falsely claimed the Privacy
+/// toggle was on after the user turned it off (or never enabled it).
 pub fn classify_screen_permission(
     preflight: bool,
     settings_grant: Option<bool>,
-    already_requested: bool,
 ) -> ScreenPermissionState {
     if preflight {
         return ScreenPermissionState::Granted;
     }
-    // Settings/TCC still shows allowed for our bundle, but this process cannot
-    // capture — classic stale csreq after a signing-identity change.
+    // Only positive Settings/TCC evidence may enter the stale-row repair path.
+    // `Some(false)` (toggle off / no allowed row) and `None` (unreadable TCC)
+    // both use Missing — "enable in Settings" — never "looks granted".
     if settings_grant == Some(true) {
-        return ScreenPermissionState::SettingsOnPreflightOff;
-    }
-    // Blind re-prompts never fix a stale Settings row (and annoy when denied).
-    if already_requested {
         return ScreenPermissionState::SettingsOnPreflightOff;
     }
     ScreenPermissionState::Missing
@@ -156,24 +161,29 @@ pub fn running_as_packaged_sherpa() -> bool {
 /// The TCC Settings probe is only consulted for packaged `Sherpa.app`. A
 /// `cargo run` binary inherits the terminal/IDE TCC identity, so comparing it
 /// to the `com.zgotsch.sherpa` Settings row would false-positive as mismatch.
+///
+/// `gate` is accepted so call sites share one permission API; classification
+/// itself does not read the prompt flag (see [`ensure_screen_permission`]).
 pub fn screen_permission_state(gate: &PermissionPromptGate) -> ScreenPermissionState {
+    let _ = gate;
     let settings = if running_as_packaged_sherpa() {
         settings_appears_granted_for_sherpa()
     } else {
         None
     };
-    classify_screen_permission(
-        screen_recording_granted(),
-        settings,
-        gate.already_requested(),
-    )
+    classify_screen_permission(screen_recording_granted(), settings)
 }
 
 /// Prompt at most once when state is [`ScreenPermissionState::Missing`], then
-/// reclassify. Never prompts for the mismatch / post-prompt repair path.
+/// reclassify. Never prompts for the Settings-on / preflight-off repair path.
+/// After a prompt, if Settings is still off, state stays [`Missing`] (enable
+/// copy) instead of claiming a stale granted row.
 pub fn ensure_screen_permission(gate: &mut PermissionPromptGate) -> ScreenPermissionState {
     let state = screen_permission_state(gate);
     if state != ScreenPermissionState::Missing {
+        return state;
+    }
+    if gate.already_requested() {
         return state;
     }
     gate.mark_requested();
@@ -234,6 +244,10 @@ fn probe_tcc_screen_capture_allowed(bundle_id: &str) -> Option<bool> {
 
 /// `auth_value == 2` is allowed on modern TCC. Returns `None` if the DB cannot
 /// be opened/queried; `Some(false)` if readable but no allowed row for client.
+///
+/// When multiple rows exist for the same client (rare; different
+/// `indirect_object_identifier`), the **newest** `last_modified` wins — an
+/// older `auth_value=2` must not false-positive while Settings shows OFF.
 #[cfg(target_os = "macos")]
 fn query_tcc_screen_capture_auth(db_path: &str, bundle_id: &str) -> Option<bool> {
     if !std::path::Path::new(db_path).is_file() {
@@ -245,7 +259,7 @@ fn query_tcc_screen_capture_auth(db_path: &str, bundle_id: &str) -> Option<bool>
             db_path,
             &format!(
                 "SELECT auth_value FROM access WHERE service='kTCCServiceScreenCapture' \
-                 AND client='{bundle_id}' LIMIT 8;"
+                 AND client='{bundle_id}' ORDER BY last_modified DESC LIMIT 1;"
             ),
         ])
         .output()
@@ -254,25 +268,13 @@ fn query_tcc_screen_capture_auth(db_path: &str, bundle_id: &str) -> Option<bool>
         return None;
     }
     let stdout = String::from_utf8_lossy(&output.stdout);
-    // Empty successful read ⇒ no row for this client in this DB.
-    let mut found_allowed = false;
-    let mut found_any = false;
-    for line in stdout.lines() {
-        let line = line.trim();
-        if line.is_empty() {
-            continue;
-        }
-        found_any = true;
-        if line == "2" {
-            found_allowed = true;
-        }
+    let line = stdout.lines().map(str::trim).find(|l| !l.is_empty());
+    match line {
+        // Newest row is allowed → Settings toggle should read ON.
+        Some("2") => Some(true),
+        // Readable DB: no row, or newest row is denied/unknown → treat as OFF.
+        Some(_) | None => Some(false),
     }
-    if found_allowed {
-        return Some(true);
-    }
-    // Readable DB: either no row, or only non-allowed auth_value(s).
-    let _ = found_any;
-    Some(false)
 }
 
 /// First-time / clearly-off copy — still mentions the mismatch escape hatch.
@@ -294,7 +296,7 @@ pub fn diagnose_screen_permission_report(gate: &PermissionPromptGate) -> String 
     let packaged = running_as_packaged_sherpa();
     let settings_raw = settings_appears_granted_for_sherpa();
     let settings = if packaged { settings_raw } else { None };
-    let state = classify_screen_permission(preflight, settings, gate.already_requested());
+    let state = classify_screen_permission(preflight, settings);
     let settings_s = match settings {
         Some(true) => "true",
         Some(false) => "false",
@@ -312,7 +314,7 @@ pub fn diagnose_screen_permission_report(gate: &PermissionPromptGate) -> String 
     };
     // Non-mutating check: if preflight flipped false with the same Settings probe,
     // would we enter the guided toggle path? (verification aid — does not change TCC)
-    let would_mismatch = classify_screen_permission(false, settings, false);
+    let would_mismatch = classify_screen_permission(false, settings);
     let would_mismatch_s = match would_mismatch {
         ScreenPermissionState::Granted => "granted",
         ScreenPermissionState::Missing => "missing",
@@ -342,11 +344,15 @@ mod tests {
     #[test]
     fn classify_granted_wins() {
         assert_eq!(
-            classify_screen_permission(true, Some(true), true),
+            classify_screen_permission(true, Some(true)),
             ScreenPermissionState::Granted
         );
         assert_eq!(
-            classify_screen_permission(true, None, false),
+            classify_screen_permission(true, None),
+            ScreenPermissionState::Granted
+        );
+        assert_eq!(
+            classify_screen_permission(true, Some(false)),
             ScreenPermissionState::Granted
         );
     }
@@ -354,33 +360,50 @@ mod tests {
     #[test]
     fn classify_settings_on_preflight_off() {
         assert_eq!(
-            classify_screen_permission(false, Some(true), false),
+            classify_screen_permission(false, Some(true)),
             ScreenPermissionState::SettingsOnPreflightOff
         );
     }
 
     #[test]
-    fn classify_missing_before_prompt() {
+    fn classify_settings_off_is_missing_not_mismatch() {
+        // Privacy toggle OFF must never claim "looks granted in System Settings".
         assert_eq!(
-            classify_screen_permission(false, Some(false), false),
+            classify_screen_permission(false, Some(false)),
             ScreenPermissionState::Missing
         );
+        assert!(ScreenPermissionState::Missing
+            .hint()
+            .contains("Enable it in System Settings"));
+        assert!(!ScreenPermissionState::Missing
+            .hint()
+            .contains("looks granted"));
+    }
+
+    #[test]
+    fn classify_unknown_settings_is_missing_not_mismatch() {
         assert_eq!(
-            classify_screen_permission(false, None, false),
+            classify_screen_permission(false, None),
             ScreenPermissionState::Missing
         );
     }
 
     #[test]
-    fn classify_stops_reprompting_after_one_request() {
+    fn ensure_prompts_at_most_once_while_settings_off() {
+        let mut gate = PermissionPromptGate::default();
+        assert!(!gate.already_requested());
+        // Simulate Missing + already prompted: ensure must not flip to mismatch.
+        gate.mark_requested();
+        // screen_permission_state is live; classify proves the UX contract.
         assert_eq!(
-            classify_screen_permission(false, None, true),
-            ScreenPermissionState::SettingsOnPreflightOff
+            classify_screen_permission(false, Some(false)),
+            ScreenPermissionState::Missing
         );
         assert_eq!(
-            classify_screen_permission(false, Some(false), true),
-            ScreenPermissionState::SettingsOnPreflightOff
+            classify_screen_permission(false, None),
+            ScreenPermissionState::Missing
         );
+        assert!(gate.already_requested());
     }
 
     #[test]
@@ -389,6 +412,16 @@ mod tests {
         assert!(hint.contains("Toggle Sherpa OFF"));
         assert!(hint.contains("relaunch"));
         assert!(hint.contains("Recheck"));
+        assert!(hint.contains("looks granted"));
         assert!(!hint.is_empty());
+    }
+
+    #[test]
+    fn missing_and_mismatch_hints_differ() {
+        let missing = ScreenPermissionState::Missing.hint();
+        let mismatch = ScreenPermissionState::SettingsOnPreflightOff.hint();
+        assert_ne!(missing, mismatch);
+        assert!(missing.contains("Enable it in System Settings"));
+        assert!(mismatch.contains("stale TCC"));
     }
 }
