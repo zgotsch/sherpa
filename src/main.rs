@@ -64,11 +64,7 @@ fn main() {
         let gate = capture::PermissionPromptGate::default();
         print!("{}", capture::diagnose_screen_permission_report(&gate));
         let state = capture::screen_permission_state(&gate);
-        std::process::exit(match state {
-            capture::ScreenPermissionState::Granted => 0,
-            capture::ScreenPermissionState::Missing => 1,
-            capture::ScreenPermissionState::SettingsOnPreflightOff => 2,
-        });
+        std::process::exit(capture::diagnose_exit_code(state));
     }
 
     // Local dogfood: load gitignored `.env` (never logged). Keychain still preferred.

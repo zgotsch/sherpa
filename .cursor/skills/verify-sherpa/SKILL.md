@@ -98,8 +98,8 @@ See [`features/README.md`](features/README.md). Keep the map honest via `/mainta
 | Knob | Default | Test mode |
 | --- | --- | --- |
 | `SHERPA_TEST_MODE` | off | `1` → disposable tray + Keychain names |
-| `SHERPA_TRAY_ID` | `com.zgotsch.sherpa` | override or auto `…test.<pid>` |
-| `SHERPA_KEYCHAIN_SERVICE` | `com.zgotsch.sherpa` | override or auto `…test.<pid>` |
+| `SHERPA_TRAY_ID` | ignored unless test mode | override or auto `…test.<pid>` (test mode only) |
+| `SHERPA_KEYCHAIN_SERVICE` | ignored unless test mode | override or auto `…test.<pid>` (test mode only) |
 | `SHERPA_PI_DURABLE_PORT` / `URL` | `8787` | use ephemeral port |
 | `SHERPA_PI_DURABLE_DATA` | `harness/pi-durable/data` | temp dir per run |
 

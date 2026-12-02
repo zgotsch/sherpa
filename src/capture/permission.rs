@@ -290,6 +290,15 @@ but this Sherpa process still can't capture (stale TCC row after a signing chang
 3) Fully quit Sherpa and relaunch (mise run app). 4) Tap Recheck — \
 do not keep dismissing the system prompt.";
 
+/// Exit codes for `--diagnose-screen-permission` (production CLI contract).
+pub fn diagnose_exit_code(state: ScreenPermissionState) -> i32 {
+    match state {
+        ScreenPermissionState::Granted => 0,
+        ScreenPermissionState::Missing => 1,
+        ScreenPermissionState::SettingsOnPreflightOff => 2,
+    }
+}
+
 /// Multi-line diagnose dump for `--diagnose-screen-permission`.
 pub fn diagnose_screen_permission_report(gate: &PermissionPromptGate) -> String {
     let preflight = screen_recording_granted();
@@ -449,16 +458,12 @@ mod tests {
 
     #[test]
     fn diagnose_exit_code_mapping() {
-        // Documents `--diagnose-screen-permission` exit codes in main.rs.
-        let code = |state: ScreenPermissionState| -> i32 {
-            match state {
-                ScreenPermissionState::Granted => 0,
-                ScreenPermissionState::Missing => 1,
-                ScreenPermissionState::SettingsOnPreflightOff => 2,
-            }
-        };
-        assert_eq!(code(ScreenPermissionState::Granted), 0);
-        assert_eq!(code(ScreenPermissionState::Missing), 1);
-        assert_eq!(code(ScreenPermissionState::SettingsOnPreflightOff), 2);
+        // Exercises the production helper used by `--diagnose-screen-permission`.
+        assert_eq!(diagnose_exit_code(ScreenPermissionState::Granted), 0);
+        assert_eq!(diagnose_exit_code(ScreenPermissionState::Missing), 1);
+        assert_eq!(
+            diagnose_exit_code(ScreenPermissionState::SettingsOnPreflightOff),
+            2
+        );
     }
 }
