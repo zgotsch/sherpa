@@ -68,10 +68,10 @@ impl DecisionsRequest {
         let mode = crate::prefs::coach_mode();
         let mode_line = match mode {
             crate::prefs::CoachMode::Teaching => {
-                "Coach mode: Teaching — explain briefly as you go; still prefer silence in flow."
+                "Mode: Teaching — more why when it matters; stay quiet in flow. Peer tone only — never invent a hint to tutor."
             }
             crate::prefs::CoachMode::Reference => {
-                "Coach mode: Reference — answer when asked or clearly blocked; stay quieter otherwise."
+                "Mode: Reference — short pointers when asked or clearly blocked; quieter otherwise. Peer tone only."
             }
         };
         let meta = format!("{meta} {mode_line}");
@@ -94,17 +94,16 @@ impl DecisionsRequest {
             questions: vec![
                 DecisionQuestion::Predicate {
                     name: "worth_commenting".into(),
-                    instructions: "Sherpa is pairing as a calm coach. Is this a moment worth a short \
-                        spoken comment (new file/focus, stuck on an error, exploring unfamiliar \
-                        code)? Prefer silence during rapid typing or flow."
+                    instructions: "Sherpa is a principal engineer pairing as a peer. Is this \
+                        worth a short comment (focus change, error, unfamiliar code) — or stay \
+                        silent in flow? Never invent a hint for the sake of teaching."
                         .into(),
                 },
                 DecisionQuestion::Predicate {
                     name: "worth_highlighting".into(),
-                    instructions: "Should the companion briefly highlight a region of this \
-                        window (error text, suspicious diff hunk, confusing control flow) to \
-                        draw the engineer's eye? Prefer no highlight during flow or when \
-                        nothing specific stands out."
+                    instructions: "Should Sherpa briefly highlight a region of this window \
+                        (error text, suspicious diff hunk, confusing control flow)? Prefer no \
+                        highlight during flow or when nothing specific stands out. No tutoring."
                         .into(),
                 },
                 DecisionQuestion::Choice {

@@ -67,7 +67,7 @@ mise run verify-headless
 
 Agents: use project skill `.cursor/skills/verify-sherpa/` (feature map + doctor/drive/cleanup).
 For parallel runs set `SHERPA_TEST_MODE=1` plus ephemeral `SHERPA_PI_DURABLE_PORT` / `SHERPA_PI_DURABLE_DATA`.
-`SHERPA_TRAY_ID` / `SHERPA_KEYCHAIN_SERVICE` apply **only** when `SHERPA_TEST_MODE` is on.
+`SHERPA_TRAY_ID` / `SHERPA_KEYCHAIN_SERVICE` / `SHERPA_SETTINGS_PATH` apply **only** when `SHERPA_TEST_MODE` is on.
 
 ## Allowlist (bundle IDs)
 

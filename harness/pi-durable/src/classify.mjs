@@ -13,7 +13,7 @@ export function speakGateContext(appLabel, windowTitle, image) {
   const state = {
     app: appLabel,
     window_title: windowTitle ?? null,
-    role: "pair_coach",
+    role: "sherpa_peer",
   };
   return {
     state,
@@ -22,16 +22,16 @@ export function speakGateContext(appLabel, windowTitle, image) {
       worth_commenting: {
         type: "bool",
         instructions:
-          "Sherpa is pairing as a calm coach. Is this a moment worth a short spoken comment (new file/focus, stuck on an error, exploring unfamiliar code)? Prefer silence during rapid typing or flow.",
+          "Sherpa is a principal engineer pairing as a peer. Is this worth a short comment (focus change, error, unfamiliar code) — or stay silent in flow? Never invent a hint for the sake of teaching.",
         criteria: {
-          true: "Worth a short spoken pair-coach comment",
+          true: "Worth a short peer comment",
           false: "Stay quiet; flow or nothing useful to say",
         },
       },
       worth_highlighting: {
         type: "bool",
         instructions:
-          "Should the companion briefly highlight a region of this window (error text, suspicious diff hunk, confusing control flow)? Prefer no highlight during flow or when nothing specific stands out.",
+          "Should Sherpa briefly highlight a region of this window (error text, suspicious diff hunk, confusing control flow)? Prefer no highlight during flow or when nothing specific stands out. No tutoring.",
         criteria: {
           true: "Highlight a specific on-screen region",
           false: "No highlight",

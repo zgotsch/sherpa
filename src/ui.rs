@@ -204,7 +204,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
             "Capture blocked by TCC · no images leave until Screen Recording is on"
         }
         PrivacyStatus::PermissionMismatch => {
-            "Settings on, preflight off · toggle Sherpa off/on, relaunch, then Recheck"
+            "Screen Recording needs a reset · toggle Sherpa off/on, relaunch, then Recheck"
         }
         PrivacyStatus::Paused => "Paused · no capture, network, speech, or comments",
         PrivacyStatus::Idle => "Outside allowlist · no capture, no network",

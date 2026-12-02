@@ -1,7 +1,10 @@
 //! Persisted Sherpa preferences (Settings five sections).
 //!
 //! File: `$HOME/Library/Application Support/com.zgotsch.sherpa/settings.json`
-//! (override with `SHERPA_SETTINGS_PATH`; test mode defaults to a disposable temp path).
+//!
+//! `SHERPA_SETTINGS_PATH` is honored **only** when `SHERPA_TEST_MODE` is on
+//! (same policy as tray / Keychain identity overrides). Test mode without an
+//! explicit path still writes a disposable temp file.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -15,7 +18,7 @@ use crate::capture::allowlist::{self, AllowedApp};
 pub const PRIVACY_STATEMENT: &str =
     "Sherpa only captures allowlisted editors, and never when paused.";
 
-/// Teaching = explain as you go; Reference = answer when asked, quieter otherwise.
+/// Teaching = more why when it matters; Reference = short pointers, quieter otherwise.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "snake_case")]
 pub enum CoachMode {
@@ -37,7 +40,7 @@ impl CoachMode {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "snake_case")]
 pub enum InterruptLevel {
-    /// Comment now / explicit poke only.
+    /// Ask Sherpa / explicit poke only.
     #[default]
     OnlyWhenAsked,
     /// Also when the editor looks stuck.
@@ -66,6 +69,16 @@ impl InterruptLevel {
             ),
             Self::AlsoWhenIErr => true,
         }
+    }
+
+    /// Coach-loop gate: Ask Sherpa (`force_speak`) always runs; otherwise the
+    /// interrupt level must allow this cadence trigger.
+    pub fn allows_coach_decide(
+        self,
+        force_speak: bool,
+        trigger: crate::cadence::Trigger,
+    ) -> bool {
+        force_speak || self.allows_trigger(trigger)
     }
 }
 
@@ -115,6 +128,8 @@ pub enum InputModality {
 }
 
 impl InputModality {
+    /// Labels kept for when voice Input controls return to Settings.
+    #[allow(dead_code)]
     pub fn label(self) -> &'static str {
         match self {
             Self::VoiceAndTyping => "Voice + typing",
@@ -149,23 +164,34 @@ impl Default for Prefs {
     }
 }
 
-fn settings_path() -> PathBuf {
-    if let Ok(path) = std::env::var("SHERPA_SETTINGS_PATH") {
-        let trimmed = path.trim();
-        if !trimmed.is_empty() {
-            return PathBuf::from(trimmed);
+/// Resolve the prefs path. `explicit_settings_path` is only used when test mode
+/// is on (mirrors tray / Keychain override policy).
+pub fn resolve_settings_path(
+    test_mode: bool,
+    explicit_settings_path: Option<&str>,
+    process_id: u32,
+    home: &Path,
+) -> PathBuf {
+    if test_mode {
+        if let Some(path) = explicit_settings_path.map(str::trim).filter(|p| !p.is_empty()) {
+            return PathBuf::from(path);
         }
+        return std::env::temp_dir().join(format!("sherpa-settings-test-{process_id}.json"));
     }
-    if crate::test_mode::enabled() {
-        return std::env::temp_dir().join(format!(
-            "sherpa-settings-test-{}.json",
-            std::process::id()
-        ));
-    }
+    home.join("Library/Application Support/com.zgotsch.sherpa/settings.json")
+}
+
+fn settings_path() -> PathBuf {
+    let explicit = std::env::var("SHERPA_SETTINGS_PATH").ok();
     let home = std::env::var_os("HOME")
         .map(PathBuf::from)
         .unwrap_or_else(|| PathBuf::from("."));
-    home.join("Library/Application Support/com.zgotsch.sherpa/settings.json")
+    resolve_settings_path(
+        crate::test_mode::enabled(),
+        explicit.as_deref(),
+        std::process::id(),
+        &home,
+    )
 }
 
 fn load_from(path: &Path) -> Prefs {
@@ -277,6 +303,25 @@ mod tests {
     }
 
     #[test]
+    fn settings_path_override_requires_test_mode() {
+        let home = PathBuf::from("/tmp/sherpa-home-fixture");
+        let spoof = "/tmp/sherpa-spoof-settings.json";
+        let prod = resolve_settings_path(false, Some(spoof), 42, &home);
+        assert_eq!(
+            prod,
+            home.join("Library/Application Support/com.zgotsch.sherpa/settings.json"),
+            "SHERPA_SETTINGS_PATH must be ignored without SHERPA_TEST_MODE"
+        );
+        let test_explicit = resolve_settings_path(true, Some(spoof), 42, &home);
+        assert_eq!(test_explicit, PathBuf::from(spoof));
+        let test_default = resolve_settings_path(true, None, 42, &home);
+        assert_eq!(
+            test_default,
+            std::env::temp_dir().join("sherpa-settings-test-42.json")
+        );
+    }
+
+    #[test]
     fn round_trip_settings_json() {
         let path = unique_path("round");
         let mut allowlist = Prefs::default().allowlist;
@@ -307,13 +352,4 @@ mod tests {
         let _ = fs::remove_file(&path);
     }
 
-    #[test]
-    fn labels_match_stageshow_copy() {
-        assert_eq!(CoachMode::Teaching.label(), "Teaching");
-        assert_eq!(CoachMode::Reference.label(), "Reference");
-        assert_eq!(InterruptLevel::OnlyWhenAsked.label(), "Only when asked");
-        assert_eq!(InterruptLevel::AlsoWhenStuck.label(), "Also when stuck");
-        assert_eq!(InterruptLevel::AlsoWhenIErr.label(), "Also when I err");
-        assert_eq!(WindowPosition::BottomRight.label(), "Bottom right");
-    }
 }

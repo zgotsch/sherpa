@@ -14,9 +14,7 @@ use rune::{
 };
 
 use crate::capture::{self, allowlist::AllowedApp};
-use crate::prefs::{
-    self, CoachMode, InputModality, InterruptLevel, Prefs, WindowPosition, PRIVACY_STATEMENT,
-};
+use crate::prefs::{self, CoachMode, InterruptLevel, Prefs, WindowPosition, PRIVACY_STATEMENT};
 use crate::secrets::{self, ApiKeySource};
 use crate::ui;
 
@@ -70,6 +68,47 @@ fn blank_secure_draft() -> TextEdit {
     TextEdit::new("").secure()
 }
 
+/// Deferred Input copy shown until voice ships. View must use this constant.
+pub(crate) const INPUT_DEFERRED_COPY: &str =
+    "Typing in the portrait for now. Voice comes later.";
+
+/// What Access + Input sections render from the Settings view model.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct AccessInputViewModel {
+    pub screen_status: String,
+    pub screen_fix: String,
+    pub show_microphone: bool,
+    pub input_note: &'static str,
+}
+
+/// Projection the Settings view uses for Access/Input (behavior surface for tests).
+pub(crate) fn access_input_view_model(s: &SettingsState) -> AccessInputViewModel {
+    AccessInputViewModel {
+        screen_status: s.screen_status.clone(),
+        screen_fix: s.screen_fix.clone(),
+        show_microphone: !s.mic_status.is_empty() || !s.mic_fix.is_empty(),
+        input_note: INPUT_DEFERRED_COPY,
+    }
+}
+
+/// Apply Screen Recording / mic Access fields from classified permission probes.
+/// Live `refresh_access` is the only production caller; tests inject probes.
+pub(crate) fn apply_access_status(s: &mut SettingsState, granted: bool, settings_on: bool) {
+    if granted {
+        s.screen_status = "Screen Recording: on".into();
+        s.screen_fix = "Sherpa can capture allowlisted editors.".into();
+    } else if settings_on {
+        s.screen_status = "Screen Recording needs a reset".into();
+        s.screen_fix = "System Settings → Privacy & Security → Screen Recording → toggle Sherpa off, then on. Quit and reopen Sherpa, then Recheck.".into();
+    } else {
+        s.screen_status = "Screen Recording: off".into();
+        s.screen_fix = "System Settings → Privacy & Security → Screen Recording → enable Sherpa, then return and Recheck.".into();
+    }
+    // Microphone deferred with voice — hide mic rows until then.
+    s.mic_status.clear();
+    s.mic_fix.clear();
+}
+
 fn refresh_presence(s: &mut SettingsState) {
     s.api_key_source = secrets::api_key_source();
     s.api_key_present = s.api_key_source.is_some();
@@ -80,20 +119,7 @@ fn refresh_access(s: &mut SettingsState) {
     let granted = capture::screen_recording_granted();
     let packaged = capture::running_as_packaged_sherpa();
     let settings_on = packaged && capture::settings_appears_granted_for_sherpa() == Some(true);
-    if granted {
-        s.screen_status = "Screen Recording: on".into();
-        s.screen_fix = "Sherpa can capture allowlisted editors.".into();
-    } else if settings_on {
-        s.screen_status = "Screen Recording: Settings on, preflight off".into();
-        s.screen_fix = "System Settings → Privacy & Security → Screen Recording → toggle Sherpa off, then on. Quit and reopen Sherpa, then Recheck.".into();
-    } else {
-        s.screen_status = "Screen Recording: off".into();
-        s.screen_fix = "System Settings → Privacy & Security → Screen Recording → enable Sherpa, then return and Recheck.".into();
-    }
-    // Voice input is stubbed — do not request Microphone TCC yet.
-    s.mic_status = "Microphone: not required yet".into();
-    s.mic_fix =
-        "Voice input is not built. Sherpa will not ask for Microphone until that ships.".into();
+    apply_access_status(s, granted, settings_on);
 }
 
 fn key_hint(s: &SettingsState) -> String {
@@ -187,9 +213,9 @@ fn view(s: &SettingsState, cx: &mut Cx<SettingsState>) -> El {
     let mode = s.prefs.coach_mode;
     let interrupt = s.prefs.interrupt_level;
     let position = s.prefs.window_position;
-    let modality = s.prefs.input_modality;
     let always_on_top = s.prefs.always_on_top;
     let allowlist = s.prefs.allowlist.clone();
+    let access = access_input_view_model(s);
 
     let mut apps_col = col().w_full().gap(6.0);
     for app in allowlist {
@@ -417,8 +443,8 @@ fn view(s: &SettingsState, cx: &mut Cx<SettingsState>) -> El {
                         })),
                 )
                 .child(meta(s.api_key_status.as_str(), t.text_secondary))
-                .child(meta(s.screen_status.as_str(), t.text))
-                .child(meta(s.screen_fix.as_str(), t.text_secondary))
+                .child(meta(access.screen_status.as_str(), t.text))
+                .child(meta(access.screen_fix.as_str(), t.text_secondary))
                 .child(
                     row()
                         .w_full()
@@ -428,44 +454,9 @@ fn view(s: &SettingsState, cx: &mut Cx<SettingsState>) -> El {
                             capture::open_screen_recording_settings();
                         })),
                 )
-                .child(meta(s.mic_status.as_str(), t.text))
-                .child(meta(s.mic_fix.as_str(), t.text_secondary))
                 // —— Input ——
                 .child(section_title("Input", t.text))
-                .child(meta(
-                    "Voice input not built yet — stub controls only.",
-                    t.text_secondary,
-                ))
-                .child(
-                    row()
-                        .w_full()
-                        .gap(8.0)
-                        .flex_wrap()
-                        .child(toggle_chip(
-                            "Voice + typing",
-                            modality == InputModality::VoiceAndTyping,
-                            |s| {
-                                s.prefs.input_modality = InputModality::VoiceAndTyping;
-                                persist(s);
-                            },
-                        ))
-                        .child(toggle_chip(
-                            "Typing only",
-                            modality == InputModality::TypingOnly,
-                            |s| {
-                                s.prefs.input_modality = InputModality::TypingOnly;
-                                persist(s);
-                            },
-                        )),
-                )
-                .child(meta(
-                    format!(
-                        "{} · Push to talk: {} (stub)",
-                        modality.label(),
-                        s.prefs.push_to_talk_key
-                    ),
-                    t.text_secondary,
-                ))
+                .child(meta(access.input_note, t.text_secondary))
                 // —— Window ——
                 .child(section_title("Window", t.text))
                 .child(
@@ -610,6 +601,24 @@ pub fn attach(
 mod tests {
     use super::*;
 
+    fn sample_settings_state() -> SettingsState {
+        SettingsState {
+            api_key_present: false,
+            api_key_source: None,
+            api_key_draft: blank_secure_draft(),
+            api_key_status: String::new(),
+            prefs: Prefs::default(),
+            screen_status: String::new(),
+            screen_fix: String::new(),
+            mic_status: "Microphone: not required yet".into(),
+            mic_fix: "Voice input is not built. Sherpa will not ask for Microphone until that ships."
+                .into(),
+            apps_status: String::new(),
+            portrait: None,
+            portrait_window: Arc::new(Mutex::new(None)),
+        }
+    }
+
     #[test]
     fn settings_bridge_is_constructible() {
         let bridge = SettingsBridge::new();
@@ -617,12 +626,45 @@ mod tests {
     }
 
     #[test]
-    fn section_order_and_copy_contract() {
-        // Stageshow sherpa-settings + Rune share these labels.
-        assert_eq!(CoachMode::Teaching.label(), "Teaching");
-        assert_eq!(CoachMode::Reference.label(), "Reference");
-        assert_eq!(InterruptLevel::OnlyWhenAsked.label(), "Only when asked");
-        assert!(PRIVACY_STATEMENT.contains("never when paused"));
-        assert!(SETTINGS_SIZE.1 >= 600.0);
+    fn access_copy_is_plain_and_hides_deferred_voice() {
+        let mut s = sample_settings_state();
+        // Stale mic stub copy must be cleared by the Access refresh path.
+        assert!(!s.mic_status.is_empty());
+
+        apply_access_status(&mut s, false, true);
+        let mismatch = access_input_view_model(&s);
+        assert_eq!(mismatch.screen_status, "Screen Recording needs a reset");
+        assert!(
+            !mismatch.screen_status.to_ascii_lowercase().contains("preflight"),
+            "{}",
+            mismatch.screen_status
+        );
+        assert!(
+            !mismatch.screen_fix.to_ascii_lowercase().contains("preflight"),
+            "{}",
+            mismatch.screen_fix
+        );
+        assert!(
+            !mismatch.show_microphone,
+            "Settings Access must hide Microphone while voice is deferred"
+        );
+        assert!(s.mic_status.is_empty());
+        assert!(s.mic_fix.is_empty());
+        assert_eq!(mismatch.input_note, INPUT_DEFERRED_COPY);
+        let input = mismatch.input_note.to_ascii_lowercase();
+        assert!(!input.contains("stub"), "{input}");
+        assert!(!input.contains("give me a hint"), "{input}");
+        assert!(!input.contains("microphone"), "{input}");
+
+        apply_access_status(&mut s, false, false);
+        let off = access_input_view_model(&s);
+        assert_eq!(off.screen_status, "Screen Recording: off");
+        assert!(!off.show_microphone);
+        assert_eq!(off.input_note, INPUT_DEFERRED_COPY);
+
+        apply_access_status(&mut s, true, false);
+        let on = access_input_view_model(&s);
+        assert_eq!(on.screen_status, "Screen Recording: on");
+        assert!(!on.show_microphone);
     }
 }

@@ -169,7 +169,7 @@ export default function SherpaSettings() {
               </section>
               <section className="ss-section ss-section--quiet">
                 <Text className="ss-h">Input</Text>
-                <Bar w="72%" h={7} r={3.5} tone={1} />
+                <Text className="ss-meta">Typing for now · voice later</Text>
               </section>
             </div>
 

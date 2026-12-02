@@ -154,6 +154,28 @@ pub fn attempt_outbound_turn(
     }
 }
 
+/// Coach-loop step after cadence yields a trigger: consult interrupt level, then
+/// optionally run the outbound capture + classifier path.
+///
+/// Returns `None` when interrupt suppresses the turn (no capture, no network).
+/// Ask Sherpa / `force_speak` always proceeds.
+pub fn continue_after_cadence_trigger(
+    force_speak: bool,
+    interrupt: crate::prefs::InterruptLevel,
+    trigger: crate::cadence::Trigger,
+    is_paused: &dyn Fn() -> bool,
+    allowlisted: bool,
+    backend: &dyn CaptureBackend,
+    decide: &DecideFn<'_>,
+) -> Option<OutboundTurnOutcome> {
+    if !interrupt.allows_coach_decide(force_speak, trigger) {
+        return None;
+    }
+    Some(attempt_outbound_turn(
+        is_paused, allowlisted, backend, decide,
+    ))
+}
+
 const POLL_EVERY: Duration = Duration::from_secs(2);
 const PERMISSION_BACKOFF: Duration = Duration::from_secs(90);
 const TRANSIENT_ERROR_BACKOFF: Duration = Duration::from_secs(60);
@@ -294,11 +316,13 @@ fn run_loop(
         let Some(trigger) = trigger else {
             continue;
         };
-        // Interrupt level (Settings → Coach) gates proactive cadence; Comment now always runs.
-        if !force_speak && !crate::prefs::interrupt_level().allows_trigger(trigger) {
+        eprintln!("sherpa: cadence trigger={trigger:?} force_speak={force_speak}");
+
+        let interrupt = crate::prefs::interrupt_level();
+        // Cheap interrupt short-circuit before API-key / Sending UI work.
+        if !interrupt.allows_coach_decide(force_speak, trigger) {
             continue;
         }
-        eprintln!("sherpa: cadence trigger={trigger:?} force_speak={force_speak}");
 
         let Some(api_key) = secrets::resolve_api_key() else {
             // Visible failure: Watching + idle Sherpa card looked "broken" when the key was
@@ -338,7 +362,19 @@ fn run_loop(
             )
         };
 
-        match attempt_outbound_turn(&is_paused, true, &backend, &decide) {
+        let Some(outbound) = continue_after_cadence_trigger(
+            force_speak,
+            interrupt,
+            trigger,
+            &is_paused,
+            true,
+            &backend,
+            &decide,
+        ) else {
+            continue;
+        };
+
+        match outbound {
             OutboundTurnOutcome::BlockedByPrivacyGate => {
                 requeue_force_speak_after_capture_failure(&flags, force_speak);
                 attention.clear();
@@ -713,6 +749,96 @@ mod tests {
         ));
         assert_eq!(backend.captures.load(Ordering::SeqCst), 0);
         assert_eq!(brain.calls.load(Ordering::SeqCst), 0);
+    }
+
+    fn run_after_trigger(
+        force_speak: bool,
+        interrupt: crate::prefs::InterruptLevel,
+        trigger: crate::cadence::Trigger,
+        backend: &CountingCapture,
+        brain: &CountingBrain,
+    ) -> Option<OutboundTurnOutcome> {
+        let is_paused = || false;
+        let decide = |frame: &CaptureFrame| {
+            brain.calls.fetch_add(1, Ordering::SeqCst);
+            if let Ok(mut slot) = brain.last_force.lock() {
+                *slot = Some(force_speak);
+            }
+            let _ = frame;
+            Ok((
+                SpeakDecision::Skip {
+                    reason: "test-classifier".into(),
+                    highlight: false,
+                },
+                None::<CoachReply>,
+            ))
+        };
+        continue_after_cadence_trigger(
+            force_speak,
+            interrupt,
+            trigger,
+            &is_paused,
+            true,
+            backend,
+            &decide,
+        )
+    }
+
+    #[test]
+    fn coach_loop_honors_interrupt_level_unless_force_speak() {
+        use crate::cadence::Trigger;
+        use crate::prefs::InterruptLevel;
+
+        let backend = CountingCapture {
+            paused: false,
+            front: Some(zed_front()),
+            frame: Some(tiny_frame()),
+            captures: AtomicUsize::new(0),
+        };
+        let brain = CountingBrain::new();
+
+        // Proactive trigger under Only when asked → no capture, no classifier.
+        let suppressed = run_after_trigger(
+            false,
+            InterruptLevel::OnlyWhenAsked,
+            Trigger::IdleAfterErrorHint,
+            &backend,
+            &brain,
+        );
+        assert!(
+            suppressed.is_none(),
+            "interrupt must suppress outbound before capture/classifier"
+        );
+        assert_eq!(backend.captures.load(Ordering::SeqCst), 0);
+        assert_eq!(brain.calls.load(Ordering::SeqCst), 0);
+
+        // Same trigger with Ask Sherpa / force_speak → capture + classifier run.
+        let forced = run_after_trigger(
+            true,
+            InterruptLevel::OnlyWhenAsked,
+            Trigger::IdleAfterErrorHint,
+            &backend,
+            &brain,
+        );
+        assert!(matches!(forced, Some(OutboundTurnOutcome::Decided { .. })));
+        assert_eq!(backend.captures.load(Ordering::SeqCst), 1);
+        assert_eq!(brain.calls.load(Ordering::SeqCst), 1);
+        assert_eq!(
+            *brain.last_force.lock().unwrap_or_else(|e| e.into_inner()),
+            Some(true)
+        );
+
+        // Broader interrupt allows a proactive focus trigger without force_speak.
+        let allowed = run_after_trigger(
+            false,
+            InterruptLevel::AlsoWhenIErr,
+            Trigger::FocusEnteredAllowlist,
+            &backend,
+            &brain,
+        );
+        assert!(matches!(allowed, Some(OutboundTurnOutcome::Decided { .. })));
+        assert_eq!(backend.captures.load(Ordering::SeqCst), 2);
+        assert_eq!(brain.calls.load(Ordering::SeqCst), 2);
     }
 
     #[test]

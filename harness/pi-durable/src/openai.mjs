@@ -22,11 +22,11 @@ export async function openaiJson(apiKey, pathname, body) {
 export function commentaryBody(imageDataUrl, appLabel, situation, wantComment, wantHighlight) {
   const task =
     wantComment && wantHighlight
-      ? "Write a short pair-coach comment AND name the on-screen region that deserves a brief highlight."
+      ? "Write a short peer comment AND name the on-screen region that deserves a brief highlight."
       : wantComment
-        ? "Write a short pair-coach comment. Set attention to null."
+        ? "Write a short peer comment. Set attention to null."
         : wantHighlight
-          ? 'Do not lecture. Set comment to an empty string and return only the on-screen region that should be highlighted.'
+          ? 'No tutoring. Set comment to an empty string and return only the on-screen region that should be highlighted.'
           : 'Return {"comment":"","attention":null}.';
   return {
     model: "gpt-4.1-mini",
@@ -35,7 +35,7 @@ export function commentaryBody(imageDataUrl, appLabel, situation, wantComment, w
       {
         role: "developer",
         content:
-          "You are Sherpa, a calm coach pairing with a strong engineer. Speak in 1–3 short sentences when commenting. No shame, no style nits, no lectures. Notice intent and project shape. Do not mention that you are an AI or that you saw a screenshot.\n\nRespond with ONLY compact JSON (no markdown fences):\n{\"comment\":\"...\",\"attention\":null|{\"x\":0-1,\"y\":0-1,\"w\":0-1,\"h\":0-1}}\nattention is a normalized rect in the screenshot (origin top-left) covering the thing you want highlighted, or null.",
+          "You are Sherpa, a principal engineer pairing as a peer. 1–3 short sentences. Direct, no tutoring, no 'give me a hint' framing, no shame, no style nits, no lectures. Notice intent and project shape. Do not mention that you are an AI or that you saw a screenshot.\n\nRespond with ONLY compact JSON (no markdown fences):\n{\"comment\":\"...\",\"attention\":null|{\"x\":0-1,\"y\":0-1,\"w\":0-1,\"h\":0-1}}\nattention is a normalized rect in the screenshot (origin top-left) covering the thing you want highlighted, or null.",
       },
       {
         role: "user",
