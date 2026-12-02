@@ -458,15 +458,29 @@ fn refresh_api_key_presence(s: &mut State) {
 }
 
 fn action_chip(label: &str, dark: bool, on_press: impl Fn(&mut State) + 'static) -> El {
+    action_chip_enabled(label, dark, true, on_press)
+}
+
+fn action_chip_enabled(
+    label: &str,
+    dark: bool,
+    enabled: bool,
+    on_press: impl Fn(&mut State) + 'static,
+) -> El {
     let t = theme::get(dark);
-    el().h(24.0)
+    let fg = if enabled { t.t2 } else { t.t3 };
+    let mut chip = el()
+        .h(24.0)
         .px(6.0)
         .radius(5.0)
         .role("button")
         .label(label)
-        .focusable(true)
-        .on_press(on_press)
-        .child(text(label).font(ty::META).color(t.t2))
+        .focusable(enabled)
+        .child(text(label).font(ty::META).color(fg));
+    if enabled {
+        chip = chip.on_press(on_press);
+    }
+    chip
 }
 
 fn sync_privacy_from_toggles(s: &mut State) {
@@ -582,11 +596,11 @@ pub(crate) fn action_dismiss_or_decline(s: &mut State) {
 }
 
 pub(crate) fn action_allow_edit(s: &mut State) {
-    let Some(proposal) = interactions::allow_proposal(&s.ix) else {
-        return;
-    };
     let ctx = jump_ctx(s);
     if let Some(handle) = portrait_app() {
+        let Some(proposal) = interactions::begin_allow(&mut s.ix) else {
+            return;
+        };
         std::thread::spawn(move || {
             let result = editor_bridge::bridge().apply_edit(&proposal, ctx);
             handle.update(move |s, _| {
@@ -603,16 +617,19 @@ pub(crate) fn action_allow_edit(s: &mut State) {
     {
         s.set_notice(note);
     } else {
-        s.clear_notice();
+        // Applied success clears the strip; unavailable Allow is a no-op.
+        if matches!(s.ix.open, Some(OpenCard::Applied { .. })) {
+            s.clear_notice();
+        }
     }
 }
 
 pub(crate) fn action_undo_applied(s: &mut State) {
-    if !interactions::undo_is_available(&s.ix) {
-        return;
-    }
     let ctx = jump_ctx(s);
     if let Some(handle) = portrait_app() {
+        if !interactions::begin_undo(&mut s.ix) {
+            return;
+        }
         std::thread::spawn(move || {
             let result = editor_bridge::bridge().undo_last_apply(ctx);
             handle.update(move |s, _| {
@@ -1033,8 +1050,9 @@ fn thread_panel(s: &State, dark: bool) -> El {
         );
     }
 
-    // Push the open card to the bottom of the thread so the composer sits tight under it
-    // (mock portrait stills pack card→composer with little empty gap).
+    // Push the open card to the bottom of the thread so the composer sits tight under it.
+    // Applied fidelity snaps at content height (356pt) so this grow collapses — a taller
+    // snap left a ~22pt blank band above the short Applied card.
     if s.ix.open.is_some() || vm.open_sherpa.is_some() || s.notice.is_some() {
         thread = thread.child(el().grow(1.0).min_h(0.0));
     }
@@ -1102,24 +1120,44 @@ fn action_chip_with_key(
     filled: bool,
     on_press: impl Fn(&mut State) + 'static,
 ) -> El {
+    action_chip_with_key_enabled(label, key, dark, filled, true, on_press)
+}
+
+fn action_chip_with_key_enabled(
+    label: &str,
+    key: Option<&str>,
+    dark: bool,
+    filled: bool,
+    enabled: bool,
+    on_press: impl Fn(&mut State) + 'static,
+) -> El {
     let t = theme::get(dark);
     // Allow = filled primary (t1 on bg). Other actions = quiet text buttons.
-    let fg = if filled { t.bg } else { t.t2 };
+    let fg = if !enabled {
+        t.t3
+    } else if filled {
+        t.bg
+    } else {
+        t.t2
+    };
     let mut row_el = row().gap(0.0).center_y().child(text(label).font(ty::META).color(fg));
     if let Some(k) = key {
-        row_el = row_el.child(kbd_chip_on(k, dark, filled));
+        row_el = row_el.child(kbd_chip_on(k, dark, filled && enabled));
     }
     let chip = if filled {
         // Match mock `.p-allow` height (26).
-        el().h(26.0).px(9.0).radius(6.0).fill(t.t1)
+        el().h(26.0)
+            .px(9.0)
+            .radius(6.0)
+            .fill(if enabled { t.t1 } else { t.hair2 })
     } else {
         el().h(24.0).px(6.0).radius(5.0)
     };
-    chip.role("button")
-        .label(label)
-        .focusable(true)
-        .on_press(on_press)
-        .child(row_el)
+    let mut chip = chip.role("button").label(label).focusable(enabled).child(row_el);
+    if enabled {
+        chip = chip.on_press(on_press);
+    }
+    chip
 }
 
 fn tag_chip(label: &str, dark: bool) -> El {
@@ -1334,24 +1372,27 @@ fn open_card_panel(s: &State, card: &OpenCard, dark: bool) -> El {
                         ),
                 )
                 .child(diff_box(&proposal.before, &proposal.after, dark))
-                .child(
+                .child({
+                    let allow_on = interactions::allow_is_available(&s.ix);
                     row()
                         .w_full()
                         .h(24.0)
                         .gap(4.0)
                         .center_y()
-                        .child(action_chip_with_key(
+                        .child(action_chip_with_key_enabled(
                             "Allow",
                             Some("⌘↵"),
                             dark,
                             true,
+                            allow_on,
                             action_allow_edit,
                         ))
-                        .child(action_chip_with_key(
+                        .child(action_chip_with_key_enabled(
                             "Decline",
                             Some("esc"),
                             dark,
                             false,
+                            allow_on,
                             action_dismiss_or_decline,
                         ))
                         .child(el().grow(1.0))
@@ -1365,8 +1406,8 @@ fn open_card_panel(s: &State, card: &OpenCard, dark: bool) -> El {
                                 .focusable(true)
                                 .on_press(action_show_line)
                                 .child(text("Show line").font(ty::META).color(t.t2)),
-                        ),
-                );
+                        )
+                });
             if let Some(notice) = s.ix.jump_notice.as_deref() {
                 let color = if editor_bridge::notice_needs_accessibility(notice) {
                     t.you
@@ -1380,6 +1421,7 @@ fn open_card_panel(s: &State, card: &OpenCard, dark: bool) -> El {
             }
         }
         OpenCard::Applied { line, file, note } => {
+            let undo_on = interactions::undo_is_available(&s.ix);
             open_col = open_col
                 .child(
                     row()
@@ -1397,20 +1439,33 @@ fn open_card_panel(s: &State, card: &OpenCard, dark: bool) -> El {
                 )
                 .child(text(note.as_str()).font(ty::BODY).color(t.t1))
                 .child(
+                    // Match mock `.p-acts` margin-top (8) — open_col gap is 6 elsewhere.
                     row()
                         .w_full()
                         .h(24.0)
+                        .mt(2.0)
                         .gap(4.0)
                         .center_y()
-                        .child(action_chip("Undo", dark, action_undo_applied)),
+                        .ml(-6.0)
+                        .child(action_chip_enabled(
+                            "Undo",
+                            dark,
+                            undo_on,
+                            action_undo_applied,
+                        )),
                 );
         }
     }
 
+    // Applied: tighter bottom pad so the card doesn't leave a blank band above composer.
+    let (pt, pb) = match card {
+        OpenCard::Applied { .. } => (9.0, 8.0),
+        _ => (9.0, 11.0),
+    };
     el().w_full()
         .px(14.0)
-        .pt(9.0)
-        .pb(11.0)
+        .pt(pt)
+        .pb(pb)
         .border_sides([1.0, 0.0, 0.0, 0.0], t.hair)
         .fill(t.hover)
         .child(open_col)

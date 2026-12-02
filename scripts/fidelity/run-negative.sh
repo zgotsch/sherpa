@@ -112,11 +112,23 @@ if coach_src.exists() and replies_mock.exists():
 applied_mock = Path("design/stills/r3/windows/portrait-applied.png")
 if applied_mock.exists():
     notice = np.asarray(Image.open(applied_mock).convert("RGB")).copy()
-    # metrics applied.notice_gap: [14, 292, 340, 28] pt → @2×
-    x0, y0, w, h = 14 * 2, 292 * 2, 340 * 2, 28 * 2
+    # metrics applied.notice_gap: [14, 297, 340, 8] pt → @2×
+    x0, y0, w, h = 14 * 2, 297 * 2, 340 * 2, 8 * 2
     notice[y0 : y0 + h, x0 : x0 + w] = (200, 200, 210)
     Image.fromarray(notice).save(out / "applied-extra-notice.png")
     print("wrote applied-extra-notice.png")
+
+    # 8) 22pt blank shift above the Applied card — card_pack require_ink must reject.
+    shifted = np.asarray(Image.open(applied_mock).convert("RGB")).copy()
+    H = shifted.shape[0]
+    shift_px = 22 * 2
+    band_y = 200 * 2  # just above Applied card head
+    if band_y + shift_px < H:
+        shifted[band_y + shift_px :, :] = shifted[band_y : H - shift_px, :]
+        # Flat hover-like blank where the card head used to be.
+        shifted[band_y : band_y + shift_px, :] = (25, 25, 26)
+        Image.fromarray(shifted).save(out / "applied-blank-shift.png")
+        print("wrote applied-blank-shift.png")
 
 print("wrote negative fixtures under", out)
 PY
@@ -162,6 +174,9 @@ if [[ -f "$out/coach-legacy-as-real.png" ]]; then
 fi
 if [[ -f "$out/applied-extra-notice.png" ]]; then
   run_one applied-extra-notice "$out/applied-extra-notice.png" applied "$mock_applied" || fail=1
+fi
+if [[ -f "$out/applied-blank-shift.png" ]]; then
+  run_one applied-blank-shift "$out/applied-blank-shift.png" applied "$mock_applied" || fail=1
 fi
 
 # Every element erasure from metrics must FAIL the gate.

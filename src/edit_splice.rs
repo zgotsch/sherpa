@@ -1,8 +1,48 @@
 //! Pure buffer splice math for Allow / Undo.
 //!
 //! No AX, no UI — unit-tested targeting, UTF-8-safe slices, and verify-after-write.
+//! AX selected-text ranges use UTF-16 code units; helpers here convert at the boundary.
 
 use crate::editor_bridge::{BUFFER_MISMATCH, UNDO_BUFFER_CHANGED};
+
+/// UTF-16 code-unit length (AX / NSString indexing).
+pub fn utf16_len(s: &str) -> usize {
+    s.chars().map(char::len_utf16).sum()
+}
+
+/// Convert a UTF-8 byte offset into a UTF-16 code-unit offset.
+///
+/// `byte_off` past the end clamps to `s.len()`. Offsets that land mid-codepoint
+/// are floored to the containing character start via `floor_char_boundary`.
+pub fn utf8_to_utf16_offset(s: &str, byte_off: usize) -> usize {
+    let byte_off = floor_char_boundary(s, byte_off.min(s.len()));
+    utf16_len(&s[..byte_off])
+}
+
+/// Convert a UTF-16 code-unit offset into a UTF-8 byte offset.
+///
+/// Offsets past the end clamp to `s.len()`. A UTF-16 offset that lands on a
+/// trailing surrogate of a scalar is advanced to after that scalar.
+pub fn utf16_to_utf8_offset(s: &str, utf16_off: usize) -> usize {
+    let mut units = 0usize;
+    for (i, c) in s.char_indices() {
+        if units >= utf16_off {
+            return i;
+        }
+        units = units.saturating_add(c.len_utf16());
+    }
+    s.len()
+}
+
+fn floor_char_boundary(s: &str, mut i: usize) -> usize {
+    if i >= s.len() {
+        return s.len();
+    }
+    while i > 0 && !s.is_char_boundary(i) {
+        i -= 1;
+    }
+    i
+}
 
 /// Why a proposed `before` cannot be applied on a line.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -51,7 +91,14 @@ pub fn token_bounded_spans(hay: &str, needle: &str) -> Vec<(usize, usize)> {
             if before_ok && after_ok {
                 out.push((start, end));
             }
-            from = start + 1;
+            // Advance by the first char's byte length — never `start + 1`, which
+            // panics mid-multibyte on the next `hay[from..]` slice.
+            let step = hay[start..]
+                .chars()
+                .next()
+                .map(char::len_utf8)
+                .unwrap_or(1);
+            from = start + step;
             continue;
         }
         break;
@@ -212,6 +259,65 @@ mod tests {
     #[test]
     fn empty_needle_refused() {
         assert_eq!(resolve_replace_span("abc", ""), Err(TargetError::Empty));
+    }
+
+    #[test]
+    fn multibyte_token_bounded_no_panic() {
+        // Advancing by one byte after matching "é" would panic on the next find.
+        // Leading "é1" is not token-bounded (ident byte after); trailing "é" is unique.
+        assert_eq!(
+            resolve_replace_span("é1 + é", "é"),
+            Ok(("é1 + ".len(), "é1 + é".len()))
+        );
+        assert_eq!(
+            resolve_replace_span("pré é fin", "é"),
+            Ok(("pré ".len(), "pré é".len()))
+        );
+        // Two free-standing é → ambiguous, still no panic.
+        assert_eq!(
+            resolve_replace_span("é + é", "é"),
+            Err(TargetError::Ambiguous)
+        );
+    }
+
+    #[test]
+    fn utf16_offsets_accent_emdash_emoji() {
+        // é: 2 UTF-8 bytes, 1 UTF-16 unit.
+        let accent = "xéy";
+        assert_eq!(utf16_len("é"), 1);
+        assert_eq!(utf8_to_utf16_offset(accent, "x".len()), 1);
+        assert_eq!(utf8_to_utf16_offset(accent, "xé".len()), 2);
+        assert_eq!(utf16_to_utf8_offset(accent, 1), "x".len());
+        assert_eq!(utf16_to_utf8_offset(accent, 2), "xé".len());
+
+        // Em dash — : 3 UTF-8 bytes, 1 UTF-16 unit.
+        let dash = "a—b";
+        assert_eq!(utf16_len("—"), 1);
+        assert_eq!(utf8_to_utf16_offset(dash, "a".len()), 1);
+        assert_eq!(utf8_to_utf16_offset(dash, "a—".len()), 2);
+        assert_eq!(utf16_to_utf8_offset(dash, 1), "a".len());
+        assert_eq!(&dash[utf16_to_utf8_offset(dash, 1)..utf16_to_utf8_offset(dash, 2)], "—");
+
+        // Emoji 😀: 4 UTF-8 bytes, 2 UTF-16 surrogates.
+        let emoji = "a😀b";
+        assert_eq!(utf16_len("😀"), 2);
+        assert_eq!(utf8_to_utf16_offset(emoji, "a".len()), 1);
+        assert_eq!(utf8_to_utf16_offset(emoji, "a😀".len()), 3);
+        assert_eq!(utf16_to_utf8_offset(emoji, 1), "a".len());
+        // Mid-surrogate lands after the emoji scalar.
+        assert_eq!(utf16_to_utf8_offset(emoji, 2), "a😀".len());
+        assert_eq!(utf16_to_utf8_offset(emoji, 3), "a😀".len());
+
+        // Target after emoji prefix — AX range must use UTF-16 units.
+        let before = "😀target";
+        let utf8_start = "😀".len();
+        let u16_start = utf8_to_utf16_offset(before, utf8_start);
+        assert_eq!(u16_start, 2);
+        assert_eq!(utf16_len("target"), 6);
+        assert_eq!(
+            utf16_to_utf8_offset(before, u16_start + utf16_len("target")),
+            before.len()
+        );
     }
 
     #[test]

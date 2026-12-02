@@ -83,6 +83,15 @@ pub enum ListenRelease {
     DemoPreview { heard: String },
 }
 
+/// In-flight Allow / Undo while the bridge runs off the UI thread.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum EditFlight {
+    #[default]
+    Idle,
+    AllowPending,
+    UndoPending,
+}
+
 /// Portrait interaction state layered on the shell.
 #[derive(Debug, Clone, Default)]
 pub struct InteractionState {
@@ -99,6 +108,8 @@ pub struct InteractionState {
     pub last_ring: Option<ScreenRect>,
     /// Transient composer/voice notice (honest “not connected”).
     pub voice_notice: Option<String>,
+    /// Disable Allow/Undo while a bridge write is in flight.
+    pub edit_flight: EditFlight,
 }
 
 impl InteractionState {
@@ -365,6 +376,22 @@ pub fn allow_proposal(state: &InteractionState) -> Option<EditProposal> {
     }
 }
 
+/// True when Allow may be armed (EditRequest open, nothing in flight).
+pub fn allow_is_available(state: &InteractionState) -> bool {
+    matches!(state.open, Some(OpenCard::EditRequest { .. }))
+        && state.edit_flight == EditFlight::Idle
+}
+
+/// Arm Allow and take the proposal. `None` if already in flight or no proposal.
+pub fn begin_allow(state: &mut InteractionState) -> Option<EditProposal> {
+    if !allow_is_available(state) {
+        return None;
+    }
+    let proposal = allow_proposal(state)?;
+    state.edit_flight = EditFlight::AllowPending;
+    Some(proposal)
+}
+
 /// Apply an Allow bridge result. Returns a **banner** notice only on failure /
 /// non-write — success Applied has no strip above the card (card already says it).
 pub fn commit_allow_edit(
@@ -372,6 +399,7 @@ pub fn commit_allow_edit(
     proposal: EditProposal,
     result: Result<editor_bridge::ApplyResult, String>,
 ) -> Option<String> {
+    state.edit_flight = EditFlight::Idle;
     match result {
         Ok(result) if result.applied => {
             let note = format!("Applied to line {}", result.line);
@@ -400,12 +428,15 @@ pub fn allow_edit(
     bridge: &dyn editor_bridge::EditorBridge,
     ctx: JumpContext,
 ) -> Option<String> {
-    let proposal = allow_proposal(state)?;
+    let proposal = begin_allow(state)?;
     let result = bridge.apply_edit(&proposal, ctx);
     commit_allow_edit(state, proposal, result)
 }
 
 pub fn decline_edit(state: &mut InteractionState) -> bool {
+    if state.edit_flight != EditFlight::Idle {
+        return false;
+    }
     if matches!(state.open, Some(OpenCard::EditRequest { .. })) {
         state.open = None;
         true
@@ -416,13 +447,28 @@ pub fn decline_edit(state: &mut InteractionState) -> bool {
 
 pub fn undo_is_available(state: &InteractionState) -> bool {
     matches!(state.open, Some(OpenCard::Applied { .. }))
+        && state.edit_flight == EditFlight::Idle
+}
+
+/// Arm Undo. False if already in flight or no Applied card.
+pub fn begin_undo(state: &mut InteractionState) -> bool {
+    if !undo_is_available(state) {
+        return false;
+    }
+    state.edit_flight = EditFlight::UndoPending;
+    true
 }
 
 pub fn commit_undo_applied(
     state: &mut InteractionState,
     result: Result<(), String>,
 ) -> Option<String> {
-    if !undo_is_available(state) {
+    let was_pending = state.edit_flight == EditFlight::UndoPending;
+    state.edit_flight = EditFlight::Idle;
+    if !was_pending && !matches!(state.open, Some(OpenCard::Applied { .. })) {
+        return None;
+    }
+    if !matches!(state.open, Some(OpenCard::Applied { .. })) {
         return None;
     }
     match result {
@@ -439,7 +485,7 @@ pub fn undo_applied(
     bridge: &dyn editor_bridge::EditorBridge,
     ctx: JumpContext,
 ) -> Option<String> {
-    if !undo_is_available(state) {
+    if !begin_undo(state) {
         return None;
     }
     let result = bridge.undo_last_apply(ctx);
@@ -1096,5 +1142,53 @@ mod tests {
         assert!(SpeakTag::Answer.offers_interrupt_menu());
         assert!(SpeakTag::Nudge.offers_interrupt_menu());
         assert!(!SpeakTag::EditRequest.offers_interrupt_menu());
+    }
+
+    #[test]
+    fn edit_flight_guards_allow_and_undo() {
+        let proposal = EditProposal {
+            file: "day07.ml".into(),
+            line: 8,
+            rationale: "fix".into(),
+            scope: "edits line 8 only".into(),
+            before: "b1".into(),
+            after: "compare".into(),
+        };
+        let mut state = InteractionState {
+            open: Some(OpenCard::EditRequest {
+                proposal: proposal.clone(),
+                allow_note: None,
+            }),
+            ..Default::default()
+        };
+        assert!(allow_is_available(&state));
+        assert!(begin_allow(&mut state).is_some());
+        assert_eq!(state.edit_flight, EditFlight::AllowPending);
+        assert!(!allow_is_available(&state));
+        assert!(begin_allow(&mut state).is_none());
+        assert!(!decline_edit(&mut state));
+        // Commit success → Applied, flight idle.
+        assert!(commit_allow_edit(
+            &mut state,
+            proposal,
+            Ok(editor_bridge::ApplyResult {
+                file: "day07.ml".into(),
+                line: 8,
+                applied: true,
+                note: "Applied to line 8".into(),
+            }),
+        )
+        .is_none());
+        assert_eq!(state.edit_flight, EditFlight::Idle);
+        assert!(matches!(state.open, Some(OpenCard::Applied { .. })));
+        assert!(undo_is_available(&state));
+        assert!(begin_undo(&mut state));
+        assert_eq!(state.edit_flight, EditFlight::UndoPending);
+        assert!(!undo_is_available(&state));
+        assert!(!begin_undo(&mut state));
+        let note = commit_undo_applied(&mut state, Ok(()));
+        assert_eq!(note.as_deref(), Some("Undo applied."));
+        assert_eq!(state.edit_flight, EditFlight::Idle);
+        assert!(state.open.is_none());
     }
 }

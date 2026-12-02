@@ -82,6 +82,9 @@ pub const BUFFER_MISMATCH: &str =
 pub const UNDO_BUFFER_CHANGED: &str =
     "Couldn't undo — the buffer changed since Allow. Nothing was reverted.";
 pub const NOTHING_TO_UNDO: &str = "Nothing to undo — no edit was applied to the buffer.";
+/// Verify-after-write failed and the buffer is no longer identical to the pre-write read.
+pub const UNEXPECTED_EDIT: &str =
+    "Editor changed the buffer, but not to the edit we sent. Check the file before retrying.";
 
 
 fn strip_file_url(document: &str) -> String {

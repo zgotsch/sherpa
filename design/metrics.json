@@ -140,7 +140,7 @@
       ],
       "applied": [
         372,
-        375
+        356
       ]
     },
     "color_roles": {
@@ -957,17 +957,27 @@
         "notice_gap": {
           "rect_pt": [
             14,
-            292,
+            297,
             340,
-            28
+            8
           ],
           "min": 96.0,
           "forbid_ink": true
         },
+        "card_pack": {
+          "rect_pt": [
+            14,
+            210,
+            220,
+            20
+          ],
+          "min": 88.0,
+          "require_ink": true
+        },
         "composer": {
           "rect_pt": [
             10,
-            330,
+            306,
             352,
             40
           ],

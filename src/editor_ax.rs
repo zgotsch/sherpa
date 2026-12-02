@@ -24,7 +24,7 @@ use std::sync::Mutex;
 use crate::edit_splice::{self, EDIT_NOT_KEPT};
 use crate::editor_bridge::{
     ApplyResult, EditProposal, JumpResult, SelectionRange, BUFFER_MISMATCH, FILE_NOT_OPEN,
-    NO_EDITOR, NOTHING_TO_UNDO, UNDO_BUFFER_CHANGED,
+    NO_EDITOR, NOTHING_TO_UNDO, UNDO_BUFFER_CHANGED, UNEXPECTED_EDIT,
 };
 use crate::store::{self, AppliedEditRow};
 
@@ -315,10 +315,12 @@ fn find_text_element(root: CFTypeRef, depth: u32) -> Option<CFTypeRef> {
     None
 }
 
-fn line_index_for_offset(text: &str, offset: usize) -> u32 {
+/// Line number (1-based) for an AX UTF-16 caret offset into `text`.
+fn line_index_for_utf16_offset(text: &str, utf16_offset: usize) -> u32 {
+    let byte_off = edit_splice::utf16_to_utf8_offset(text, utf16_offset);
     let mut line = 1u32;
     for (i, ch) in text.char_indices() {
-        if i >= offset {
+        if i >= byte_off {
             break;
         }
         if ch == '\n' {
@@ -328,7 +330,8 @@ fn line_index_for_offset(text: &str, offset: usize) -> u32 {
     line.max(1)
 }
 
-fn offset_for_line(text: &str, line: u32) -> Option<usize> {
+/// UTF-8 byte offset of the start of a 1-based line.
+fn utf8_offset_for_line(text: &str, line: u32) -> Option<usize> {
     if line == 0 {
         return None;
     }
@@ -345,6 +348,12 @@ fn offset_for_line(text: &str, line: u32) -> Option<usize> {
         }
     }
     None
+}
+
+/// AX UTF-16 caret offset of the start of a 1-based line.
+fn utf16_offset_for_line(text: &str, line: u32) -> Option<usize> {
+    let byte = utf8_offset_for_line(text, line)?;
+    Some(edit_splice::utf8_to_utf16_offset(text, byte))
 }
 
 fn release(el: CFTypeRef) {
@@ -415,16 +424,23 @@ fn focused_or_window_text(app: CFTypeRef, window: CFTypeRef) -> Option<CFTypeRef
     find_text_element(window, 0)
 }
 
-/// Set a collapsed caret. Returns whether scroll-into-view succeeded.
-fn set_collapsed_caret_and_scroll(text_el: CFTypeRef, offset: usize) -> Result<bool, String> {
+/// Set a collapsed caret at a UTF-16 offset. Returns whether scroll-into-view succeeded.
+fn set_collapsed_caret_and_scroll(text_el: CFTypeRef, utf16_offset: usize) -> Result<bool, String> {
     let range = CfRange {
-        location: offset as i64,
+        location: utf16_offset as i64,
         length: 0, // collapsed caret — never a 1-char selection
     };
     let value = make_range_value(range).ok_or_else(|| NO_TEXT_VIEW.to_string())?;
     let ok = set_attr(text_el, "AXSelectedTextRange", value);
     release(value);
     if !ok {
+        return Err(NO_TEXT_VIEW.into());
+    }
+    // Confirm AX kept the UTF-16 caret we asked for (same flaw as ranged replace).
+    let Some(got) = get_range_attr(text_el, "AXSelectedTextRange") else {
+        return Err(NO_TEXT_VIEW.into());
+    };
+    if got.location != range.location || got.length != 0 {
         return Err(NO_TEXT_VIEW.into());
     }
     Ok(scroll_range_into_view(text_el, range))
@@ -495,11 +511,12 @@ pub fn jump_to_line(file: &str, line: u32, pid: i32) -> Result<JumpResult, Strin
             location: 0,
             length: 0,
         });
-        let was_line = line_index_for_offset(&body, was_cf.location.max(0) as usize);
-        let Some(offset) = offset_for_line(&body, line) else {
+        // AX reports UTF-16 units — convert before line math on the UTF-8 body.
+        let was_line = line_index_for_utf16_offset(&body, was_cf.location.max(0) as usize);
+        let Some(utf16_offset) = utf16_offset_for_line(&body, line) else {
             return Err(LINE_OUT_OF_RANGE.into());
         };
-        let scrolled = set_collapsed_caret_and_scroll(text_el, offset)?;
+        let scrolled = set_collapsed_caret_and_scroll(text_el, utf16_offset)?;
         Ok(JumpResult {
             file: file.to_string(),
             line,
@@ -512,6 +529,8 @@ pub fn jump_to_line(file: &str, line: u32, pid: i32) -> Result<JumpResult, Strin
 }
 
 /// Restore a prior selection (Back) with the same file / app verification.
+///
+/// `range` is UTF-16 (as previously read from AX).
 pub fn restore_selection(file: &str, range: SelectionRange, pid: i32) -> Result<(), String> {
     with_matched_text_element(file, pid, |text_el| {
         let cf: CfRange = range.into();
@@ -519,6 +538,12 @@ pub fn restore_selection(file: &str, range: SelectionRange, pid: i32) -> Result<
         let ok = set_attr(text_el, "AXSelectedTextRange", value);
         release(value);
         if !ok {
+            return Err(NO_TEXT_VIEW.into());
+        }
+        let Some(got) = get_range_attr(text_el, "AXSelectedTextRange") else {
+            return Err(NO_TEXT_VIEW.into());
+        };
+        if got.location != cf.location || got.length != cf.length {
             return Err(NO_TEXT_VIEW.into());
         }
         // Same scroll contract as jump — fail honestly if neither path works.
@@ -533,8 +558,8 @@ pub fn restore_selection(file: &str, range: SelectionRange, pid: i32) -> Result<
 
 
 fn line_span(text: &str, line: u32) -> Option<(usize, usize)> {
-    let start = offset_for_line(text, line)?;
-    let end = offset_for_line(text, line.saturating_add(1)).unwrap_or(text.len());
+    let start = utf8_offset_for_line(text, line)?;
+    let end = utf8_offset_for_line(text, line.saturating_add(1)).unwrap_or(text.len());
     // Exclude trailing newline from the editable span.
     let mut end = end;
     if end > start && text.as_bytes().get(end - 1) == Some(&b'\n') {
@@ -544,19 +569,58 @@ fn line_span(text: &str, line: u32) -> Option<(usize, usize)> {
 }
 
 /// Prefer ranged replace; fall back to whole-buffer AXValue.
-fn write_span(text_el: CFTypeRef, start: usize, old_len: usize, new_text: &str) -> bool {
+///
+/// `utf8_start`/`utf8_old_len` are UTF-8 byte offsets into `body` (for string math);
+/// AXSelectedTextRange is set in UTF-16 units. Re-reads the range after set and
+/// aborts (returns false) on mismatch before writing AXSelectedText.
+fn write_span(
+    text_el: CFTypeRef,
+    body: &str,
+    utf8_start: usize,
+    utf8_old_len: usize,
+    new_text: &str,
+) -> bool {
+    let utf16_start = edit_splice::utf8_to_utf16_offset(body, utf8_start);
+    let old_slice = body.get(utf8_start..utf8_start + utf8_old_len).unwrap_or("");
+    let utf16_len = edit_splice::utf16_len(old_slice);
     let range = CfRange {
-        location: start as i64,
-        length: old_len as i64,
+        location: utf16_start as i64,
+        length: utf16_len as i64,
     };
-    if let Some(value) = make_range_value(range) {
-        let range_ok = set_attr(text_el, "AXSelectedTextRange", value);
-        release(value);
-        if range_ok && set_string_attr(text_el, "AXSelectedText", new_text) {
-            return true;
-        }
+    let Some(value) = make_range_value(range) else {
+        return false;
+    };
+    let range_ok = set_attr(text_el, "AXSelectedTextRange", value);
+    release(value);
+    if !range_ok {
+        return false;
     }
-    false
+    let Some(got) = get_range_attr(text_el, "AXSelectedTextRange") else {
+        return false;
+    };
+    if got.location != range.location || got.length != range.length {
+        return false;
+    }
+    set_string_attr(text_el, "AXSelectedText", new_text)
+}
+
+fn verify_span_or_honest(
+    before: &str,
+    verified: &str,
+    utf8_start: usize,
+    utf8_end: usize,
+    expected: &str,
+    unchanged_msg: &str,
+    changed_msg: &str,
+) -> Result<(), String> {
+    if edit_splice::span_eq(verified, utf8_start, utf8_end, expected) {
+        return Ok(());
+    }
+    if verified == before {
+        Err(unchanged_msg.into())
+    } else {
+        Err(changed_msg.into())
+    }
 }
 
 fn write_buffer(text_el: CFTypeRef, body: &str) -> bool {
@@ -584,18 +648,24 @@ pub fn apply_edit(proposal: &EditProposal, pid: i32) -> Result<ApplyResult, Stri
         if !edit_splice::span_eq(&live, abs_start, abs_start + old_len, &proposal.before) {
             return Err(BUFFER_MISMATCH.into());
         }
-        let wrote_range = write_span(text_el, abs_start, old_len, &proposal.after);
+        let wrote_range = write_span(text_el, &live, abs_start, old_len, &proposal.after);
         if !wrote_range && !write_buffer(text_el, &new_body) {
             return Err(NO_TEXT_VIEW.into());
         }
         // Confirm the editor kept the edit before claiming Applied.
         let verified =
             get_string_attr(text_el, "AXValue").ok_or_else(|| NO_TEXT_VIEW.to_string())?;
-        if !edit_splice::span_eq(&verified, abs_start, after_end, &proposal.after) {
-            return Err(EDIT_NOT_KEPT.into());
-        }
-        let caret = after_end;
-        let _ = set_collapsed_caret_and_scroll(text_el, caret);
+        verify_span_or_honest(
+            &live,
+            &verified,
+            abs_start,
+            after_end,
+            &proposal.after,
+            EDIT_NOT_KEPT,
+            UNEXPECTED_EDIT,
+        )?;
+        let caret_utf16 = edit_splice::utf8_to_utf16_offset(&verified, after_end);
+        let _ = set_collapsed_caret_and_scroll(text_el, caret_utf16);
         let record = AppliedRecord {
             file: proposal.file.clone(),
             line: proposal.line,
@@ -649,16 +719,23 @@ pub fn undo_last_apply(pid: i32) -> Result<(), String> {
             return Err(UNDO_BUFFER_CHANGED.into());
         }
         let old_len = record.after.len();
-        let wrote_range = write_span(text_el, start, old_len, &record.before);
+        let wrote_range = write_span(text_el, &live, start, old_len, &record.before);
         if !wrote_range && !write_buffer(text_el, &new_body) {
             return Err(NO_TEXT_VIEW.into());
         }
         let verified =
             get_string_attr(text_el, "AXValue").ok_or_else(|| NO_TEXT_VIEW.to_string())?;
-        if !edit_splice::span_eq(&verified, start, before_end, &record.before) {
-            return Err(UNDO_BUFFER_CHANGED.into());
-        }
-        let _ = set_collapsed_caret_and_scroll(text_el, before_end);
+        verify_span_or_honest(
+            &live,
+            &verified,
+            start,
+            before_end,
+            &record.before,
+            UNDO_BUFFER_CHANGED,
+            UNDO_BUFFER_CHANGED,
+        )?;
+        let caret_utf16 = edit_splice::utf8_to_utf16_offset(&verified, before_end);
+        let _ = set_collapsed_caret_and_scroll(text_el, caret_utf16);
         if let Ok(mut slot) = LAST_APPLY.lock() {
             *slot = None;
         }
@@ -674,12 +751,40 @@ mod tests {
     #[test]
     fn line_math_round_trips() {
         let text = "a\nb\nc\n";
-        assert_eq!(line_index_for_offset(text, 0), 1);
-        assert_eq!(line_index_for_offset(text, 2), 2);
-        assert_eq!(offset_for_line(text, 1), Some(0));
-        assert_eq!(offset_for_line(text, 2), Some(2));
-        assert_eq!(offset_for_line(text, 3), Some(4));
-        assert_eq!(offset_for_line(text, 9), None);
+        assert_eq!(line_index_for_utf16_offset(text, 0), 1);
+        assert_eq!(line_index_for_utf16_offset(text, 2), 2);
+        assert_eq!(utf8_offset_for_line(text, 1), Some(0));
+        assert_eq!(utf8_offset_for_line(text, 2), Some(2));
+        assert_eq!(utf8_offset_for_line(text, 3), Some(4));
+        assert_eq!(utf8_offset_for_line(text, 9), None);
+        assert_eq!(utf16_offset_for_line(text, 2), Some(2));
+    }
+
+    #[test]
+    fn line_math_utf16_before_target() {
+        // é / — / 😀 before the newline shift UTF-8 vs UTF-16 line starts.
+        let text = "é—😀\ntarget\n";
+        let utf8 = utf8_offset_for_line(text, 2).expect("line 2");
+        let utf16 = utf16_offset_for_line(text, 2).expect("line 2 utf16");
+        assert_eq!(&text[utf8..utf8 + "target".len()], "target");
+        // Line1 = é(1) + —(1) + 😀(2) + \n(1) = 5 UTF-16 units.
+        assert_eq!(utf16, 5);
+        assert_ne!(utf8, utf16);
+        assert_eq!(line_index_for_utf16_offset(text, utf16), 2);
+        assert_eq!(line_index_for_utf16_offset(text, 0), 1);
+    }
+
+    #[test]
+    fn verify_span_distinguishes_unchanged_vs_unexpected() {
+        let before = "hello world";
+        assert!(verify_span_or_honest(before, "hello Xorld", 6, 7, "w", "unchanged", "changed")
+            .unwrap_err()
+            .contains("changed"));
+        assert_eq!(
+            verify_span_or_honest(before, before, 6, 7, "X", "unchanged", "changed").unwrap_err(),
+            "unchanged"
+        );
+        assert!(verify_span_or_honest(before, "hello Xorld", 6, 7, "X", "u", "c").is_ok());
     }
 
     #[test]
