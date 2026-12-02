@@ -52,6 +52,8 @@ pub enum PrivacyStatus {
     Watching,
     Sending,
     NeedsPermission,
+    /// Settings shows Sherpa on, but `CGPreflightScreenCaptureAccess` is false.
+    PermissionMismatch,
     Paused,
 }
 
@@ -68,6 +70,7 @@ impl PrivacyStatus {
                 None => "Sending".into(),
             },
             Self::NeedsPermission => "Needs Screen Recording".into(),
+            Self::PermissionMismatch => "Fix Screen Recording".into(),
             Self::Paused => "Paused".into(),
         }
     }
@@ -77,9 +80,13 @@ impl PrivacyStatus {
             Self::Idle => t.text_secondary,
             Self::Watching => tok::accent(2, true),
             Self::Sending => tok::accent(0, true),
-            Self::NeedsPermission => tok::accent(1, true),
+            Self::NeedsPermission | Self::PermissionMismatch => tok::accent(1, true),
             Self::Paused => t.text_secondary,
         }
+    }
+
+    fn permission_blocked(self) -> bool {
+        matches!(self, Self::NeedsPermission | Self::PermissionMismatch)
     }
 }
 
@@ -167,8 +174,8 @@ fn sync_privacy_from_toggles(s: &mut State) {
         .store(s.paused, std::sync::atomic::Ordering::Relaxed);
     s.privacy = if s.paused {
         PrivacyStatus::Paused
-    } else if matches!(s.privacy, PrivacyStatus::NeedsPermission) {
-        PrivacyStatus::NeedsPermission
+    } else if s.privacy.permission_blocked() {
+        s.privacy
     } else if s.last_frontmost.is_some() {
         PrivacyStatus::Watching
     } else {
@@ -195,6 +202,9 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         PrivacyStatus::Watching => "Allowlisted editor focused · capture armed",
         PrivacyStatus::NeedsPermission => {
             "Capture blocked by TCC · no images leave until Screen Recording is on"
+        }
+        PrivacyStatus::PermissionMismatch => {
+            "Settings on, preflight off · toggle Sherpa off/on, relaunch, then Recheck"
         }
         PrivacyStatus::Paused => "Paused · no capture, network, speech, or comments",
         PrivacyStatus::Idle => "Outside allowlist · no capture, no network",
@@ -256,7 +266,8 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
                 })),
         );
 
-    if s.privacy == PrivacyStatus::NeedsPermission {
+    if s.privacy.permission_blocked() {
+        let mismatch = s.privacy == PrivacyStatus::PermissionMismatch;
         body = body.child(
             row()
                 .w_full()
@@ -265,21 +276,41 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
                 .child(action_chip("Screen Recording…", |_| {
                     capture::open_screen_recording_settings();
                 }))
-                .child(action_chip("Retry permission", |s| {
-                    let granted = capture::request_screen_recording();
-                    if granted {
-                        s.privacy = if s.last_frontmost.is_some() {
-                            PrivacyStatus::Watching
-                        } else {
-                            PrivacyStatus::Idle
-                        };
-                        s.comment = PLACEHOLDER_COMMENT.into();
+                .child(action_chip(
+                    if mismatch {
+                        "Recheck"
                     } else {
-                        s.privacy = PrivacyStatus::NeedsPermission;
-                        s.comment = capture::PERMISSION_HINT.into();
+                        "Retry permission"
+                    },
+                    move |s| {
+                        // Mismatch path: never re-prompt — only re-read preflight
+                        // after the user toggles Settings and relaunches.
+                        let granted = if mismatch {
+                            capture::screen_recording_granted()
+                        } else {
+                            capture::request_screen_recording()
+                        };
+                        if granted {
+                            s.privacy = if s.last_frontmost.is_some() {
+                                PrivacyStatus::Watching
+                            } else {
+                                PrivacyStatus::Idle
+                            };
+                            s.comment = PLACEHOLDER_COMMENT.into();
+                            return;
+                        }
+                        let settings_on = capture::running_as_packaged_sherpa()
+                            && capture::settings_appears_granted_for_sherpa() == Some(true);
+                        if mismatch || settings_on {
+                            s.privacy = PrivacyStatus::PermissionMismatch;
+                            s.comment = capture::PERMISSION_HINT_MISMATCH.into();
+                        } else {
+                            s.privacy = PrivacyStatus::NeedsPermission;
+                            s.comment = capture::PERMISSION_HINT_MISSING.into();
+                        }
                         capture::open_screen_recording_settings();
-                    }
-                })),
+                    },
+                )),
         );
     }
 

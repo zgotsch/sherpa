@@ -149,8 +149,11 @@ fn hide_portrait(status: &StatusTray, app: &AppHandle<State>, flags: &ControlFla
 fn sync_privacy(s: &mut State) {
     s.privacy = if s.paused {
         PrivacyStatus::Paused
-    } else if matches!(s.privacy, PrivacyStatus::NeedsPermission) {
-        PrivacyStatus::NeedsPermission
+    } else if matches!(
+        s.privacy,
+        PrivacyStatus::NeedsPermission | PrivacyStatus::PermissionMismatch
+    ) {
+        s.privacy
     } else if s.last_frontmost.is_some() {
         PrivacyStatus::Watching
     } else {

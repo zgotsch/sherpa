@@ -37,3 +37,28 @@ package script skips assemble/codesign. Signing uses **no `--deep`** so nested
 `.so` files under `node_modules` do not each hit the keychain.
 
 Notarization / Developer ID distribution is out of scope for week one.
+
+## Settings on, preflight off
+
+After switching signing identity (e.g. ad-hoc → Sherpa Local), System Settings can
+still show **Sherpa** allowed under Screen Recording while
+`CGPreflightScreenCaptureAccess` returns **false** for the running process. The
+old TCC row’s `csreq` no longer matches the new designated requirement.
+
+Sherpa detects that mismatch when packaged as `Sherpa.app` by combining:
+
+1. `CGPreflightScreenCaptureAccess` (process truth)
+2. Best-effort read of system/user `TCC.db` for
+   `kTCCServiceScreenCapture` / `com.zgotsch.sherpa` with `auth_value = 2`
+   (Settings still “on”). Unreadable TCC.db → `unknown`, not denied.
+
+If preflight is false and Settings still looks granted — or after one failed
+system prompt — the portrait switches to **Fix Screen Recording** and walks
+through: toggle Sherpa **off → on**, fully quit, relaunch (`mise run app`),
+then **Recheck**. It does **not** keep calling `CGRequestScreenCaptureAccess`.
+
+```sh
+# Headless probe (no UI, no prompt)
+../dist/Sherpa.app/Contents/MacOS/sherpa --diagnose-screen-permission
+# exit 0 granted · 1 missing · 2 settings_on_preflight_off
+```
