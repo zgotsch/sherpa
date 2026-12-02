@@ -23,11 +23,12 @@ capture() {
 }
 
 # Heights from design/stills/r3/*.gate.txt air (stage − pads).
-capture coach "$out/settings-coach.png" 672x232
+# Coach uses a slightly taller snap so the third radio is not clipped.
+capture coach "$out/settings-coach.png" 672x260
 capture input "$out/settings-input.png" 672x172
-capture window "$out/settings-window.png" 672x172
+capture window "$out/settings-window.png" 672x220
 capture apps "$out/settings-apps.png" 672x296
-capture access "$out/settings-access.png" 672x176
+capture access "$out/settings-access.png" 672x200
 
 surfaces="settings-coach|design/stills/r3/windows/settings.png
 settings-input|design/stills/r3/windows/settings-input.png
@@ -44,7 +45,8 @@ while IFS='|' read -r surface mock; do
   mkdir -p "$dest"
   set +e
   report="$(python3 scripts/fidelity/diff.py \
-    --mock "$mock" --real "$real" --out "$dest" --similarity-min "$sim_min" --align top)"
+    --mock "$mock" --real "$real" --out "$dest" --similarity-min "$sim_min" \
+    --align top --surface "$surface")"
   rc=$?
   set -e
   echo "$report"

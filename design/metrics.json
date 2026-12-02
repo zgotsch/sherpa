@@ -71,7 +71,7 @@
     }
   },
   "fidelity": {
-    "metric": "kit-diff-similarity-pct",
+    "metric": "kit-diff-similarity-pct+tiles",
     "similarity_min": 93.0,
     "target_similarity_min": 95.0,
     "blocking_surfaces": [
@@ -79,14 +79,15 @@
       "portrait-light",
       "show-line",
       "voice-composer",
-      "edit-request"
-    ],
-    "advisory_surfaces": [
+      "edit-request",
       "settings-input",
       "settings-window",
       "settings-coach",
       "settings-apps",
       "settings-access"
-    ]
+    ],
+    "advisory_surfaces": [],
+    "tile_similarity_min": 86.0,
+    "tiles": 4
   }
 }

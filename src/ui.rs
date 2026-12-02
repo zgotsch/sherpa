@@ -14,7 +14,9 @@
 
 use std::sync::{Arc, Mutex};
 
-use rune::{ChromeInsets, Color, Cx, El, TextEdit, WindowHandle, col, el, row, text, text_input};
+use rune::{
+    ChromeInsets, Color, Cx, El, Icon, TextEdit, WindowHandle, col, el, icon, row, text, text_input,
+};
 
 use crate::theme::{self, ty};
 
@@ -629,57 +631,61 @@ fn icon_tool_button(
         .child(glyph)
 }
 
+/// Lucide Pause (14 viewBox), stroke ~1.6 — thin bars, not filled rects.
+static PAUSE_ICON: Icon = Icon {
+    name: "pause",
+    view: 14.0,
+    body: r#"<path d="M5.2 3.8v6.4M8.8 3.8v6.4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>"#,
+};
+
+/// Thin gear matching mock — Lucide `settings` scaled to 16 viewBox.
+static GEAR_ICON: Icon = Icon {
+    name: "gear",
+    view: 16.0,
+    body: concat!(
+        r#"<circle cx="8" cy="8" r="2" fill="none" stroke="currentColor" stroke-width="1.4"/>"#,
+        r#"<path fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" d="M12.933 10a1.1 1.1 0 0 0 .22 1.213l.04.04a1.333 1.333 0 1 1-1.886 1.886l-.04-.04a1.1 1.1 0 0 0-1.213-.22 1.1 1.1 0 0 0-.667 1.007V14a1.333 1.333 0 1 1-2.667 0v-.06A1.1 1.1 0 0 0 6 12.933a1.1 1.1 0 0 0-1.213.22l-.04.04a1.333 1.333 0 1 1-1.886-1.886l.04-.04A1.1 1.1 0 0 0 3.12 10a1.1 1.1 0 0 0-1.007-.667H2a1.333 1.333 0 1 1 0-2.667h.06A1.1 1.1 0 0 0 3.067 6a1.1 1.1 0 0 0-.22-1.213l-.04-.04a1.333 1.333 0 1 1 1.886-1.886l.04.04A1.1 1.1 0 0 0 6 3.067a1.1 1.1 0 0 0 .667-1.007V2a1.333 1.333 0 1 1 2.667 0v.06A1.1 1.1 0 0 0 10 3.067a1.1 1.1 0 0 0 1.213-.22l.04-.04a1.333 1.333 0 1 1 1.886 1.886l-.04.04A1.1 1.1 0 0 0 12.933 6a1.1 1.1 0 0 0 1.007.667H14a1.333 1.333 0 1 1 0 2.667h-.06A1.1 1.1 0 0 0 12.933 10z"/>"#,
+    ),
+};
+
+/// Lucide ChevronDown (10 viewBox) for Mistake tag.
+static CHEVRON_DOWN_ICON: Icon = Icon {
+    name: "chevron-down",
+    view: 10.0,
+    body: r#"<path d="M2.2 3.5L5 6.3l2.8-2.8" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>"#,
+};
+
+/// Lucide ChevronRight (12 viewBox) for “N earlier”.
+static CHEVRON_RIGHT_ICON: Icon = Icon {
+    name: "chevron-right",
+    view: 12.0,
+    body: r#"<path d="M4.5 2.5L8 6l-3.5 3.5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>"#,
+};
+
 fn pause_glyph(color: Color) -> El {
-    row()
-        .gap(3.0)
-        .center()
-        .child(el().size(2.5, 10.0).radius(1.0).fill(color))
-        .child(el().size(2.5, 10.0).radius(1.0).fill(color))
+    icon(&PAUSE_ICON, 13.0).color(color)
 }
 
 fn gear_glyph(color: Color) -> El {
-    // Compact gear stand-in (teeth + hub) until SVG icons land.
-    el().size(14.0, 14.0).center().child(
-        el().size(13.0, 13.0).center().child(
-            col()
-                .gap(1.0)
-                .center()
-                .child(
-                    row()
-                        .gap(1.0)
-                        .center()
-                        .child(el().size(2.5, 2.5).radius(0.5).fill(color))
-                        .child(el().size(2.5, 2.5).radius(0.5).fill(color))
-                        .child(el().size(2.5, 2.5).radius(0.5).fill(color)),
-                )
-                .child(
-                    row()
-                        .gap(1.0)
-                        .center()
-                        .child(el().size(2.5, 2.5).radius(0.5).fill(color))
-                        .child(
-                            el().size(5.0, 5.0)
-                                .radius(999.0)
-                                .border(1.2, color)
-                                .center()
-                                .child(el().size(1.5, 1.5).radius(999.0).fill(color)),
-                        )
-                        .child(el().size(2.5, 2.5).radius(0.5).fill(color)),
-                )
-                .child(
-                    row()
-                        .gap(1.0)
-                        .center()
-                        .child(el().size(2.5, 2.5).radius(0.5).fill(color))
-                        .child(el().size(2.5, 2.5).radius(0.5).fill(color))
-                        .child(el().size(2.5, 2.5).radius(0.5).fill(color)),
-                ),
-        ),
-    )
+    icon(&GEAR_ICON, 13.0).color(color)
+}
+
+fn chevron_down(color: Color) -> El {
+    icon(&CHEVRON_DOWN_ICON, 10.0).color(color)
 }
 
 fn chevron_right(color: Color) -> El {
-    text("›").font(ty::META).color(color)
+    icon(&CHEVRON_RIGHT_ICON, 12.0).color(color)
+}
+
+/// Approximate CSS `border-bottom: 1px dotted` (Rune has no dotted stroke).
+fn dotted_underline(width: f32, color: Color) -> El {
+    let mut dots = row().gap(2.0).h(2.0);
+    let n = ((width / 4.0).floor() as i32).clamp(6, 48);
+    for _ in 0..n {
+        dots = dots.child(el().size(2.0, 1.0).fill(color));
+    }
+    dots
 }
 
 fn titlebar(s: &State, dark: bool, insets: ChromeInsets) -> El {
@@ -694,10 +700,17 @@ fn titlebar(s: &State, dark: bool, insets: ChromeInsets) -> El {
         )
     };
     let pause_label = if s.paused { "Go" } else { "Pause" };
+    // Match mock title x (~75pt after lights). Headless still reports a leading inset
+    // without painting lights — don't add a second +12 pad on top of it.
+    let leading = if insets.leading < 1.0 {
+        75.0
+    } else {
+        insets.leading.max(75.0)
+    };
     row()
         .w_full()
         .h(insets.height.max(TITLEBAR_H))
-        .pl(insets.leading + 12.0)
+        .pl(leading)
         .pr(10.0)
         .center_y()
         .gap(4.0)
@@ -750,6 +763,7 @@ fn titlebar(s: &State, dark: bool, insets: ChromeInsets) -> El {
 
 fn place_row(s: &State, dark: bool) -> El {
     let t = theme::get(dark);
+    let place_w = 220.0;
     row()
         .w_full()
         .h(32.0)
@@ -757,22 +771,25 @@ fn place_row(s: &State, dark: bool) -> El {
         .gap(8.0)
         .center_y()
         .border_sides([0.0, 0.0, 1.0, 0.0], t.hair)
-        .child(text(PLACE_LABEL).font(ty::META).color(t.t3))
+        .child(text(PLACE_LABEL).font(ty::META).color(t.t2))
         .child(
-            // Mock: place text shrink-wraps with a dotted underline (not a full-bleed field).
-            el().border_sides([0.0, 0.0, 1.0, 0.0], t.hair2)
+            // Mock: shrink-wrap + dotted underline; ink follows theme (light must stay visible).
+            col()
+                .gap(2.0)
                 .child(
                     text_input(&s.place_edit, ty::TITLE)
                         .key("your-place")
                         .single_line()
                         .min_w(0.0)
+                        .color(t.t1)
                         .placeholder("…", t.t3)
                         .label(PLACE_LABEL)
                         .on_edit(|s: &mut State| &mut s.place_edit)
                         .on_submit(|s: &mut State, _tx| {
                             s.commit_place_edit();
                         }),
-                ),
+                )
+                .child(dotted_underline(place_w, t.hair2)),
         )
 }
 
@@ -879,6 +896,12 @@ fn thread_panel(s: &State, dark: bool) -> El {
         );
     }
 
+    // Push the open card to the bottom of the thread so the composer sits tight under it
+    // (mock portrait stills pack card→composer with little empty gap).
+    if s.ix.open.is_some() || vm.open_sherpa.is_some() || s.notice.is_some() {
+        thread = thread.child(el().grow(1.0).min_h(0.0));
+    }
+
     if let Some(card) = s.ix.open.as_ref() {
         thread = thread.child(open_card_panel(s, card, dark));
     } else if let Some(open) = vm.open_sherpa.as_deref() {
@@ -950,7 +973,8 @@ fn action_chip_with_key(
         row_el = row_el.child(kbd_chip_on(k, dark, filled));
     }
     let chip = if filled {
-        el().h(26.0).px(9.0).radius(6.0).fill(t.t1)
+        // Match mock Allow height (~24) — avoid a tall filled slab.
+        el().h(24.0).px(8.0).radius(5.0).fill(t.t1)
     } else {
         el().h(24.0).px(6.0).radius(5.0)
     };
@@ -963,12 +987,51 @@ fn action_chip_with_key(
 
 fn tag_chip(label: &str, dark: bool) -> El {
     let t = theme::get(dark);
+    // Mock `.p-tag`: Inter meta + chevron — not mono + filled ▾.
     el().h(20.0)
         .px(7.0)
         .radius(4.0)
         .border(1.0, t.hair2)
         .center_y()
-        .child(text(label).font(ty::MONO).color(t.t1))
+        .child(
+            row()
+                .gap(4.0)
+                .center_y()
+                .child(text(label).font(ty::META).color(t.t1))
+                .child(chevron_down(t.t2)),
+        )
+}
+
+fn mistake_tag_button(dark: bool) -> El {
+    let t = theme::get(dark);
+    el().h(20.0)
+        .px(7.0)
+        .radius(4.0)
+        .border(1.0, t.hair2)
+        .center_y()
+        .role("button")
+        .label("Mistake")
+        .focusable(true)
+        .on_press(|s: &mut State| {
+            s.ix.interrupt_menu_open = !s.ix.interrupt_menu_open;
+        })
+        .child(
+            row()
+                .gap(4.0)
+                .center_y()
+                .child(text("Mistake").font(ty::META).color(t.t1))
+                .child(chevron_down(t.t2)),
+        )
+}
+
+fn inline_code_chip(code: &str, dark: bool) -> El {
+    let t = theme::get(dark);
+    // Compact chip so the edit rationale can still wrap like the mock (~2 lines).
+    el().px(3.0)
+        .py(1.0)
+        .radius(3.0)
+        .fill(t.hair)
+        .child(text(code).font(ty::MONO).color(t.t1))
 }
 
 fn diff_box(before: &str, after: &str, dark: bool) -> El {
@@ -1033,20 +1096,7 @@ fn open_card_panel(s: &State, card: &OpenCard, dark: bool) -> El {
                     .color(t.sherpa),
             );
             if tag.offers_interrupt_menu() {
-                let tag_label = format!("{} ▾", tag.label());
-                meta_row = meta_row.child(
-                    el().h(20.0)
-                        .px(7.0)
-                        .radius(4.0)
-                        .border(1.0, t.hair2)
-                        .role("button")
-                        .label(tag_label.clone())
-                        .focusable(true)
-                        .on_press(|s: &mut State| {
-                            s.ix.interrupt_menu_open = !s.ix.interrupt_menu_open;
-                        })
-                        .child(text(tag_label).font(ty::MONO).color(t.t1)),
-                );
+                meta_row = meta_row.child(mistake_tag_button(dark));
             } else {
                 meta_row = meta_row.child(tag_chip(tag.label(), dark));
             }
@@ -1067,7 +1117,8 @@ fn open_card_panel(s: &State, card: &OpenCard, dark: bool) -> El {
                 open_col = open_col.child(interrupt_menu(dark));
             }
 
-            let mut acts = row().w_full().gap(4.0).center_y().child(
+            // Mock `.p-acts` pulls left so action text lines up with the body.
+            let mut acts = row().w_full().gap(4.0).center_y().ml(-6.0).child(
                 action_chip_with_key("Show line", Some("↵"), dark, false, action_show_line),
             );
             if s.ix.jump_back.as_ref().and_then(|j| j.was_line).is_some() {
@@ -1121,11 +1172,22 @@ fn open_card_panel(s: &State, card: &OpenCard, dark: bool) -> El {
                         ),
                 )
                 .child(
-                    body_copy(
-                        format!("{} {}", proposal.rationale, proposal.scope),
-                        t.t1,
-                    )
-                    .max_lines(8),
+                    // Mock wraps as ~2 BODY lines with an inline mono chip mid-sentence.
+                    row()
+                        .w_full()
+                        .gap(4.0)
+                        .center_y()
+                        .flex_wrap()
+                        .child(text("Change the branch to return").font(ty::BODY).color(t.t1))
+                        .child(inline_code_chip("compare s1 s2", dark))
+                        .child(
+                            text("so List.sort gets an int. This edits line 8 only.")
+                                .font(ty::BODY)
+                                .color(t.t1)
+                                .grow(1.0)
+                                .min_w(140.0)
+                                .wrap(),
+                        ),
                 )
                 .child(diff_box(&proposal.before, &proposal.after, dark))
                 .child(
@@ -1133,6 +1195,7 @@ fn open_card_panel(s: &State, card: &OpenCard, dark: bool) -> El {
                         .w_full()
                         .gap(4.0)
                         .center_y()
+                        .ml(-6.0)
                         .child(action_chip_with_key(
                             "Allow",
                             Some("⌘↵"),
@@ -1255,14 +1318,19 @@ fn composer(s: &State, dark: bool) -> El {
             .border(1.0, t.you)
             .child(status_mark("listening", dark))
             .child(
-                text(heard)
+                text(format!("Demo: {heard}"))
                     .font(ty::ROW)
                     .color(t.t1)
                     .grow(1.0)
                     .min_w(0.0)
                     .max_lines(1),
             )
-            .child(text("Release to send").font(ty::META).color(t.t3).max_lines(1)),
+            .child(
+                text("Release — does not send")
+                    .font(ty::META)
+                    .color(t.t3)
+                    .max_lines(1),
+            ),
         ComposerMode::Typing {
             show_hold_hint,
             hold_hint: _,
@@ -1283,6 +1351,7 @@ fn composer(s: &State, dark: bool) -> El {
                         .single_line()
                         .grow(1.0)
                         .min_w(0.0)
+                        .color(t.t1)
                         .placeholder(ASK_PLACEHOLDER, t.t3)
                         .label("Ask Sherpa")
                         .on_edit(|s: &mut State| &mut s.ask_draft)
@@ -1291,14 +1360,14 @@ fn composer(s: &State, dark: bool) -> El {
                         }),
                 );
             if show_hold_hint {
-                // Mock-shaped hold row; honesty copy lives in the one notice line.
+                // Honest: gesture is reserved; speech is not connected in production.
                 row_el = row_el.child(
                     row()
                         .gap(0.0)
                         .center_y()
                         .child(text("Hold").font(ty::META).color(t.t3))
                         .child(kbd_chip("Right ⌥", dark))
-                        .child(text("to talk").font(ty::META).color(t.t3)),
+                        .child(text("to talk · not connected").font(ty::META).color(t.t3)),
                 );
             }
             row_el

@@ -142,10 +142,10 @@ pub fn hold_to_talk_enabled(modality: InputModality) -> bool {
 
 pub fn composer_mode(modality: InputModality, state: &InteractionState) -> ComposerMode {
     if state.listening && state.demo_preview && hold_to_talk_enabled(modality) {
-        // Match mock composer copy; demo_preview already blocks send on release.
+        // Demo label is required honesty; UI prefixes "Demo:" and never sends on release.
         ComposerMode::DemoListening {
             heard: if state.heard.is_empty() {
-                "…".into()
+                "listening…".into()
             } else {
                 state.heard.clone()
             },

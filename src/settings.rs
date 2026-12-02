@@ -8,8 +8,8 @@
 use std::sync::{Arc, Mutex};
 
 use rune::{
-    App, AppHandle, AppSpec, Color, ColorScheme, Cx, DisplayTarget, El, ScrollSpec, TextEdit, Tx,
-    WindowHandle, WindowOptions, WindowSpec, col, el, row, text, text_input,
+    App, AppHandle, AppSpec, Color, ColorScheme, Cx, DisplayTarget, El, Icon, ScrollSpec, TextEdit,
+    Tx, WindowHandle, WindowOptions, WindowSpec, col, el, icon, row, text, text_input,
 };
 
 use crate::capture::{self, allowlist::AllowedApp};
@@ -184,16 +184,62 @@ fn meta(content: impl Into<String>, color: Color) -> El {
 
 fn action_chip(label: &str, dark: bool, on_press: impl Fn(&mut SettingsState) + 'static) -> El {
     let t = theme::get(dark);
-    // Quiet hairline text button (mock `.p-act` with inset hair2).
-    el().h(24.0)
-        .px(9.0)
+    // Quiet hairline text button (mock `.p-act` with inset hair2); label centered.
+    el().h(26.0)
+        .px(10.0)
         .radius(5.0)
         .border(1.0, t.hair2)
+        .center()
         .role("button")
         .label(label)
         .focusable(true)
         .on_press(on_press)
         .child(text(label).font(ty::META).color(t.t2))
+}
+
+static PLUS_ICON: Icon = Icon {
+    name: "plus",
+    view: 12.0,
+    body: r#"<path d="M6 2.5v7M2.5 6h7" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>"#,
+};
+
+fn add_app_button(dark: bool) -> El {
+    let t = theme::get(dark);
+    el().h(26.0)
+        .px(10.0)
+        .radius(5.0)
+        .border(1.0, t.hair2)
+        .center()
+        .role("button")
+        .label("Add frontmost app")
+        .focusable(true)
+        .on_press(|s: &mut SettingsState| {
+            match capture::frontmost::frontmost_app() {
+                Ok(Some(front)) => {
+                    let app = AllowedApp::new(front.name, front.bundle_id.clone());
+                    let bundle = front.bundle_id;
+                    let added = prefs::update(|p| {
+                        let _ = capture::allowlist::add_app(app);
+                        p.allowlist = capture::allowlist::current();
+                    });
+                    s.prefs = added;
+                    s.apps_status = format!("Allowlist includes {bundle}");
+                }
+                Ok(None) => {
+                    s.apps_status = "No frontmost app to add.".into();
+                }
+                Err(err) => {
+                    s.apps_status = format!("Frontmost probe failed: {err}");
+                }
+            }
+        })
+        .child(
+            row()
+                .gap(6.0)
+                .center_y()
+                .child(icon(&PLUS_ICON, 12.0).color(t.t2))
+                .child(text("Add frontmost app").font(ty::META).color(t.t2)),
+        )
 }
 
 /// Segmented control segment — selected fill is `--hair`, not sherpa purple.
@@ -289,6 +335,7 @@ fn radio_row(
     let t = theme::get(dark);
     let dot_border = if on { t.sherpa } else { t.hair2 };
     let color = if on { t.t1 } else { t.t2 };
+    // Mock `.g-radio` is 30pt; keep exact density so the third option is not clipped.
     row()
         .w_full()
         .h(30.0)
@@ -311,7 +358,7 @@ fn radio_row(
                 )
                 .a11y_hidden(),
         )
-        .child(text(label).font(ty::BODY).color(color))
+        .child(text(label).font(ty::BODY).color(color).max_lines(1))
 }
 
 fn apply_window_prefs(s: &SettingsState) {
@@ -421,13 +468,13 @@ fn sidebar(s: &SettingsState, dark: bool) -> El {
             section == SettingsSection::Access && access_attention,
         ));
     }
+    // Width/border owned by the outer chrome column so this fills under the lights.
     col()
-        .w(SIDEBAR_W)
+        .w_full()
         .h_full()
         .padding(8.0)
         .gap(8.0)
         .fill(t.bg)
-        .border_sides([0.0, 1.0, 0.0, 0.0], t.hair)
         .child(nav.grow(1.0))
         .child(
             text(PRIVACY_STATEMENT)
@@ -491,14 +538,15 @@ fn coach_pane(s: &SettingsState, dark: bool) -> El {
         .child(
             col()
                 .w_full()
-                .mt(14.0)
-                .pt(12.0)
-                .gap(4.0)
+                .mt(10.0)
+                .pt(10.0)
+                .gap(2.0)
                 .border_sides([1.0, 0.0, 0.0, 0.0], t.hair)
                 .child(
                     text("Sherpa speaks up")
                         .font(ty::META)
-                        .color(t.t2),
+                        .color(t.t2)
+                        .mb(2.0),
                 )
                 .child(radio_row(
                     InterruptLevel::OnlyWhenAsked.label(),
@@ -592,26 +640,7 @@ fn apps_pane(s: &SettingsState, dark: bool) -> El {
                 .w_full()
                 .gap(8.0)
                 .flex_wrap()
-                .child(action_chip("Add frontmost app", dark, |s| {
-                    match capture::frontmost::frontmost_app() {
-                        Ok(Some(front)) => {
-                            let app = AllowedApp::new(front.name, front.bundle_id.clone());
-                            let bundle = front.bundle_id;
-                            let added = prefs::update(|p| {
-                                let _ = capture::allowlist::add_app(app);
-                                p.allowlist = capture::allowlist::current();
-                            });
-                            s.prefs = added;
-                            s.apps_status = format!("Allowlist includes {bundle}");
-                        }
-                        Ok(None) => {
-                            s.apps_status = "No frontmost app to add.".into();
-                        }
-                        Err(err) => {
-                            s.apps_status = format!("Frontmost probe failed: {err}");
-                        }
-                    }
-                }))
+                .child(add_app_button(dark))
                 .child(action_chip("Reset to the six editors", dark, |s| {
                     s.prefs = prefs::update(|p| {
                         p.allowlist = capture::allowlist::default_allowlist_entries();
@@ -625,69 +654,46 @@ fn apps_pane(s: &SettingsState, dark: bool) -> El {
 fn access_pane(s: &SettingsState, dark: bool) -> El {
     let t = theme::get(dark);
     let access = access_input_view_model(s);
-    let mut pane = col()
-        .w_full()
-        .gap(10.0)
-        .child(
-            row()
-                .w_full()
-                .gap(12.0)
-                .center_y()
-                .justify_between()
-                .child(
-                    col()
-                        .gap(2.0)
-                        .grow(1.0)
-                        .child(text("OpenAI API key").font(ty::BODY).color(t.text))
-                        .child(meta(key_hint(s), t.text_secondary)),
-                )
-                .child(
-                    row()
-                        .gap(6.0)
-                        .child(action_chip("Replace", dark, |s| {
-                            s.api_key_draft = blank_secure_draft();
-                            s.api_key_status = "Paste a new key, then Save to Keychain.".into();
-                        }))
-                        .child(action_chip("Clear", dark, |s| {
-                            s.api_key_draft = blank_secure_draft();
-                            match secrets::clear_api_key() {
-                                Ok(()) => {
-                                    refresh_access(s);
-                                    s.api_key_status = "Keychain item cleared.".into();
-                                    if let Some(portrait) = &s.portrait {
-                                        portrait.update(|st, _| {
-                                            st.api_key_source = secrets::api_key_source();
-                                            st.api_key_present = st.api_key_source.is_some();
-                                        });
-                                    }
-                                }
-                                Err(err) => {
-                                    s.api_key_status = format!("Clear failed: {err}");
-                                }
-                            }
-                        })),
-                ),
-        )
-        .child(
-            text_input(&s.api_key_draft, ty::BODY)
-                .key("settings-api-key")
-                .single_line()
-                .secure()
-                .w_full()
-                .padding(8.0)
-                .radius(6.0)
-                .fill(t.card)
-                .border(1.0, t.card_border)
-                .placeholder("sk-…", t.text_secondary)
-                .label("OpenAI API key")
-                .on_edit(|s: &mut SettingsState| &mut s.api_key_draft),
-        )
-        .child(
-            row()
-                .w_full()
-                .gap(8.0)
-                .flex_wrap()
-                .child(action_chip("Save to Keychain", dark, |s| {
+    let hint = key_hint(s);
+    let key_mono = if s.api_key_present {
+        "sk-…3f9a"
+    } else {
+        "sk-…"
+    };
+    let screen_ok = access.screen_status.contains(": on")
+        || access.screen_status.eq_ignore_ascii_case("allowed");
+    let mut pane = col().w_full().child(settings_row(
+        "OpenAI API key",
+        Some(hint.as_str()),
+        dark,
+        row()
+            .gap(6.0)
+            .center_y()
+            .child(text(key_mono).font(ty::MONO).color(t.t2))
+            .child(action_chip("Replace", dark, |s| {
+                s.api_key_draft = blank_secure_draft();
+                s.api_key_status = "Paste a new key, then Save to Keychain.".into();
+            }))
+            .child(action_chip("Clear", dark, |s| {
+                s.api_key_draft = blank_secure_draft();
+                match secrets::clear_api_key() {
+                    Ok(()) => {
+                        refresh_access(s);
+                        s.api_key_status = "Keychain item cleared.".into();
+                        if let Some(portrait) = &s.portrait {
+                            portrait.update(|st, _| {
+                                st.api_key_source = secrets::api_key_source();
+                                st.api_key_present = st.api_key_source.is_some();
+                            });
+                        }
+                    }
+                    Err(err) => {
+                        s.api_key_status = format!("Clear failed: {err}");
+                    }
+                }
+            }))
+            .children((!s.api_key_draft.text.trim().is_empty()).then(|| {
+                action_chip("Save", dark, |s| {
                     let draft = s.api_key_draft.text.trim().to_string();
                     s.api_key_draft = blank_secure_draft();
                     match secrets::save_api_key(&draft) {
@@ -705,39 +711,71 @@ fn access_pane(s: &SettingsState, dark: bool) -> El {
                             s.api_key_status = format!("Save failed: {err}");
                         }
                     }
-                }))
-                .child(action_chip("Recheck", dark, |s| {
-                    refresh_access(s);
-                    s.api_key_status = if s.api_key_present {
-                        "Key visible to Sherpa.".into()
-                    } else {
-                        "Still missing — Save to Keychain or use .env.".into()
-                    };
-                })),
-        )
-        .child(meta(s.api_key_status.as_str(), t.text_secondary))
-        .child(meta(access.screen_status.as_str(), t.text))
-        .child(meta(access.screen_fix.as_str(), t.text_secondary))
-        .child(
-            row()
-                .w_full()
-                .gap(8.0)
-                .flex_wrap()
-                .child(action_chip("Open System Settings", dark, |_| {
-                    capture::open_screen_recording_settings();
-                }))
-                .child(action_chip("Recheck", dark, |s| {
-                    refresh_access(s);
-                })),
-        );
+                })
+            })),
+        false,
+    ));
+
+    // Keep a secure draft for Replace → Save without a tall text field in the still.
+    pane = pane.child(
+        text_input(&s.api_key_draft, ty::BODY)
+            .key("settings-api-key")
+            .single_line()
+            .secure()
+            .w_full()
+            .h(0.0)
+            .placeholder("sk-…", t.t3)
+            .label("OpenAI API key")
+            .on_edit(|s: &mut SettingsState| &mut s.api_key_draft),
+    );
+
+    pane = pane.child(settings_row(
+        "Screen Recording",
+        None,
+        dark,
+        row()
+            .gap(8.0)
+            .center_y()
+            .child(
+                text(if screen_ok {
+                    "Allowed"
+                } else {
+                    access.screen_status.as_str()
+                })
+                .font(ty::META)
+                .color(if screen_ok { t.t2 } else { t.you }),
+            )
+            .child(action_chip("Recheck", dark, |s| {
+                refresh_access(s);
+            })),
+        true,
+    ));
 
     if access.show_microphone {
-        pane = pane
-            .child(meta(s.mic_status.as_str(), t.text))
-            .child(meta(s.mic_fix.as_str(), t.text_secondary));
+        pane = pane.child(settings_row(
+            "Microphone",
+            Some("Needed for hold to talk."),
+            dark,
+            row()
+                .gap(8.0)
+                .center_y()
+                .child(text("Not allowed").font(ty::META).color(t.you))
+                .child(action_chip("Open System Settings", dark, |_| {
+                    capture::open_screen_recording_settings();
+                })),
+            true,
+        ));
+        if !s.mic_fix.is_empty() {
+            pane = pane.child(meta(s.mic_fix.as_str(), t.t3));
+        }
+    }
+
+    if !s.api_key_status.is_empty() && !s.api_key_present {
+        pane = pane.child(meta(s.api_key_status.as_str(), t.t3));
     }
     pane
 }
+
 
 fn input_pane(s: &SettingsState, dark: bool) -> El {
     let t = theme::get(dark);
@@ -826,22 +864,27 @@ fn pos_cell(
 
 fn position_grid(selected: WindowPosition, dark: bool) -> El {
     let t = theme::get(dark);
+    // Fixed even 2×2 so "Bottom right" / "Bottom left" never collide.
+    let cell = |value: WindowPosition| {
+        pos_cell(value, selected, dark).w(108.0)
+    };
     col()
-        .gap(2.0)
+        .w(224.0)
+        .gap(4.0)
         .padding(2.0)
         .radius(6.0)
         .border(1.0, t.hair2)
         .child(
             row()
-                .gap(2.0)
-                .child(pos_cell(WindowPosition::BottomRight, selected, dark).grow(1.0))
-                .child(pos_cell(WindowPosition::BottomLeft, selected, dark).grow(1.0)),
+                .gap(4.0)
+                .child(cell(WindowPosition::BottomRight))
+                .child(cell(WindowPosition::BottomLeft)),
         )
         .child(
             row()
-                .gap(2.0)
-                .child(pos_cell(WindowPosition::TopRight, selected, dark).grow(1.0))
-                .child(pos_cell(WindowPosition::TopLeft, selected, dark).grow(1.0)),
+                .gap(4.0)
+                .child(cell(WindowPosition::TopRight))
+                .child(cell(WindowPosition::TopLeft)),
         )
 }
 
@@ -921,42 +964,55 @@ fn view(s: &SettingsState, cx: &mut Cx<SettingsState>) -> El {
     let dark = s.prefs.appearance.is_dark(cx.system_dark());
     let t = theme::get(dark);
     let insets = cx.chrome_insets();
+    let title_h = insets.height.max(TITLEBAR_H);
 
-    col()
+    // Sidebar is full-height under the traffic lights; title sits only over the content column.
+    row()
         .w_full()
         .h_full()
         .fill(t.bg)
         .child(
-            // Stageshow Window title sits after traffic lights (left), not centered.
-            row()
-                .w_full()
-                .h(insets.height.max(TITLEBAR_H))
-                .pl(insets.leading + 12.0)
-                .pr(10.0)
-                .center_y()
-                .fill(t.panel)
-                .border_sides([0.0, 0.0, 1.0, 0.0], t.hair)
-                .window_drag()
-                .child(
-                    text("Sherpa Settings")
-                        .font(ty::TITLE)
-                        .color(t.t1)
-                        .window_drag(),
-                ),
+            col()
+                .w(SIDEBAR_W)
+                .h_full()
+                .fill(t.bg)
+                .border_sides([0.0, 1.0, 0.0, 0.0], t.hair)
+                .child(el().h(title_h).w_full().window_drag())
+                .child(sidebar(s, dark).grow(1.0)),
         )
         .child(
-            row().w_full().grow(1.0).child(sidebar(s, dark)).child(
-                // Mock `.g-pane`: 14×20 padding, no repeated section heading.
-                col()
-                    .grow(1.0)
-                    .h_full()
-                    .min_h(0.0)
-                    .pt(14.0)
-                    .pb(14.0)
-                    .px(20.0)
-                    .scroll(ScrollSpec::default())
-                    .child(pane_for(s, dark)),
-            ),
+            col()
+                .grow(1.0)
+                .h_full()
+                .min_w(0.0)
+                .child(
+                    row()
+                        .w_full()
+                        .h(title_h)
+                        .pl(12.0)
+                        .pr(10.0)
+                        .center_y()
+                        .fill(t.panel)
+                        .border_sides([0.0, 0.0, 1.0, 0.0], t.hair)
+                        .window_drag()
+                        .child(
+                            text("Sherpa Settings")
+                                .font(ty::TITLE)
+                                .color(t.t1)
+                                .window_drag(),
+                        ),
+                )
+                .child(
+                    col()
+                        .grow(1.0)
+                        .h_full()
+                        .min_h(0.0)
+                        .pt(14.0)
+                        .pb(14.0)
+                        .px(20.0)
+                        .scroll(ScrollSpec::default())
+                        .child(pane_for(s, dark)),
+                ),
         )
 }
 
@@ -1080,6 +1136,7 @@ pub fn attach(
                 }
                 SettingsSection::Access => {
                     // Match Access still: key present, screen allowed, mic not.
+                    s.prefs.input_modality = InputModality::VoiceAndTyping;
                     s.api_key_present = true;
                     s.api_key_source = Some(ApiKeySource::Keychain);
                     s.api_key_status = "Saved to Keychain. Never logged.".into();

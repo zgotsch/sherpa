@@ -46,7 +46,8 @@ while IFS='|' read -r surface mock; do
   mkdir -p "$dest"
   set +e
   report="$(python3 scripts/fidelity/diff.py \
-    --mock "$mock" --real "$real" --out "$dest" --similarity-min "$sim_min" --align top)"
+    --mock "$mock" --real "$real" --out "$dest" --similarity-min "$sim_min" \
+    --align top --surface "$surface")"
   rc=$?
   set -e
   echo "$report"

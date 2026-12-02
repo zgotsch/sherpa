@@ -66,7 +66,14 @@ jobs:
         run: cargo clippy --all-targets -- -D warnings
 
       - name: ban default Rune tokens
-        run: bash scripts/fidelity/check-no-rune-defaults.sh
+        run: |
+          command -v rg >/dev/null || brew install ripgrep || sudo apt-get install -y ripgrep || true
+          bash scripts/fidelity/check-no-rune-defaults.sh
+
+      - name: UI changes require design/sheet updates
+        run: |
+          export FIDELITY_BASE_REF="${{ github.event.pull_request.base.sha || 'origin/main' }}"
+          bash scripts/fidelity/check-visual-pr.sh
 
       - name: smoke-fake
         run: |
@@ -74,15 +81,16 @@ jobs:
           cargo run -- --smoke-fake
 
       - name: fidelity portrait gate
-        # kit-diff similarity vs cropped mock windows. Surfaces listed in
-        # design/metrics.json fidelity.blocking_surfaces fail the job.
+        # Tile kit-diff + geometry. Surfaces in metrics.json blocking_surfaces fail the job.
         run: |
           python3 -m pip install --user --break-system-packages pillow numpy
           bash scripts/fidelity/run-portrait.sh
 
-      - name: fidelity settings (advisory)
-        # Settings panes are advisory until they clear the same visual bar.
+      - name: fidelity settings gate
         run: bash scripts/fidelity/run-settings.sh
+
+      - name: fidelity negative fixtures must fail
+        run: bash scripts/fidelity/run-negative.sh
 
       - name: upload fidelity artifacts
         if: always()
