@@ -7,6 +7,12 @@ const curated = [
     kind: 'Scene',
     note: 'Companion portrait with fixed 38px titlebar; Comment now streams a Lead note, then Pause hard-stops.',
   },
+  {
+    id: 'sherpa-settings',
+    name: 'Sherpa settings',
+    kind: 'Scene',
+    note: 'Five-section Settings: Coach dial + interrupt, Apps allowlist, Access, Input stub, Window always-on-top.',
+  },
 ] as const
 
 const listed = new Set<string>(curated.map((example) => example.id))

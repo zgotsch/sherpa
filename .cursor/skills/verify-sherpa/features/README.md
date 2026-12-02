@@ -40,3 +40,4 @@ Each feature file starts with an H1 and one paragraph of user-visible behavior, 
 - [Screen Recording permission](./screen-recording-permission.md) — TCC CLI + classifier
 - [Packaging and CLI](./packaging-and-cli.md) — signing stability, smoke-fake, mise tasks
 - [Speak](./speak.md) — hold until TTS replacement (minimal CI only)
+- [Settings five sections](./settings-five-sections.md) — Coach / Apps / Access / Input / Window

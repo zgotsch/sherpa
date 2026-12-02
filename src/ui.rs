@@ -1,4 +1,4 @@
-//! Portrait companion UI: pause / always-on-top + live commentary.
+//! Portrait companion UI: pause + live commentary (always-on-top lives in Settings).
 //!
 //! Features: F1 (launch), F2 (status), F11 (pause).
 //! SHE-15: all multi-line copy uses `w_full().wrap()` so it stays inside the
@@ -233,14 +233,6 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
                     sync_privacy_from_toggles(s);
                     if s.paused {
                         crate::speech::speaker().stop();
-                    }
-                }))
-                .child(toggle_chip("On top", s.always_on_top, |s| {
-                    s.always_on_top = !s.always_on_top;
-                    if let Ok(guard) = s.window.lock()
-                        && let Some(handle) = guard.as_ref()
-                    {
-                        handle.set_always_on_top(s.always_on_top);
                     }
                 }))
                 .child(action_chip("Comment now", |s| {

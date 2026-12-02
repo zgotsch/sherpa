@@ -65,6 +65,16 @@ impl DecisionsRequest {
             Some(title) => format!("Frontmost allowlisted app: {app_label}. Window: {title}."),
             None => format!("Frontmost allowlisted app: {app_label}."),
         };
+        let mode = crate::prefs::coach_mode();
+        let mode_line = match mode {
+            crate::prefs::CoachMode::Teaching => {
+                "Coach mode: Teaching — explain briefly as you go; still prefer silence in flow."
+            }
+            crate::prefs::CoachMode::Reference => {
+                "Coach mode: Reference — answer when asked or clearly blocked; stay quieter otherwise."
+            }
+        };
+        let meta = format!("{meta} {mode_line}");
         Self {
             // Decisions-dedicated model per current OpenAI docs.
             model: "gpt-6-luna".into(),

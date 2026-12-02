@@ -22,7 +22,7 @@ Built with **[Rune](https://github.com/anomalyco/rune)** (Rust GPU UI). Not Swif
 | Comment now | Portrait / tray force-Speak (bypasses Decisions Skip) |
 | Spoken audio | macOS `say` when commentary is shown; Pause stops speech |
 | Agent harness | **Always Pi Durable** (auto-spawned, SQLite) |
-| Settings window | Dedicated window for API key |
+| Settings window | Five sections: Coach, Apps, Access, Input, Window |
 | API key | Keychain (`com.zgotsch.sherpa`); `OPENAI_API_KEY` / `.env` fallback |
 | App bundle | `mise run app` → `dist/Sherpa.app` |
 | ScreenCaptureKit | Preferred via `objc2-screen-capture-kit`; sticky CG fallback on TCC/API hard fail |
@@ -71,10 +71,11 @@ For parallel runs set `SHERPA_TEST_MODE=1` plus ephemeral `SHERPA_PI_DURABLE_POR
 
 ## Allowlist (bundle IDs)
 
-Today the capture allowlist is **hardcoded** in `src/capture/allowlist.rs` (no Settings UI yet).
-Users configure it by editing that list and rebuilding (`mise run app` / `cargo run`).
-Every capture path (`MacCaptureBackend::capture_frame`, coach outbound turn, smoke fake)
-calls `is_allowed` / refuses `NotAllowlisted` before imaging.
+The capture allowlist defaults to six editors and is **editable in Settings → Apps**
+(persisted under Application Support). Every capture path
+(`MacCaptureBackend::capture_frame`, coach outbound turn, smoke fake) calls
+`is_allowed` / refuses `NotAllowlisted` before imaging. Always-on-top lives under
+Settings → Window (not on the portrait).
 
 - `com.microsoft.VSCode` / `com.microsoft.VSCodeInsiders`
 - `dev.zed.Zed` / `dev.zed.Zed-Preview`

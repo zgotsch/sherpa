@@ -75,7 +75,7 @@ impl MacCaptureBackend {
             match macos_sck::capture_window_for_pid(pid) {
                 Ok(frame) => {
                     return Ok(Some(CaptureFrame {
-                        app: *app,
+                        app: app.clone(),
                         window_title: frame.window_title.or(front.window_title),
                         image_bytes: frame.image_png,
                         mime: "image/png",
@@ -96,7 +96,7 @@ impl MacCaptureBackend {
 }
 
 fn capture_frame_cg(
-    app: &AllowedApp,
+    app: AllowedApp,
     front: FrontmostApp,
     pid: i32,
 ) -> Result<Option<CaptureFrame>, CaptureError> {
@@ -125,7 +125,7 @@ fn capture_frame_cg(
     let png = encode_downscaled_png(&rgba, width, height)?;
 
     Ok(Some(CaptureFrame {
-        app: *app,
+        app,
         window_title: title.or(front.window_title),
         image_bytes: png,
         mime: "image/png",
