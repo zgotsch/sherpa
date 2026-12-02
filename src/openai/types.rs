@@ -94,7 +94,7 @@ impl DecisionsRequest {
             questions: vec![
                 DecisionQuestion::Predicate {
                     name: "worth_commenting".into(),
-                    instructions: "A calm tech lead is pairing. Is this a moment worth a short \
+                    instructions: "Sherpa is pairing as a calm coach. Is this a moment worth a short \
                         spoken comment (new file/focus, stuck on an error, exploring unfamiliar \
                         code)? Prefer silence during rapid typing or flow."
                         .into(),

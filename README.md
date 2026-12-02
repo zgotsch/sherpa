@@ -2,7 +2,7 @@
 
 macOS pair-coach companion for Project sherpa. A tall portrait window that watches
 **allowlisted coding apps only** (VS Code, Zed, Cursor/Grok Build) and comments like a calm
-tech lead — sparse by default, pause from day one.
+Sherpa — sparse by default, pause from day one.
 
 Built with **[Rune](https://github.com/anomalyco/rune)** (Rust GPU UI). Not SwiftUI.
 

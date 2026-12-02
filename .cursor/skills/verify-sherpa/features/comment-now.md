@@ -25,10 +25,10 @@ Preconditions:
 - **UI gate.** Run `cargo test she20_comment_now_ui`. Expect RefusePaused / OpenSettingsMissingKey / QueueForceSpeak cases green.
 - **Requeue.** Run `cargo test she20_force_speak_take_and_requeue`.
 - **Smoke rows.** `cargo run -- --smoke-fake` → PASS `comment_now_paused`, `comment_now_no_key`.
-- **Live (Mac).** Unpaused + key present + Zed focused → **Comment now** → Lead shows a comment (or coach error). Paused → Lead shows Unpause copy. Proof: screenshot + Lead text transcript.
+- **Live (Mac).** Unpaused + key present + Zed focused → **Comment now** → Sherpa shows a comment (or coach error). Paused → Sherpa shows Unpause copy. Proof: screenshot + Sherpa text transcript.
 
 ## Gotchas
 
 - Tray and portrait must share the same UI decision helper; do not re-implement paused checks in only one path.
 - Capture denial requeues force-speak; missing API key after cadence fires does **not** (Settings opens instead).
-- Spoken audio is out of scope until TTS v2 — assert Lead text, not `say`.
+- Spoken audio is out of scope until TTS v2 — assert Sherpa text, not `say`.

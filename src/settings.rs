@@ -255,7 +255,7 @@ fn view(s: &SettingsState, cx: &mut Cx<SettingsState>) -> El {
                 .child(section_title("Coach", t.text))
                 .child(meta(
                     format!(
-                        "How the pair lead shows up · {}",
+                        "How Sherpa shows up · {}",
                         prefs::coach_mode().label()
                     ),
                     t.text_secondary,

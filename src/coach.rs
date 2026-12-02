@@ -301,8 +301,8 @@ fn run_loop(
         eprintln!("sherpa: cadence trigger={trigger:?} force_speak={force_speak}");
 
         let Some(api_key) = secrets::resolve_api_key() else {
-            // Visible failure: Watching + idle Lead looked "broken" when the key was
-            // missing (stale .app / .env not loaded). Surface it in Lead + open Settings.
+            // Visible failure: Watching + idle Sherpa card looked "broken" when the key was
+            // missing (stale .app / .env not loaded). Surface it in Sherpa's card + open Settings.
             eprintln!("sherpa: cadence fired but no API key (Keychain or .env)");
             settings.open();
             handle.update(|s, _| {
@@ -438,7 +438,7 @@ fn run_loop(
                     SpeakDecision::Skip { reason, .. } => {
                         let reason = reason.clone();
                         eprintln!("sherpa: decisions skip ({reason})");
-                        // Always refresh Lead so Skip isn't mistaken for a dead loop.
+                        // Always refresh Sherpa's card so Skip isn't mistaken for a dead loop.
                         handle.update(move |s, _| {
                             s.comment = format!(
                                 "Watching — staying quiet ({reason}). \
