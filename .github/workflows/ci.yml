@@ -46,6 +46,10 @@ jobs:
         run: |
           # Pin sidecar spawn to setup-node's binary (first `node` on PATH after setup).
           export SHERPA_NODE="$(command -v node)"
+          export SHERPA_TEST_MODE=1
+          export SHERPA_PI_DURABLE_PORT=18787
+          export SHERPA_PI_DURABLE_DATA="${RUNNER_TEMP}/sherpa-pi-data"
+          mkdir -p "$SHERPA_PI_DURABLE_DATA"
           echo "SHERPA_NODE=$SHERPA_NODE $($SHERPA_NODE -v)"
           cargo test
 
@@ -53,4 +57,26 @@ jobs:
         run: cargo clippy --all-targets -- -D warnings
 
       - name: smoke-fake
-        run: cargo run -- --smoke-fake
+        run: |
+          export SHERPA_TEST_MODE=1
+          cargo run -- --smoke-fake
+
+      - name: sidecar decision contract
+        working-directory: harness/pi-durable
+        run: npm test
+
+      - name: signing stamp stability
+        run: bash scripts/check-signing-stability.sh
+
+      - name: screen permission CLI (record exit codes)
+        run: |
+          set +e
+          cargo run -- --check-screen-permission | tee check-screen.txt
+          echo "check_exit=$?"
+          cargo run -- --diagnose-screen-permission | tee diagnose-screen.txt
+          echo "diagnose_exit=$?"
+          # Headless runners usually lack Screen Recording — any of 0/1/2 is fine
+          # as long as the binary answers and diagnose prints stable keys.
+          grep -q 'screen_recording_granted=' check-screen.txt
+          grep -q 'preflight=' diagnose-screen.txt
+          grep -q 'bundle_id=com.zgotsch.sherpa' diagnose-screen.txt

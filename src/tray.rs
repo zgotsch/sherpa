@@ -14,6 +14,10 @@ use crate::ui::{PrivacyStatus, State};
 
 const TRAY_ID: &str = "com.zgotsch.sherpa";
 
+fn tray_id() -> String {
+    crate::test_mode::tray_id_override().unwrap_or_else(|| TRAY_ID.to_string())
+}
+
 /// Shared bridge between the portrait UI and the menu-bar item.
 pub struct StatusTray {
     tray: Mutex<Option<Tray>>,
@@ -57,7 +61,7 @@ pub fn attach(
     let settings_for_cb = settings;
     let tray_slot = Arc::clone(&status);
 
-    let spec = TraySpec::new(TRAY_ID, "Sherpa", icon())
+    let spec = TraySpec::new(tray_id(), "Sherpa", icon())
         .tooltip(tooltip(false))
         .menu(menu_items(true, false));
 
@@ -99,19 +103,35 @@ fn handle_event(
             "show" => show_portrait(status, app, flags),
             "hide" => hide_portrait(status, app, flags),
             "comment" => {
-                if flags.paused() {
-                    app.update(|s, _| {
-                        s.comment =
-                            "Unpause first — Comment now needs capture + network.".into();
-                    });
-                    show_portrait(status, app, flags);
-                    return;
+                let api_key_present = crate::secrets::api_key_source().is_some();
+                let decision =
+                    crate::coach::comment_now_ui_decision(flags.paused(), api_key_present);
+                match decision {
+                    crate::coach::CommentNowUiDecision::RefusePaused => {
+                        app.update(|s, _| {
+                            s.comment =
+                                "Unpause first — Comment now needs capture + network.".into();
+                        });
+                    }
+                    crate::coach::CommentNowUiDecision::OpenSettingsMissingKey => {
+                        app.update(|s, _| {
+                            s.api_key_present = false;
+                            s.api_key_source = None;
+                            s.comment =
+                                "Need an API key before I can comment — open Settings.".into();
+                        });
+                        settings.open();
+                    }
+                    crate::coach::CommentNowUiDecision::QueueForceSpeak => {
+                        flags.request_force_speak();
+                        app.update(|s, _| {
+                            s.api_key_present = true;
+                            s.comment =
+                                "Comment now queued — focus an allowlisted editor if needed…"
+                                    .into();
+                        });
+                    }
                 }
-                flags.request_force_speak();
-                app.update(|s, _| {
-                    s.comment =
-                        "Comment now queued — focus an allowlisted editor if needed…".into();
-                });
                 show_portrait(status, app, flags);
             }
             "settings" => {

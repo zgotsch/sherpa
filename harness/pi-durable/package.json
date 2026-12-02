@@ -6,7 +6,8 @@
   "description": "Sherpa coach brain sidecar on @earendil-works/pi-durable",
   "scripts": {
     "start": "node src/server.mjs",
-    "dev": "node --watch src/server.mjs"
+    "dev": "node --watch src/server.mjs",
+    "test": "node --test test/*.test.mjs"
   },
   "engines": {
     "node": ">=22"

@@ -104,7 +104,7 @@ pub struct State {
     pub settings: SettingsBridge,
 }
 
-fn refresh_api_key_presence(s: &mut State) {
+pub(crate) fn refresh_api_key_presence(s: &mut State) {
     s.api_key_source = secrets::api_key_source();
     s.api_key_present = s.api_key_source.is_some();
 }
@@ -244,21 +244,24 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
                     }
                 }))
                 .child(action_chip("Comment now", |s| {
-                    if s.paused {
-                        s.comment =
-                            "Unpause first — Comment now needs capture + network.".into();
-                        return;
-                    }
                     refresh_api_key_presence(s);
-                    if !s.api_key_present {
-                        s.comment =
-                            "Need an API key before I can comment — open Settings.".into();
-                        s.settings.open();
-                        return;
+                    match crate::coach::comment_now_ui_decision(s.paused, s.api_key_present) {
+                        crate::coach::CommentNowUiDecision::RefusePaused => {
+                            s.comment =
+                                "Unpause first — Comment now needs capture + network.".into();
+                        }
+                        crate::coach::CommentNowUiDecision::OpenSettingsMissingKey => {
+                            s.comment =
+                                "Need an API key before I can comment — open Settings.".into();
+                            s.settings.open();
+                        }
+                        crate::coach::CommentNowUiDecision::QueueForceSpeak => {
+                            s.flags.request_force_speak();
+                            s.comment =
+                                "Comment now queued — focus an allowlisted editor if needed…"
+                                    .into();
+                        }
                     }
-                    s.flags.request_force_speak();
-                    s.comment =
-                        "Comment now queued — focus an allowlisted editor if needed…".into();
                 }))
                 .child(action_chip("Settings", |s| {
                     refresh_api_key_presence(s);

@@ -17,6 +17,7 @@ import {
 } from "@earendil-works/pi-durable";
 
 import { gateFromClassify, resolveLuna, speakGateContext } from "./classify.mjs";
+import { applyForceSpeakOverride } from "./force_speak.mjs";
 import {
   assistantMessageText,
   parseDataUrl,
@@ -82,18 +83,12 @@ export const CoachTurn = defineTask({
           : { signal: context.abortSignal }),
       });
       let gate = gateFromClassify(classify);
-      if (force_speak && !gate.speak) {
+      const before = gate;
+      gate = applyForceSpeakOverride(gate, force_speak);
+      if (force_speak && before && !before.speak && gate?.speak) {
         console.log(
-          `sherpa-pi-durable: force_speak in task overriding Skip (${gate.reason || gate.situation})`,
+          `sherpa-pi-durable: force_speak in task overriding Skip (${before.reason || before.situation})`,
         );
-        gate = {
-          ...gate,
-          speak: true,
-          situation:
-            gate.situation === "flow" ? "focus_change" : gate.situation,
-          reason: null,
-          forced: true,
-        };
       }
 
       await runtime.commit(async (tx) => {

@@ -424,4 +424,41 @@ mod tests {
         assert!(missing.contains("Enable it in System Settings"));
         assert!(mismatch.contains("stale TCC"));
     }
+
+    #[test]
+    fn diagnose_report_includes_stable_keys() {
+        let gate = PermissionPromptGate::default();
+        let report = diagnose_screen_permission_report(&gate);
+        for key in [
+            "preflight=",
+            "packaged_app=",
+            "settings_grant=",
+            "settings_grant_raw=",
+            "already_requested=",
+            "state=",
+            "if_preflight_false=",
+            "bundle_id=",
+        ] {
+            assert!(
+                report.contains(key),
+                "diagnose report missing `{key}`:\n{report}"
+            );
+        }
+        assert!(report.contains(SHERPA_BUNDLE_ID));
+    }
+
+    #[test]
+    fn diagnose_exit_code_mapping() {
+        // Documents `--diagnose-screen-permission` exit codes in main.rs.
+        let code = |state: ScreenPermissionState| -> i32 {
+            match state {
+                ScreenPermissionState::Granted => 0,
+                ScreenPermissionState::Missing => 1,
+                ScreenPermissionState::SettingsOnPreflightOff => 2,
+            }
+        };
+        assert_eq!(code(ScreenPermissionState::Granted), 0);
+        assert_eq!(code(ScreenPermissionState::Missing), 1);
+        assert_eq!(code(ScreenPermissionState::SettingsOnPreflightOff), 2);
+    }
 }

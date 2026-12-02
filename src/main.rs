@@ -15,6 +15,7 @@ mod secrets;
 mod settings;
 mod smoke_fake;
 mod speech;
+mod test_mode;
 mod tray;
 mod ui;
 
