@@ -86,7 +86,7 @@
       "edit-request",
       "settings-input",
       "settings-window",
-      "settings-coach",
+      "settings-replies",
       "settings-apps",
       "settings-access",
       "settings-access-ax-off"
@@ -113,7 +113,7 @@
         372,
         433
       ],
-      "settings-coach": [
+      "settings-replies": [
         672,
         420
       ],
@@ -527,7 +527,7 @@
           "require_ink": true
         }
       },
-      "settings-coach": {
+      "settings-replies": {
         "sidebar": {
           "rect_pt": [
             0,

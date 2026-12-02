@@ -5,7 +5,7 @@ Base: r2 main panel, r1 Settings structure (sidebar, five sections, form rows), 
 Every element in `index.tsx` carries a `data-story` attribute naming the story numbers below. Story numbers are those in `/workspace/sherpa-design/USER-STORIES.md`.
 
 ## Rules applied
-- Only "Sherpa". Peer copy: statements, no hint or tutor phrasing. No task manager: "Your place" is one editable line.
+- Only "Sherpa". Peer copy: useful tool for any experience level — no Coach/Teaching/tutor phrasing. No task manager: "Your place" is one editable line.
 - Colour is a signal: amber = you (your turns, a live mic, and "needs permission", which is your action); blue = Sherpa (its turns, line refs, the ring, selected states). Everything else is neutral. No red/green in the diff.
 - **Dashed key chip = proposed shortcut.** None of the keys exist in the build. Each still that shows one carries the line "Dashed keys are proposed shortcuts, not in the build." Proposed: `↵` Show line, `esc` Dismiss / Decline, `⌘↵` Allow, hold `Right ⌥` to talk (the build's stored default). The ladder's 1/2/3 and ⌘⇧A from r2 are gone.
 - Icons are only kept where a story needs the symbol (see "Icons").
@@ -28,7 +28,7 @@ Every element in `index.tsx` carries a `data-story` attribute naming the story n
 | Dismiss `esc` (proposed) | 5 | On the current comment | |
 | Composer "Ask Sherpa" | 3 | Always visible | Typed; no Mic button |
 | "Hold Right ⌥ to talk" hint (proposed) | 3 | Always visible, 11px | The voice entry point |
-| Teaching / Reference chips | 11 | Removed | Settings only (Zach) |
+| Reply-mode chips on portrait | 11 | Removed | Settings → Replies only (Zach) |
 
 ### Write-with-permission (`portrait-edit`)
 | Element | Story | Tier | Note |
@@ -65,10 +65,10 @@ Every element in `index.tsx` carries a `data-story` attribute naming the story n
 ### Settings (`settings`, `-apps`, `-access`, `-input`, `-window`; r1 sidebar, five sections)
 | Element | Story | Tier | Note |
 |---|---|---|---|
-| Sidebar: Coach, Apps, Access, Input, Window (text only) | 1, 7, 11 | Settings | No nav icons (cut). Amber dot on Access = needs attention |
+| Sidebar: Replies, Apps, Access, Input, Window (text only) | 1, 7, 11 | Settings | No nav icons (cut). Amber dot on Access = needs attention |
 | Privacy line in the sidebar foot | 1, 8 | Settings | "Sherpa only captures allowed editors, and never while paused." |
-| Coach · Mode (Teaching / Reference) + one line each | 11 | Settings | Only place for modes |
-| Coach · "Sherpa speaks up" ladder, "Each level includes the ones above. Ask Sherpa always works." | 7 | Settings | Radio, current level filled |
+| Replies · Mode (Explain as we go / Just the answer) + one line each | 11 | Settings | Only place for reply modes |
+| Replies · "Sherpa speaks up" ladder, "Each level includes the ones above. Ask Sherpa always works." | 7 | Settings | Radio, current level filled |
 | Apps · six default editors, remove ✕, Add frontmost app, Reset to the six editors | 1 | Settings | Names are the build's six. No ⌘⇧A |
 | Access · API key (masked) + Replace / Clear | 1 | Settings | "Saved to Keychain. Never logged." |
 | Access · Screen Recording Allowed + Recheck | 1, 2 | Settings | |
