@@ -1,0 +1,11 @@
+{
+  "name": "sherpa",
+  "private": true,
+  "description": "Sherpa macOS pair-coach; Stageshow demo lives under stageshow/",
+  "scripts": {
+    "postinstall": "npm --prefix stageshow install --include=optional",
+    "dev": "npm --prefix stageshow run dev",
+    "film:still": "npm --prefix stageshow exec -- node scripts/film.mjs",
+    "typecheck:stageshow": "npm --prefix stageshow run typecheck"
+  }
+}

@@ -1,0 +1,9 @@
+node_modules/
+rehearsal/*.png
+rehearsal/*.jpg
+rehearsal/*.webp
+rehearsal/*.json
+dist/
+.DS_Store
+
+*.log

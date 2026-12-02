@@ -53,7 +53,7 @@ if [[ ! -f "$SIDE_DST/src/server.mjs" ]]; then
   exit 1
 fi
 
-# Stamp the git tip so dogfood can tell a stale bundle from current main.
+# Stamp the git tip into the bundle for version checks.
 # Must land before codesign so the signature covers Resources/GIT_SHA.
 GIT_SHA="$(git -C "$ROOT" rev-parse --short HEAD 2>/dev/null || echo unknown)"
 printf '%s\n' "$GIT_SHA" > "$APP/Contents/Resources/GIT_SHA"
@@ -84,7 +84,3 @@ echo
 echo "First launch: grant Screen Recording to Sherpa in"
 echo "  System Settings → Privacy & Security → Screen Recording"
 echo "Then relaunch (TCC attaches to $BUNDLE_ID, not Terminal)."
-echo
-echo "Coach brain is always Pi Durable (sidecar auto-spawned; needs Node >=22)."
-echo "API key: Keychain (preferred) or gitignored ~/projects/sherpa/.env for dogfood."
-echo "If the portrait still shows Mute, you are on a stale build — re-run mise run app."

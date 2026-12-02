@@ -15,7 +15,7 @@ use crate::secrets::{self, ApiKeySource};
 pub const SETTINGS_SIZE: (f32, f32) = (420.0, 360.0);
 pub const SETTINGS_MIN: (f32, f32) = (360.0, 300.0);
 
-const TITLEBAR_H: f32 = 40.0;
+const TITLEBAR_H: f32 = 38.0;
 
 pub struct SettingsState {
     pub api_key_present: bool,
@@ -90,25 +90,30 @@ fn action_chip(label: &str, on_press: impl Fn(&mut SettingsState) + 'static) -> 
         .child(text(label).font(type_::LABEL).color(t.text))
 }
 
-fn view(s: &SettingsState, _: &mut Cx<SettingsState>) -> El {
+fn view(s: &SettingsState, cx: &mut Cx<SettingsState>) -> El {
     let t = tok::theme(true);
+    let insets = cx.chrome_insets();
     col()
         .w_full()
         .h_full()
         .fill(t.bg)
         .child(
-            // Drag band under the transparent titlebar / traffic lights.
-            row()
+            el()
                 .w_full()
-                .h(TITLEBAR_H)
-                .px(72.0)
-                .items_center()
+                .h(insets.height.max(TITLEBAR_H))
+                .border_sides([0.0, 0.0, 0.5, 0.0], t.card_border.alpha(0.7))
                 .window_drag()
                 .child(
-                    text("Settings")
-                        .font(type_::LABEL)
-                        .color(t.text_secondary)
-                        .w_full(),
+                    row()
+                        .w_full()
+                        .h_full()
+                        .center()
+                        .window_drag()
+                        .child(
+                            text("Settings")
+                                .font(type_::LABEL)
+                                .color(t.text_secondary),
+                        ),
                 ),
         )
         .child(
@@ -219,12 +224,7 @@ pub fn attach(app: &mut App<crate::ui::State>) -> (AppHandle<SettingsState>, Set
         min_size: Some(SETTINGS_MIN),
         ..Default::default()
     })
-    .titlebar(rune::Titlebar::new(TITLEBAR_H).traffic_lights(14.0, 12.0))
-    .chrome(rune::Chrome {
-        full_size_content: true,
-        traffic_lights: Some((14.0, 12.0)),
-        drag_regions: true,
-    })
+    .titlebar(rune::Titlebar::new(TITLEBAR_H))
     .on_ready(move |handle| {
         bridge_for_ready.bind(handle.clone());
     });

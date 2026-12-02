@@ -22,7 +22,8 @@ pub const PORTRAIT_MIN: (f32, f32) = (260.0, 480.0);
 pub const PORTRAIT_MAX: (f32, f32) = (360.0, 900.0);
 
 /// Height of the Rune custom titlebar band (traffic lights + drag).
-pub const TITLEBAR_H: f32 = 40.0;
+/// Matches a normal macOS caption strip; Rune centers the lights in this band.
+pub const TITLEBAR_H: f32 = 38.0;
 
 pub const PLACEHOLDER_COMMENT: &str =
     "Idle until an allowlisted editor is frontmost. I'll stay quiet in flow \
@@ -184,8 +185,9 @@ fn key_hint(s: &State) -> String {
     }
 }
 
-pub fn view(s: &State, _: &mut Cx<State>) -> El {
+pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     let t = tok::theme(true);
+    let insets = cx.chrome_insets();
     let allowlist = capture::allowlist_labels().join(" · ");
 
     let loop_hint = match s.privacy {
@@ -320,18 +322,24 @@ pub fn view(s: &State, _: &mut Cx<State>) -> El {
         .h_full()
         .fill(t.bg)
         .child(
-            // Custom titlebar drag band — keeps traffic lights from clipping content.
-            row()
+            // Drag band under AppKit traffic lights. Title is centered on the
+            // full window width (macOS caption style); lights overlay the leading edge.
+            el()
                 .w_full()
-                .h(TITLEBAR_H)
-                .px(72.0)
-                .items_center()
+                .h(insets.height.max(TITLEBAR_H))
+                .border_sides([0.0, 0.0, 0.5, 0.0], t.card_border.alpha(0.7))
                 .window_drag()
                 .child(
-                    text("Sherpa")
-                        .font(type_::LABEL)
-                        .color(t.text_secondary)
-                        .w_full(),
+                    row()
+                        .w_full()
+                        .h_full()
+                        .center()
+                        .window_drag()
+                        .child(
+                            text("Sherpa")
+                                .font(type_::LABEL)
+                                .color(t.text_secondary),
+                        ),
                 ),
         )
         .child(body)

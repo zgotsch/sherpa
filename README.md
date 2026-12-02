@@ -19,62 +19,46 @@ Built with **[Rune](https://github.com/anomalyco/rune)** (Rust GPU UI). Not Swif
 | Attention highlight overlay | Works (transient click-through ring over normalized region) |
 | Screen Recording / TCC UX | Works (preflight + prompt, Needs Permission pill, Screen Recording… / Retry) |
 | Comment cadence | Event triggers (focus / title / error-idle / 3m heartbeat) + ≥25s hard rate limit |
-| Comment now | Portrait / tray force-Speak (bypasses Decisions Skip for dogfood) |
+| Comment now | Portrait / tray force-Speak (bypasses Decisions Skip) |
 | Spoken audio | macOS `say` when commentary is shown; Pause stops speech |
-| Agent harness | **Always Pi Durable** (auto-spawned Node sidecar, SQLite) |
-| Settings window | Dedicated window for API key (portrait stays coach-focused) |
-| API key | Keychain (`com.zgotsch.sherpa`) preferred; `OPENAI_API_KEY` / `.env` fallback |
-| App bundle | `mise run app` → `dist/Sherpa.app` (`com.zgotsch.sherpa`, ad-hoc signed) |
+| Agent harness | **Always Pi Durable** (auto-spawned, SQLite) |
+| Settings window | Dedicated window for API key |
+| API key | Keychain (`com.zgotsch.sherpa`); `OPENAI_API_KEY` / `.env` fallback |
+| App bundle | `mise run app` → `dist/Sherpa.app` |
 | ScreenCaptureKit | Preferred via `objc2-screen-capture-kit`; sticky CG fallback on TCC/API hard fail |
 | CI | GitHub Actions on `macos-latest`: `cargo test` + `clippy -D warnings` + `smoke-fake` |
 | Feature map / tests | Tier A cargo tags (F5/F7/F11) + `mise run smoke-fake` (no live OpenAI) |
 
 Outside the allowlist: **no capture, no network**. Permission denied fails soft (no image upload).
 
-## Requirements
+## Setup
 
-- macOS 15+ (tested on 15.5)
-- **Node.js ≥22** (sidecar; Homebrew `node` is fine)
-- Screen Recording permission for **Sherpa** when using `dist/Sherpa.app` (`com.zgotsch.sherpa`). `cargo run` / `mise run dev` still inherit the launching Terminal/IDE’s TCC identity.
-- [mise](https://mise.jdx.dev) or Rust **1.99.1+**
-- OpenAI API key in Keychain (**Settings** window) or `OPENAI_API_KEY` / gitignored `.env` fallback
-
-## Run (zero extra env)
+- macOS 15+
+- Node.js for the Pi Durable sidecar (`mise` / Homebrew)
+- Screen Recording for **Sherpa** (`com.zgotsch.sherpa`) when launching the `.app`
+- Rust via [mise](https://mise.jdx.dev) (toolchain pinned in-repo)
+- OpenAI API key via **Settings** (Keychain) or local `.env`
 
 ```sh
 cd ~/projects/sherpa
 mise install
-# once: Settings → paste key → Save to Keychain
-# (dogfood: gitignored .env with OPENAI_API_KEY — loaded even under `open .app`)
-mise run app                 # packages + bundles pi-durable under Resources
+mise run app
 open dist/Sherpa.app
-# cat dist/Sherpa.app/Contents/Resources/GIT_SHA  # must match git rev-parse --short HEAD
-# Focus Zed/VS Code/Cursor, then tap Comment now (or tray → Comment now) for a Speak in ~seconds
 ```
-
-Grant **Screen Recording** to **Sherpa**, then relaunch. No `SHERPA_HARNESS`.
-Sherpa auto-spawns `harness/pi-durable` (or the copy inside the app bundle).
 
 Dev without packaging:
 
 ```sh
 cd harness/pi-durable && npm install   # once
-cargo run                              # auto-spawns sidecar from repo tree
+cargo run
 ```
 
-Headless / CI helpers:
+Checks:
 
 ```sh
 cargo test
 cargo clippy --all-targets -- -D warnings
-mise run snap
-mise run app
-```
-
-GitHub Actions (`.github/workflows/ci.yml`) runs `cargo test` / clippy / `smoke-fake` on a macOS runner (ScreenCaptureKit + objc), after `npm ci` in `harness/pi-durable` for the sidecar health test.
-
-```sh
-mise run smoke-fake   # fake capture + Decisions; writes dist/smoke/report.md
+mise run smoke-fake
 ```
 
 ## Allowlist (bundle IDs)
@@ -97,13 +81,15 @@ src/attention.rs / overlay  Normalized region + transient ring
 src/openai/                 Types + commentary parse
 src/speech.rs               macOS system speech (`say`) for spoken comments
 src/secrets.rs              Keychain + OPENAI_API_KEY resolution
-harness/pi-durable/         Node sidecar: Durable + Codemode + models.classify
+src/settings.rs             Settings window
+harness/pi-durable/         Pi Durable sidecar
 macos/Info.plist            .app identity (com.zgotsch.sherpa)
 macos/Sherpa.entitlements   Unsandboxed; Screen Recording is TCC
+stageshow/                  Product demo (Stageshow kit + scene)
 ```
 
 ## Privacy
 
 - Images only from allowlisted editor windows — **not** full desktop.
-- Pause = hard stop on capture, network, speech, and new comments (SHE-18; no separate Mute).
+- Pause = hard stop on capture, network, speech, and new comments.
 - Status pill: Idle / Watching `{app}` / Sending / Needs Screen Recording / Paused.

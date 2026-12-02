@@ -20,7 +20,7 @@ mod ui;
 
 use std::sync::{Arc, Mutex};
 
-use rune::{App, AppSpec, Chrome, Titlebar, WindowHandle, WindowOptions};
+use rune::{App, AppSpec, Titlebar, WindowHandle, WindowOptions};
 
 use crate::coach::ControlFlags;
 use crate::overlay::AttentionOverlay;
@@ -89,14 +89,9 @@ fn main() {
         max_size: Some(ui::PORTRAIT_MAX),
         ..Default::default()
     })
-    // Clean macOS titlebar: full-size content + traffic lights in a dedicated band
-    // so portrait chrome never clips under the native caption controls.
-    .titlebar(Titlebar::new(ui::TITLEBAR_H).traffic_lights(14.0, 12.0))
-    .chrome(Chrome {
-        full_size_content: true,
-        traffic_lights: Some((14.0, 12.0)),
-        drag_regions: true,
-    })
+    // App-drawn titlebar: Rune hides the native bar, keeps traffic lights
+    // vertically centered in the band, and honors `.window_drag()` regions.
+    .titlebar(Titlebar::new(ui::TITLEBAR_H))
     // Tray keeps the process alive when the portrait is hidden or closed.
     .keep_running()
     .on_close(|s, _| {
