@@ -964,6 +964,16 @@
           "min": 96.0,
           "forbid_ink": true
         },
+        "card_divider": {
+          "rect_pt": [
+            0,
+            201,
+            372,
+            3
+          ],
+          "min": 92.0,
+          "require_ink": true
+        },
         "card_pack": {
           "rect_pt": [
             14,
@@ -971,7 +981,7 @@
             220,
             20
           ],
-          "min": 88.0,
+          "min": 89.5,
           "require_ink": true
         },
         "composer": {

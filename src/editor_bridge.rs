@@ -85,6 +85,10 @@ pub const NOTHING_TO_UNDO: &str = "Nothing to undo — no edit was applied to th
 /// Verify-after-write failed and the buffer is no longer identical to the pre-write read.
 pub const UNEXPECTED_EDIT: &str =
     "Editor changed the buffer, but not to the edit we sent. Check the file before retrying.";
+/// Undo verify-after-write failed and the buffer is no longer identical to the pre-undo read.
+/// Must not claim “Nothing was reverted” when something did change.
+pub const UNEXPECTED_UNDO: &str =
+    "Editor changed the buffer during Undo, but not back to the prior text. Check the file before retrying.";
 
 
 fn strip_file_url(document: &str) -> String {

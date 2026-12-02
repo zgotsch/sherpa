@@ -459,6 +459,11 @@ pub fn begin_undo(state: &mut InteractionState) -> bool {
     true
 }
 
+/// Clear a stuck in-flight flag (worker panic / drop guard). Does not change the open card.
+pub fn clear_edit_flight(state: &mut InteractionState) {
+    state.edit_flight = EditFlight::Idle;
+}
+
 pub fn commit_undo_applied(
     state: &mut InteractionState,
     result: Result<(), String>,
@@ -1190,5 +1195,29 @@ mod tests {
         assert_eq!(note.as_deref(), Some("Undo applied."));
         assert_eq!(state.edit_flight, EditFlight::Idle);
         assert!(state.open.is_none());
+    }
+
+    #[test]
+    fn clear_edit_flight_rearms_without_touching_card() {
+        let mut state = InteractionState {
+            open: Some(OpenCard::EditRequest {
+                proposal: EditProposal {
+                    file: "day07.ml".into(),
+                    line: 8,
+                    rationale: "fix".into(),
+                    scope: "edits line 8 only".into(),
+                    before: "b1".into(),
+                    after: "compare".into(),
+                },
+                allow_note: None,
+            }),
+            edit_flight: EditFlight::AllowPending,
+            ..Default::default()
+        };
+        assert!(!allow_is_available(&state));
+        clear_edit_flight(&mut state);
+        assert_eq!(state.edit_flight, EditFlight::Idle);
+        assert!(allow_is_available(&state));
+        assert!(matches!(state.open, Some(OpenCard::EditRequest { .. })));
     }
 }

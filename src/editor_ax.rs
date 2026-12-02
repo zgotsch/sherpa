@@ -24,7 +24,7 @@ use std::sync::Mutex;
 use crate::edit_splice::{self, EDIT_NOT_KEPT};
 use crate::editor_bridge::{
     ApplyResult, EditProposal, JumpResult, SelectionRange, BUFFER_MISMATCH, FILE_NOT_OPEN,
-    NO_EDITOR, NOTHING_TO_UNDO, UNDO_BUFFER_CHANGED, UNEXPECTED_EDIT,
+    NO_EDITOR, NOTHING_TO_UNDO, UNDO_BUFFER_CHANGED, UNEXPECTED_EDIT, UNEXPECTED_UNDO,
 };
 use crate::store::{self, AppliedEditRow};
 
@@ -725,6 +725,7 @@ pub fn undo_last_apply(pid: i32) -> Result<(), String> {
         }
         let verified =
             get_string_attr(text_el, "AXValue").ok_or_else(|| NO_TEXT_VIEW.to_string())?;
+        // Unchanged → honest “nothing was reverted”; drifted → UNEXPECTED_UNDO (not the same claim).
         verify_span_or_honest(
             &live,
             &verified,
@@ -732,7 +733,7 @@ pub fn undo_last_apply(pid: i32) -> Result<(), String> {
             before_end,
             &record.before,
             UNDO_BUFFER_CHANGED,
-            UNDO_BUFFER_CHANGED,
+            UNEXPECTED_UNDO,
         )?;
         let caret_utf16 = edit_splice::utf8_to_utf16_offset(&verified, before_end);
         let _ = set_collapsed_caret_and_scroll(text_el, caret_utf16);
@@ -786,6 +787,63 @@ mod tests {
             "unchanged"
         );
         assert!(verify_span_or_honest(before, "hello Xorld", 6, 7, "X", "u", "c").is_ok());
+    }
+
+    #[test]
+    fn undo_verify_uses_unexpected_undo_when_buffer_drifted() {
+        // Apply-side unchanged vs drifted.
+        assert_eq!(
+            verify_span_or_honest(
+                "after-text",
+                "after-text",
+                0,
+                5,
+                "prior",
+                EDIT_NOT_KEPT,
+                UNEXPECTED_EDIT,
+            )
+            .unwrap_err(),
+            EDIT_NOT_KEPT
+        );
+        assert_eq!(
+            verify_span_or_honest(
+                "after-text",
+                "weird-text",
+                0,
+                5,
+                "prior",
+                EDIT_NOT_KEPT,
+                UNEXPECTED_EDIT,
+            )
+            .unwrap_err(),
+            UNEXPECTED_EDIT
+        );
+        // Undo-side: drifted buffer must not claim “Nothing was reverted”.
+        let err = verify_span_or_honest(
+            "after-text",
+            "weird-text",
+            0,
+            5,
+            "prior",
+            UNDO_BUFFER_CHANGED,
+            UNEXPECTED_UNDO,
+        )
+        .unwrap_err();
+        assert_eq!(err, UNEXPECTED_UNDO);
+        assert!(!err.to_ascii_lowercase().contains("nothing was reverted"));
+        assert_eq!(
+            verify_span_or_honest(
+                "after-text",
+                "after-text",
+                0,
+                5,
+                "prior",
+                UNDO_BUFFER_CHANGED,
+                UNEXPECTED_UNDO,
+            )
+            .unwrap_err(),
+            UNDO_BUFFER_CHANGED
+        );
     }
 
     #[test]

@@ -595,6 +595,24 @@ pub(crate) fn action_dismiss_or_decline(s: &mut State) {
     s.clear_notice();
 }
 
+/// If the Allow/Undo worker panics before `commit_*`, re-enable the buttons.
+struct EditFlightResetGuard {
+    handle: AppHandle<State>,
+    armed: bool,
+}
+
+impl Drop for EditFlightResetGuard {
+    fn drop(&mut self) {
+        if !self.armed {
+            return;
+        }
+        let handle = self.handle.clone();
+        handle.update(|s, _| {
+            interactions::clear_edit_flight(&mut s.ix);
+        });
+    }
+}
+
 pub(crate) fn action_allow_edit(s: &mut State) {
     let ctx = jump_ctx(s);
     if let Some(handle) = portrait_app() {
@@ -602,7 +620,18 @@ pub(crate) fn action_allow_edit(s: &mut State) {
             return;
         };
         std::thread::spawn(move || {
-            let result = editor_bridge::bridge().apply_edit(&proposal, ctx);
+            let mut guard = EditFlightResetGuard {
+                handle: handle.clone(),
+                armed: true,
+            };
+            let result = match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                editor_bridge::bridge().apply_edit(&proposal, ctx)
+            })) {
+                Ok(r) => r,
+                Err(_) => Err(
+                    "Apply failed unexpectedly. Nothing was changed in the buffer.".into(),
+                ),
+            };
             handle.update(move |s, _| {
                 if let Some(note) = interactions::commit_allow_edit(&mut s.ix, proposal, result) {
                     s.set_notice(note);
@@ -611,6 +640,7 @@ pub(crate) fn action_allow_edit(s: &mut State) {
                     s.clear_notice();
                 }
             });
+            guard.armed = false;
         });
     } else if let Some(note) =
         interactions::allow_edit(&mut s.ix, editor_bridge::bridge(), ctx)
@@ -631,12 +661,24 @@ pub(crate) fn action_undo_applied(s: &mut State) {
             return;
         }
         std::thread::spawn(move || {
-            let result = editor_bridge::bridge().undo_last_apply(ctx);
+            let mut guard = EditFlightResetGuard {
+                handle: handle.clone(),
+                armed: true,
+            };
+            let result = match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                editor_bridge::bridge().undo_last_apply(ctx)
+            })) {
+                Ok(r) => r,
+                Err(_) => Err(
+                    "Undo failed unexpectedly. Check the file before retrying.".into(),
+                ),
+            };
             handle.update(move |s, _| {
                 if let Some(note) = interactions::commit_undo_applied(&mut s.ix, result) {
                     s.set_notice(note);
                 }
             });
+            guard.armed = false;
         });
     } else if let Some(note) =
         interactions::undo_applied(&mut s.ix, editor_bridge::bridge(), ctx)

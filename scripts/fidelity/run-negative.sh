@@ -118,15 +118,15 @@ if applied_mock.exists():
     Image.fromarray(notice).save(out / "applied-extra-notice.png")
     print("wrote applied-extra-notice.png")
 
-    # 8) 22pt blank shift above the Applied card — card_pack require_ink must reject.
+    # 8) 22pt blank at y≈190–212 — card_divider / card_pack require_ink must reject.
     shifted = np.asarray(Image.open(applied_mock).convert("RGB")).copy()
     H = shifted.shape[0]
     shift_px = 22 * 2
-    band_y = 200 * 2  # just above Applied card head
+    band_y = 190 * 2  # above Applied card divider (~201)
     if band_y + shift_px < H:
         shifted[band_y + shift_px :, :] = shifted[band_y : H - shift_px, :]
-        # Flat hover-like blank where the card head used to be.
-        shifted[band_y : band_y + shift_px, :] = (25, 25, 26)
+        # Flat bg blank where the divider / card head used to be.
+        shifted[band_y : band_y + shift_px, :] = (16, 16, 17)
         Image.fromarray(shifted).save(out / "applied-blank-shift.png")
         print("wrote applied-blank-shift.png")
 
