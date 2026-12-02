@@ -5,7 +5,13 @@ const curated = [
     id: 'sherpa-demo',
     name: 'Sherpa portrait',
     kind: 'Scene',
-    note: 'Companion portrait with fixed 38px titlebar; Comment now streams a Lead note, then Pause hard-stops.',
+    note: 'Companion portrait with fixed 38px titlebar; Comment now streams a Sherpa note, then Pause hard-stops.',
+  },
+  {
+    id: 'sherpa-settings',
+    name: 'Sherpa settings',
+    kind: 'Scene',
+    note: 'Five-section Settings: Coach dial + interrupt, Apps allowlist, Access, Input stub, Window always-on-top.',
   },
 ] as const
 

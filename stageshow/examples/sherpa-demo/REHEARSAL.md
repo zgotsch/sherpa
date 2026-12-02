@@ -1,10 +1,10 @@
 # Rehearsal: sherpa-demo
 
-Gold: `ai-chat` (streamed Lead + `Window` chrome) with `close-up` / pinned-bottom-bleed framing from `hero-demo` / framing table. Kept kit `Window` 38px caption + traffic lights; restyled to Sherpa dark portrait tokens; story is Comment now → Lead stream → Pause.
+Gold: `ai-chat` (streamed Sherpa note + `Window` chrome) with `close-up` / pinned-bottom-bleed framing from `hero-demo` / framing table. Kept kit `Window` 38px caption + traffic lights; restyled to Sherpa dark portrait tokens; story is Comment now → Sherpa stream → Pause.
 
-Beats: 1 Watching rest · 2 click Comment now · 3 Sending · 4 Lead streams · 5 click Pause · 6 unpause back to Watching, cursor returns to rest · loop ~18s
+Beats: 1 Watching rest · 2 click Comment now · 3 Sending · 4 Sherpa streams · 5 click Pause · 6 unpause back to Watching, cursor returns to rest · loop ~18s
 
-Captured: still + loop at playground width and `--width 390`; reduced-motion poster (Lead payoff) at both widths; `--at pause --slow 6`; host `layout.mjs` on viewer `.pg` and direct `?capture=` at 390.
+Captured: still + loop at playground width and `--width 390`; reduced-motion poster (Sherpa payoff) at both widths; `--at pause --slow 6`; host `layout.mjs` on viewer `.pg` and direct `?capture=` at 390.
 
 Gate (still wide):
 ```
@@ -60,7 +60,7 @@ node scripts/layout.mjs "http://stageshow.localhost:1355/?example=sherpa-demo" -
 Fresh-eye pass against `references/review.md` + `verify.md` on `poster.png`, `still-390.png`, `loop.png`, `loop-390.png`, `pause-slow.png`.
 
 - Framing: one gutter, top-left chrome in, bleed right+bottom; compact landscape crop clears the tall-desktop film line. Matches close-up gold intent more than a floating whole window.
-- Hierarchy: real words on status, actions, Lead; bars only as idle filler and meta filler. Heaviest mark is the Lead stream / Comment now path.
+- Hierarchy: real words on status, actions, Sherpa; bars only as idle filler and meta filler. Heaviest mark is the Sherpa stream / Comment now path.
 - Motion: Comment now press → Sending → stream; Pause holds footprint via States; meta rolls; loop returns to Watching with unpause cause. Wide loop sampling gaps remain inconclusive-only.
 - Polish: kit titlebar asymmetry left standing on purpose. No Speak/TTS surface in the demo.
 

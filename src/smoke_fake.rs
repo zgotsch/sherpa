@@ -164,7 +164,7 @@ pub fn run() -> i32 {
         )]);
         return 1;
     };
-    let frame = tiny_png_frame(*allowed, "main.rs — sherpa");
+    let frame = tiny_png_frame(allowed, "main.rs — sherpa");
 
     let watching = FakeCapture {
         paused: false,

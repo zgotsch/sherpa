@@ -11,6 +11,7 @@ mod harness;
 mod openai;
 mod overlay;
 mod portrait;
+mod prefs;
 mod secrets;
 mod settings;
 mod smoke_fake;
@@ -69,15 +70,20 @@ fn main() {
 
     // Local dogfood: load gitignored `.env` (never logged). Keychain still preferred.
     secrets::load_dotenv();
+    let prefs = prefs::init();
 
     let window: Arc<Mutex<Option<WindowHandle>>> = Arc::new(Mutex::new(None));
     let window_for_ready = Arc::clone(&window);
+    let window_for_settings = Arc::clone(&window);
+    let window_for_init = Arc::clone(&window);
     let flags = Arc::new(ControlFlags::default());
     let flags_for_init = Arc::clone(&flags);
     let status_tray = StatusTray::new();
     let tray_for_init = Arc::clone(&status_tray);
     let api_key_source = secrets::api_key_source();
     let api_key_present = api_key_source.is_some();
+    let always_on_top = prefs.always_on_top;
+    let window_position = prefs.window_position;
 
     let mut app = App::new(AppSpec::new(
         "Sherpa",
@@ -87,20 +93,20 @@ fn main() {
     ))
     .init(move || State {
         paused: false,
-        always_on_top: false,
+        always_on_top,
         privacy: PrivacyStatus::Idle,
         comment: ui::PLACEHOLDER_COMMENT.to_string(),
         api_key_present,
         api_key_source,
         last_frontmost: None,
-        window: Arc::clone(&window),
+        window: window_for_init,
         flags: flags_for_init,
         tray: tray_for_init,
         // Replaced after settings::attach binds the real bridge into state.
         settings: SettingsBridge::new(),
     })
     .window_options(WindowOptions {
-        always_on_top: false,
+        always_on_top,
         resizable: true,
         min_size: Some(ui::PORTRAIT_MIN),
         max_size: Some(ui::PORTRAIT_MAX),
@@ -115,12 +121,17 @@ fn main() {
         s.tray.set_portrait_visible(false, s.paused);
     })
     .on_ready(move |handle| {
+        handle.set_always_on_top(always_on_top);
+        handle.place(
+            rune::DisplayTarget::Primary,
+            window_position.overlay_placement(),
+        );
         if let Ok(mut slot) = window_for_ready.lock() {
             *slot = Some(handle.clone());
         }
     });
 
-    let (_settings_handle, settings_bridge) = settings::attach(&mut app);
+    let (_settings_handle, settings_bridge) = settings::attach(&mut app, window_for_settings);
     let settings_for_state = settings_bridge.clone();
     let settings_for_coach = settings_bridge.clone();
     let settings_for_tray = settings_bridge;

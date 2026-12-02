@@ -22,7 +22,7 @@ export function speakGateContext(appLabel, windowTitle, image) {
       worth_commenting: {
         type: "bool",
         instructions:
-          "A calm tech lead is pairing. Is this a moment worth a short spoken comment (new file/focus, stuck on an error, exploring unfamiliar code)? Prefer silence during rapid typing or flow.",
+          "Sherpa is pairing as a calm coach. Is this a moment worth a short spoken comment (new file/focus, stuck on an error, exploring unfamiliar code)? Prefer silence during rapid typing or flow.",
         criteria: {
           true: "Worth a short spoken pair-coach comment",
           false: "Stay quiet; flow or nothing useful to say",

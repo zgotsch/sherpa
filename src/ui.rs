@@ -1,8 +1,8 @@
-//! Portrait companion UI: pause / always-on-top + live commentary.
+//! Portrait companion UI: pause + live commentary (always-on-top lives in Settings).
 //!
 //! Features: F1 (launch), F2 (status), F11 (pause).
 //! SHE-15: all multi-line copy uses `w_full().wrap()` so it stays inside the
-//! portrait width (Lead card, footer meta lines).
+//! portrait width (Sherpa card, footer meta lines).
 //! SHE-18: single Pause control (no separate Mute).
 //! SHE-20/21: Settings lives in its own window; Comment now force-speaks.
 
@@ -235,14 +235,6 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
                         crate::speech::speaker().stop();
                     }
                 }))
-                .child(toggle_chip("On top", s.always_on_top, |s| {
-                    s.always_on_top = !s.always_on_top;
-                    if let Ok(guard) = s.window.lock()
-                        && let Some(handle) = guard.as_ref()
-                    {
-                        handle.set_always_on_top(s.always_on_top);
-                    }
-                }))
                 .child(action_chip("Comment now", |s| {
                     refresh_api_key_presence(s);
                     match crate::coach::comment_now_ui_decision(s.paused, s.api_key_present) {
@@ -332,7 +324,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
                         .w_full()
                         .gap(10.0)
                         .child(
-                            text("Lead")
+                            text("Sherpa")
                                 .font(type_::LABEL)
                                 .color(tok::accent(2, true)),
                         )

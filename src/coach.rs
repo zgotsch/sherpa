@@ -228,8 +228,8 @@ fn run_loop(
 
         // Allowlisted editor just became (or switched to) frontmost → raise portrait
         // without stealing key focus from the editor (orderFrontRegardless).
-        if last_raised_bundle.as_deref() != Some(allowed.bundle_id) {
-            last_raised_bundle = Some(allowed.bundle_id.to_string());
+        if last_raised_bundle.as_deref() != Some(allowed.bundle_id.as_str()) {
+            last_raised_bundle = Some(allowed.bundle_id.clone());
             portrait::raise_without_focus(&handle);
         }
 
@@ -249,7 +249,7 @@ fn run_loop(
                 &handle,
                 &mut last_status_key,
                 privacy,
-                Some(allowed.display_name),
+                Some(allowed.display_name.as_str()),
             );
             let notice_key = format!("{privacy:?}:{}", perm.hint());
             if permission_notice_key != notice_key {
@@ -272,7 +272,7 @@ fn run_loop(
             &handle,
             &mut last_status_key,
             PrivacyStatus::Watching,
-            Some(allowed.display_name),
+            Some(allowed.display_name.as_str()),
         );
 
         // Comment now bypasses the rate-limit wait (still needs allowlisted focus).
@@ -294,11 +294,15 @@ fn run_loop(
         let Some(trigger) = trigger else {
             continue;
         };
+        // Interrupt level (Settings → Coach) gates proactive cadence; Comment now always runs.
+        if !force_speak && !crate::prefs::interrupt_level().allows_trigger(trigger) {
+            continue;
+        }
         eprintln!("sherpa: cadence trigger={trigger:?} force_speak={force_speak}");
 
         let Some(api_key) = secrets::resolve_api_key() else {
-            // Visible failure: Watching + idle Lead looked "broken" when the key was
-            // missing (stale .app / .env not loaded). Surface it in Lead + open Settings.
+            // Visible failure: Watching + idle Sherpa card looked "broken" when the key was
+            // missing (stale .app / .env not loaded). Surface it in Sherpa's card + open Settings.
             eprintln!("sherpa: cadence fired but no API key (Keychain or .env)");
             settings.open();
             handle.update(|s, _| {
@@ -317,7 +321,7 @@ fn run_loop(
             &handle,
             &mut last_status_key,
             PrivacyStatus::Sending,
-            Some(allowed.display_name),
+            Some(allowed.display_name.as_str()),
         );
 
         // Shared privacy gate — capture + model call only if still live + allowlisted.
@@ -328,7 +332,7 @@ fn run_loop(
             let data_url = frame.data_url();
             brain.decide_and_maybe_comment(
                 &data_url,
-                frame.app.display_name,
+                frame.app.display_name.as_str(),
                 frame.window_title.as_deref(),
                 force_speak,
             )
@@ -369,7 +373,7 @@ fn run_loop(
                     &handle,
                     &mut last_status_key,
                     privacy,
-                    Some(allowed.display_name),
+                    Some(allowed.display_name.as_str()),
                 );
                 let hint = perm.hint().to_string();
                 handle.update(move |s, _| {
@@ -384,7 +388,7 @@ fn run_loop(
                     &handle,
                     &mut last_status_key,
                     PrivacyStatus::Watching,
-                    Some(allowed.display_name),
+                    Some(allowed.display_name.as_str()),
                 );
             }
             OutboundTurnOutcome::NoFrame => {
@@ -393,7 +397,7 @@ fn run_loop(
                     &handle,
                     &mut last_status_key,
                     PrivacyStatus::Watching,
-                    Some(allowed.display_name),
+                    Some(allowed.display_name.as_str()),
                 );
             }
             OutboundTurnOutcome::Decided {
@@ -434,7 +438,7 @@ fn run_loop(
                     SpeakDecision::Skip { reason, .. } => {
                         let reason = reason.clone();
                         eprintln!("sherpa: decisions skip ({reason})");
-                        // Always refresh Lead so Skip isn't mistaken for a dead loop.
+                        // Always refresh Sherpa's card so Skip isn't mistaken for a dead loop.
                         handle.update(move |s, _| {
                             s.comment = format!(
                                 "Watching — staying quiet ({reason}). \
@@ -447,7 +451,7 @@ fn run_loop(
                             &handle,
                             &mut last_status_key,
                             PrivacyStatus::Watching,
-                            Some(allowed.display_name),
+                            Some(allowed.display_name.as_str()),
                         );
                     }
                 }
@@ -624,10 +628,7 @@ mod tests {
     }
 
     fn zed_app() -> AllowedApp {
-        AllowedApp {
-            display_name: "Zed",
-            bundle_id: "dev.zed.Zed",
-        }
+        AllowedApp::new("Zed", "dev.zed.Zed")
     }
 
     fn tiny_frame() -> CaptureFrame {

@@ -35,4 +35,4 @@ Preconditions:
 - Allowlist is hardcoded in `src/capture/allowlist.rs` today — edit + rebuild to change it (no Settings UI).
 - Off-allowlist success is **Idle + no network**, not an error toast.
 - `cargo run` inherits the terminal's Screen Recording TCC identity — packaged `.app` is required for real capture proof.
-- Do not treat a Skip Lead message as proof the privacy gate held; use the network-trap / smoke rows.
+- Do not treat a Skip message in Sherpa's card as proof the privacy gate held; use the network-trap / smoke rows.

@@ -1,9 +1,9 @@
 import { Bar, Collapse, Roll, Stage, States, Stream, Text, Window, type Act } from '../../kit'
 import './sherpa.css'
 
-// Sherpa portrait companion: Comment now force-speaks a Lead note.
+// Sherpa portrait companion: Comment now force-speaks a Sherpa note.
 // Gold: ai-chat (stream + Window) + close-up framing (chrome in, off the bottom).
-// Beats: Watching → click Comment now → Sending → Lead streams → Pause → unpause.
+// Beats: Watching → click Comment now → Sending → Sherpa streams → Pause → unpause.
 // One Pause control only. Titlebar matches the app's fixed 38px caption band.
 // Status uses States so the pill keeps the longest label's footprint (no
 // width snap on Pause). Meta uses Roll fade so the line never hard-swaps.
@@ -123,7 +123,7 @@ export default function SherpaDemo() {
             </div>
 
             <div className="sh-lead" data-on={s.phase === 'lead' || undefined}>
-              <Text className="sh-lead-kicker">Lead</Text>
+              <Text className="sh-lead-kicker">Sherpa</Text>
               <Collapse open={s.phase === 'watching'}>
                 <div className="sh-idle">
                   <Bar w="92%" h={8} r={4} tone={2} />
