@@ -68,6 +68,10 @@ pub enum ComposerMode {
         show_hold_hint: bool,
         hold_hint: String,
     },
+    /// Real on-device listening — composer-only chrome (mock: heard + Release to send).
+    Listening {
+        heard: String,
+    },
     /// Labelled demo listening only (`SHERPA_VOICE_DEMO=1`). Never sends on release.
     DemoListening {
         heard: String,
@@ -77,10 +81,12 @@ pub enum ComposerMode {
 /// What happens when Right ⌥ is released.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ListenRelease {
-    /// No Ask — empty, blocked, or production without STT.
+    /// No Ask — empty, blocked, paused, or no real speech.
     Nothing,
     /// Demo UI preview. Callers **must not** `queue_ask`.
     DemoPreview { heard: String },
+    /// On-device STT produced speech. Callers may `queue_ask` only via [`may_send_heard_as_ask`].
+    RealSpeech { heard: String },
 }
 
 /// In-flight Allow / Undo while the bridge runs off the UI thread.
@@ -101,12 +107,14 @@ pub struct InteractionState {
     pub heard: String,
     /// Demo-only progressive preview text (never sent as Ask).
     pub demo_preview: bool,
+    /// True while a real on-device STT session is active (not demo).
+    pub stt_active: bool,
     /// After a **real** Show line jump: prior caret for Back.
     pub jump_back: Option<JumpResult>,
     pub jump_notice: Option<String>,
     /// Last ring rect for re-show (desktop points). Ring re-show is real; cursor jump may not be.
     pub last_ring: Option<ScreenRect>,
-    /// Transient composer/voice notice (honest “not connected”).
+    /// Transient composer/voice notice (permission / pause / STT errors).
     pub voice_notice: Option<String>,
     /// Disable Allow/Undo while a bridge write is in flight.
     pub edit_flight: EditFlight,
@@ -152,72 +160,100 @@ pub fn hold_to_talk_enabled(modality: InputModality) -> bool {
 }
 
 pub fn composer_mode(modality: InputModality, state: &InteractionState) -> ComposerMode {
-    if state.listening && state.demo_preview && hold_to_talk_enabled(modality) {
-        // Demo label is required honesty; UI prefixes "Demo:" and never sends on release.
-        ComposerMode::DemoListening {
-            heard: if state.heard.is_empty() {
-                "listening…".into()
-            } else {
-                state.heard.clone()
-            },
+    if state.listening && hold_to_talk_enabled(modality) {
+        let heard = if state.heard.is_empty() {
+            "listening…".into()
+        } else {
+            state.heard.clone()
+        };
+        if state.demo_preview {
+            // Demo label is required honesty; UI prefixes "Demo:" and never sends on release.
+            return ComposerMode::DemoListening { heard };
         }
-    } else {
-        let demo = voice_demo_enabled();
-        ComposerMode::Typing {
-            show_hold_hint: hold_to_talk_enabled(modality),
-            hold_hint: if !hold_to_talk_enabled(modality) {
-                String::new()
-            } else if demo {
-                "Hold Right ⌥ (demo — never sends)".into()
-            } else {
-                "Hold Right ⌥ — voice not connected yet".into()
-            },
-        }
+        return ComposerMode::Listening { heard };
+    }
+    let demo = voice_demo_enabled();
+    ComposerMode::Typing {
+        show_hold_hint: hold_to_talk_enabled(modality),
+        hold_hint: if !hold_to_talk_enabled(modality) {
+            String::new()
+        } else if demo {
+            "Hold Right ⌥ (demo — never sends)".into()
+        } else {
+            "Hold Right ⌥ to talk".into()
+        },
     }
 }
 
-/// Begin hold-to-talk. Production without STT: honest notice, no fake transcript, no send path.
-/// When `demo` is true (only via [`voice_demo_enabled`] in production): labelled listening that never sends.
+/// Begin hold-to-talk UI. Callers start STT separately when this returns
+/// [`HoldOutcome::StartStt`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum HoldOutcome {
+    /// No UI change (Typing only / already idle).
+    Ignored,
+    /// Show a notice; do not start STT / listening chrome.
+    NoticeOnly,
+    /// Arm labelled demo listening (never sends).
+    DemoListening,
+    /// Start on-device STT; caller must call `stt::start_listening`.
+    StartStt,
+}
+
+/// Begin hold-to-talk. Respects pause + outbound gate. Demo never arms a send path.
 pub fn begin_hold(
     state: &mut InteractionState,
     modality: InputModality,
     paused: bool,
     outbound_blocked: bool,
     demo: bool,
-) -> bool {
+) -> HoldOutcome {
     if !hold_to_talk_enabled(modality) {
-        return end_hold_ui(state);
+        let _ = end_hold_ui(state);
+        return HoldOutcome::Ignored;
     }
     if paused || outbound_blocked {
         state.listening = false;
         state.heard.clear();
         state.demo_preview = false;
+        state.stt_active = false;
         state.voice_notice = Some(if paused {
             "Unpause to use hold-to-talk.".into()
         } else {
             "Hold-to-talk is blocked while capture is gated.".into()
         });
-        return true;
+        return HoldOutcome::NoticeOnly;
     }
     if demo {
         state.listening = true;
         state.demo_preview = true;
+        state.stt_active = false;
         state.heard = String::new();
         state.voice_notice = Some("Voice demo — preview only; release does not Ask Sherpa.".into());
-        return true;
+        return HoldOutcome::DemoListening;
     }
-    // Production: no on-device STT yet — do not invent words or arm a send path.
+    // Real path: arm listening chrome; caller starts on-device STT.
+    state.listening = true;
+    state.demo_preview = false;
+    state.stt_active = true;
+    state.heard.clear();
+    state.voice_notice = None;
+    HoldOutcome::StartStt
+}
+
+/// Roll back listening chrome after STT failed to start (permission / on-device).
+pub fn abort_hold_start(state: &mut InteractionState, notice: impl Into<String>) {
     state.listening = false;
     state.demo_preview = false;
+    state.stt_active = false;
     state.heard.clear();
-    state.voice_notice = Some("Voice input not connected yet. Typing still works.".into());
-    true
+    state.voice_notice = Some(notice.into());
 }
 
 fn end_hold_ui(state: &mut InteractionState) -> bool {
     if state.listening || state.voice_notice.is_some() || !state.heard.is_empty() {
         state.listening = false;
         state.demo_preview = false;
+        state.stt_active = false;
         state.heard.clear();
         true
     } else {
@@ -225,18 +261,37 @@ fn end_hold_ui(state: &mut InteractionState) -> bool {
     }
 }
 
-/// Release hold. Never returns a string to send as Ask (no STT; demo never sends).
-pub fn finish_listening(state: &mut InteractionState) -> ListenRelease {
+/// Apply a partial on-device transcript into the composer.
+pub fn set_heard(state: &mut InteractionState, heard: String) {
+    if state.listening && state.stt_active {
+        state.heard = heard;
+    }
+}
+
+/// Release hold. Only [`ListenRelease::RealSpeech`] may become an Ask.
+pub fn finish_listening(
+    state: &mut InteractionState,
+    stt_stop: Option<crate::stt::StopResult>,
+) -> ListenRelease {
     let was_demo = state.demo_preview && state.listening;
-    let heard = state.heard.trim().to_string();
+    let was_stt = state.stt_active && state.listening;
+    let ui_heard = state.heard.trim().to_string();
     state.listening = false;
     state.demo_preview = false;
+    state.stt_active = false;
     state.heard.clear();
-    if was_demo && !heard.is_empty() {
-        ListenRelease::DemoPreview { heard }
-    } else {
-        ListenRelease::Nothing
+    if was_demo && !ui_heard.is_empty() {
+        return ListenRelease::DemoPreview { heard: ui_heard };
     }
+    if was_stt
+        && let Some(stop) = stt_stop
+    {
+        let heard = stop.transcript.trim().to_string();
+        if stop.from_real_speech && !heard.is_empty() {
+            return ListenRelease::RealSpeech { heard };
+        }
+    }
+    ListenRelease::Nothing
 }
 
 /// Demo-only progressive preview while held. No-op outside demo listening.
@@ -250,11 +305,9 @@ pub fn demo_hear_progress(state: &mut InteractionState, tick: u32) {
     state.heard = PHRASE.chars().take(n).collect();
 }
 
-/// Whether release may queue an Ask. Always false until real STT exists.
+/// Whether release may queue an Ask. True only for non-empty real on-device speech.
 pub fn may_send_heard_as_ask(release: &ListenRelease) -> bool {
-    match release {
-        ListenRelease::Nothing | ListenRelease::DemoPreview { .. } => false,
-    }
+    matches!(release, ListenRelease::RealSpeech { heard } if !heard.trim().is_empty())
 }
 
 /// True when Show line should be offered (never a silent no-op).
@@ -545,12 +598,12 @@ pub fn shortcut_action(
     }
 }
 
-/// Settings → Input copy that reflects modality without claiming STT works.
+/// Settings → Input copy. Hold help is honest about on-device speech.
 pub fn input_settings_copy(modality: InputModality) -> (&'static str, &'static str) {
     match modality {
         InputModality::VoiceAndTyping => (
             "Typing always works.",
-            "Proposed. Voice is not in the build yet.",
+            "On-device. Stays on this Mac.",
         ),
         InputModality::TypingOnly => (
             "Voice hold-to-talk is off. Typing always works.",
@@ -567,13 +620,16 @@ mod tests {
     #[test]
     fn typing_only_blocks_hold() {
         let mut state = InteractionState::default();
-        assert!(!begin_hold(
-            &mut state,
-            InputModality::TypingOnly,
-            false,
-            false,
-            false
-        ));
+        assert_eq!(
+            begin_hold(
+                &mut state,
+                InputModality::TypingOnly,
+                false,
+                false,
+                false
+            ),
+            HoldOutcome::Ignored
+        );
         assert!(!state.listening);
         assert!(matches!(
             composer_mode(InputModality::TypingOnly, &state),
@@ -585,24 +641,83 @@ mod tests {
     }
 
     #[test]
-    fn production_hold_never_sends_and_stays_honest() {
+    fn real_hold_arms_stt_but_empty_stop_does_not_send() {
         let mut state = InteractionState::default();
-        assert!(begin_hold(
-            &mut state,
-            InputModality::VoiceAndTyping,
-            false,
-            false,
-            false
-        ));
-        assert!(!state.listening);
-        assert!(!state.demo_preview);
-        assert!(
-            state
-                .voice_notice
-                .as_deref()
-                .is_some_and(|n| n.contains("not connected"))
+        assert_eq!(
+            begin_hold(
+                &mut state,
+                InputModality::VoiceAndTyping,
+                false,
+                false,
+                false
+            ),
+            HoldOutcome::StartStt
         );
-        let release = finish_listening(&mut state);
+        assert!(state.listening);
+        assert!(state.stt_active);
+        assert!(!state.demo_preview);
+        let release = finish_listening(
+            &mut state,
+            Some(crate::stt::StopResult {
+                transcript: String::new(),
+                from_real_speech: false,
+            }),
+        );
+        assert_eq!(release, ListenRelease::Nothing);
+        assert!(!may_send_heard_as_ask(&release));
+    }
+
+    #[test]
+    fn real_speech_release_may_send() {
+        let mut state = InteractionState::default();
+        assert_eq!(
+            begin_hold(
+                &mut state,
+                InputModality::VoiceAndTyping,
+                false,
+                false,
+                false
+            ),
+            HoldOutcome::StartStt
+        );
+        set_heard(&mut state, "sort by a custom comparison".into());
+        let release = finish_listening(
+            &mut state,
+            Some(crate::stt::StopResult {
+                transcript: "sort by a custom comparison".into(),
+                from_real_speech: true,
+            }),
+        );
+        assert_eq!(
+            release,
+            ListenRelease::RealSpeech {
+                heard: "sort by a custom comparison".into()
+            }
+        );
+        assert!(may_send_heard_as_ask(&release));
+    }
+
+    #[test]
+    fn invented_transcript_without_real_flag_never_sends() {
+        let mut state = InteractionState::default();
+        assert_eq!(
+            begin_hold(
+                &mut state,
+                InputModality::VoiceAndTyping,
+                false,
+                false,
+                false
+            ),
+            HoldOutcome::StartStt
+        );
+        set_heard(&mut state, "fake words".into());
+        let release = finish_listening(
+            &mut state,
+            Some(crate::stt::StopResult {
+                transcript: "fake words".into(),
+                from_real_speech: false,
+            }),
+        );
         assert_eq!(release, ListenRelease::Nothing);
         assert!(!may_send_heard_as_ask(&release));
     }
@@ -610,13 +725,16 @@ mod tests {
     #[test]
     fn pause_and_gate_block_hold() {
         let mut state = InteractionState::default();
-        assert!(begin_hold(
-            &mut state,
-            InputModality::VoiceAndTyping,
-            true,
-            false,
-            false
-        ));
+        assert_eq!(
+            begin_hold(
+                &mut state,
+                InputModality::VoiceAndTyping,
+                true,
+                false,
+                false
+            ),
+            HoldOutcome::NoticeOnly
+        );
         assert!(!state.listening);
         assert!(
             state
@@ -626,13 +744,16 @@ mod tests {
         );
 
         let mut gated = InteractionState::default();
-        assert!(begin_hold(
-            &mut gated,
-            InputModality::VoiceAndTyping,
-            false,
-            true,
-            false
-        ));
+        assert_eq!(
+            begin_hold(
+                &mut gated,
+                InputModality::VoiceAndTyping,
+                false,
+                true,
+                false
+            ),
+            HoldOutcome::NoticeOnly
+        );
         assert!(!gated.listening);
         assert!(
             gated
@@ -645,18 +766,40 @@ mod tests {
     #[test]
     fn demo_preview_never_may_send() {
         let mut state = InteractionState::default();
-        assert!(begin_hold(
-            &mut state,
-            InputModality::VoiceAndTyping,
-            false,
-            false,
-            true
-        ));
+        assert_eq!(
+            begin_hold(
+                &mut state,
+                InputModality::VoiceAndTyping,
+                false,
+                false,
+                true
+            ),
+            HoldOutcome::DemoListening
+        );
         assert!(state.demo_preview);
         demo_hear_progress(&mut state, 12);
-        let release = finish_listening(&mut state);
+        let release = finish_listening(&mut state, None);
         assert!(matches!(release, ListenRelease::DemoPreview { .. }));
         assert!(!may_send_heard_as_ask(&release));
+    }
+
+    #[test]
+    fn abort_hold_start_clears_listening_chrome() {
+        let mut state = InteractionState::default();
+        assert_eq!(
+            begin_hold(
+                &mut state,
+                InputModality::VoiceAndTyping,
+                false,
+                false,
+                false
+            ),
+            HoldOutcome::StartStt
+        );
+        abort_hold_start(&mut state, "Needs Microphone — allow Sherpa, then hold Right ⌥ again.");
+        assert!(!state.listening);
+        assert!(!state.stt_active);
+        assert!(state.voice_notice.as_deref().is_some_and(|n| n.contains("Microphone")));
     }
 
     fn ctx(pid: i32) -> JumpContext {

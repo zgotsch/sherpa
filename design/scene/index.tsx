@@ -225,7 +225,7 @@ const AccessAxOff = () => (
 const Input = () => (
   <Pane on="Input" h={226}>
     <Row label="Talk to Sherpa" help="Typing always works." story="3"><Seg items={['Voice + typing', 'Typing only']} on={0} /></Row>
-    <Row label="Hold to talk" help="Proposed. Voice is not in the build yet." story="3"><Kbd k={PTT} /></Row>
+    <Row label="Hold to talk" help="On-device. Stays on this Mac." story="3"><Kbd k={PTT} /></Row>
   </Pane>
 )
 const WindowPane = () => (

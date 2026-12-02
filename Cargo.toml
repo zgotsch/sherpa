@@ -24,7 +24,7 @@ core-foundation = "0.9"
 core-graphics = "0.23"
 foreign-types = "0.5"
 objc2 = "0.6"
-objc2-foundation = { version = "0.3", features = ["NSString", "NSArray", "NSError"] }
+objc2-foundation = { version = "0.3", features = ["NSString", "NSArray", "NSError", "NSLocale"] }
 objc2-app-kit = { version = "0.3", features = [
     "NSWorkspace",
     "NSRunningApplication",
@@ -46,6 +46,31 @@ objc2-screen-capture-kit = { version = "0.3", default-features = false, features
     "SCScreenshotManager",
     "objc2-core-foundation",
     "objc2-core-graphics",
+] }
+# On-device hold-to-talk (SFSpeechRecognizer + AVAudioEngine). No cloud STT.
+objc2-speech = { version = "0.3", default-features = false, features = [
+    "std",
+    "alloc",
+    "block2",
+    "SFSpeechRecognizer",
+    "SFSpeechRecognitionRequest",
+    "SFSpeechRecognitionResult",
+    "SFSpeechRecognitionTask",
+    "SFTranscription",
+    "objc2-avf-audio",
+] }
+objc2-avf-audio = { version = "0.3", default-features = false, features = [
+    "std",
+    "alloc",
+    "block2",
+    "AVAudioApplication",
+    "AVAudioEngine",
+    "AVAudioNode",
+    "AVAudioIONode",
+    "AVAudioFormat",
+    "AVAudioBuffer",
+    "AVAudioTime",
+    "AVAudioTypes",
 ] }
 block2 = "0.6"
 

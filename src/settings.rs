@@ -151,13 +151,36 @@ pub(crate) fn apply_access_status(s: &mut SettingsState, granted: bool, settings
         s.screen_fix = "System Settings → Privacy & Security → Screen Recording → enable Sherpa, then return and Recheck.".into();
     }
     // Microphone is needed for hold-to-talk when Voice + typing is on.
+    // Probe without prompting — amber only when needs permission / denied.
     if matches!(s.prefs.input_modality, InputModality::VoiceAndTyping) {
-        s.mic_status = "Needed for hold to talk.".into();
-        s.mic_fix =
-            "Privacy & Security › Microphone › turn on Sherpa when you use hold-to-talk.".into();
+        apply_mic_status(s, crate::stt::mic_permission());
     } else {
         s.mic_status.clear();
         s.mic_fix.clear();
+    }
+}
+
+/// Apply Microphone Access fields from a probed permission (no prompt).
+pub(crate) fn apply_mic_status(s: &mut SettingsState, perm: crate::stt::MicPermission) {
+    if perm.is_granted() {
+        s.mic_status = "Allowed".into();
+        s.mic_fix.clear();
+        return;
+    }
+    match perm {
+        crate::stt::MicPermission::Denied => {
+            s.mic_status = "Not allowed".into();
+            s.mic_fix =
+                "Privacy & Security › Microphone › turn on Sherpa when you use hold-to-talk."
+                    .into();
+        }
+        crate::stt::MicPermission::Undetermined | crate::stt::MicPermission::Granted => {
+            // Undetermined: not asked yet — don't claim denied. Prompt on first hold.
+            s.mic_status = "Needed for hold to talk.".into();
+            s.mic_fix =
+                "Privacy & Security › Microphone › turn on Sherpa when you use hold-to-talk."
+                    .into();
+        }
     }
 }
 
@@ -821,6 +844,16 @@ fn access_pane(s: &SettingsState, dark: bool) -> El {
     }
 
     if access.show_microphone {
+        let mic_ok = s.mic_status.eq_ignore_ascii_case("Allowed")
+            || s.mic_status.contains(": on");
+        let mic_needs = !mic_ok;
+        let mic_label = if mic_ok {
+            "Allowed"
+        } else if s.mic_status.eq_ignore_ascii_case("Not allowed") {
+            "Not allowed"
+        } else {
+            s.mic_status.as_str()
+        };
         pane = pane.child(settings_row(
             "Microphone",
             Some("Needed for hold to talk."),
@@ -832,11 +865,19 @@ fn access_pane(s: &SettingsState, dark: bool) -> El {
                     row()
                         .gap(6.0)
                         .center_y()
-                        .child(text("⚠").font(ty::META).color(t.you))
-                        .child(text("Not allowed").font(ty::META).color(t.you)),
+                        .child(
+                            text(if mic_ok { "✓" } else { "⚠" })
+                                .font(ty::META)
+                                .color(if mic_needs { t.you } else { t.t2 }),
+                        )
+                        .child(
+                            text(mic_label)
+                                .font(ty::META)
+                                .color(if mic_needs { t.you } else { t.t2 }),
+                        ),
                 )
                 .child(action_chip("Open System Settings", dark, |_| {
-                    capture::open_screen_recording_settings();
+                    crate::stt::open_microphone_settings();
                 })),
             true,
         ));
@@ -1280,9 +1321,9 @@ mod tests {
             screen_fix: String::new(),
             ax_status: "Accessibility: on".into(),
             ax_fix: "Sherpa can move the editor caret for Show line.".into(),
-            mic_status: "Microphone: not required yet".into(),
+            mic_status: "Needed for hold to talk.".into(),
             mic_fix:
-                "Voice input is not built. Sherpa will not ask for Microphone until that ships."
+                "Privacy & Security › Microphone › turn on Sherpa when you use hold-to-talk."
                     .into(),
             apps_status: String::new(),
             portrait: None,

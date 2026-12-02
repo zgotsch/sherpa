@@ -74,7 +74,7 @@ Every element in `index.tsx` carries a `data-story` attribute naming the story n
 | Access · Screen Recording Allowed + Recheck | 1, 2 | Settings | |
 | Access · Microphone "Not allowed" + Open System Settings + breadcrumb | 1, 3 | Settings | Row returns because voice is mocked; labeled "Needed for hold to talk." |
 | Input · Voice + typing / Typing only | 3 | Settings | Build's `InputModality` |
-| Input · Hold to talk `Right ⌥` | 3 | Settings | Labeled "Proposed. Voice is not in the build yet." |
+| Input · Hold to talk `Right ⌥` | 3 | Settings | Labeled "On-device. Stays on this Mac." (PR3 voice) |
 | Window · Always on top, four corners | — | Settings | Comfort, no core story (build has both) |
 
 ## Icons (each earns its place)
