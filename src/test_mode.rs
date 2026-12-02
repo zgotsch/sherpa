@@ -5,8 +5,9 @@
 //! verification run does not share the user's tray id, Keychain service, or
 //! sidecar SQLite with a live dogfood instance.
 //!
-//! `SHERPA_TRAY_ID` / `SHERPA_KEYCHAIN_SERVICE` are ignored unless test mode is on,
-//! so a stray env cannot spoof production identities.
+//! `SHERPA_TRAY_ID` / `SHERPA_KEYCHAIN_SERVICE` / `SHERPA_SETTINGS_PATH` are
+//! ignored unless test mode is on, so a stray env cannot spoof production
+//! identities or redirect prefs.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 

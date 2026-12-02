@@ -59,4 +59,4 @@ node scripts/film.mjs "http://127.0.0.1:5188/?capture=sherpa-settings" --out reh
 - Motion: Reference → Also when stuck → Always on top; loop resets with cause.
 - Copy shared with Rune `src/settings.rs` / `src/prefs.rs`.
 
-Unresolved: none blocking gate. TTS / voice input deferred (Input stub).
+Unresolved: none blocking gate. TTS / voice deferred (Input shows typing-for-now only).

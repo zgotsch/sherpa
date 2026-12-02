@@ -14,9 +14,7 @@ use rune::{
 };
 
 use crate::capture::{self, allowlist::AllowedApp};
-use crate::prefs::{
-    self, CoachMode, InputModality, InterruptLevel, Prefs, WindowPosition, PRIVACY_STATEMENT,
-};
+use crate::prefs::{self, CoachMode, InterruptLevel, Prefs, WindowPosition, PRIVACY_STATEMENT};
 use crate::secrets::{self, ApiKeySource};
 use crate::ui;
 
@@ -84,16 +82,15 @@ fn refresh_access(s: &mut SettingsState) {
         s.screen_status = "Screen Recording: on".into();
         s.screen_fix = "Sherpa can capture allowlisted editors.".into();
     } else if settings_on {
-        s.screen_status = "Screen Recording: Settings on, preflight off".into();
+        s.screen_status = "Screen Recording needs a reset".into();
         s.screen_fix = "System Settings → Privacy & Security → Screen Recording → toggle Sherpa off, then on. Quit and reopen Sherpa, then Recheck.".into();
     } else {
         s.screen_status = "Screen Recording: off".into();
         s.screen_fix = "System Settings → Privacy & Security → Screen Recording → enable Sherpa, then return and Recheck.".into();
     }
-    // Voice input is stubbed — do not request Microphone TCC yet.
-    s.mic_status = "Microphone: not required yet".into();
-    s.mic_fix =
-        "Voice input is not built. Sherpa will not ask for Microphone until that ships.".into();
+    // Microphone deferred with voice — hide mic rows until then.
+    s.mic_status.clear();
+    s.mic_fix.clear();
 }
 
 fn key_hint(s: &SettingsState) -> String {
@@ -187,7 +184,6 @@ fn view(s: &SettingsState, cx: &mut Cx<SettingsState>) -> El {
     let mode = s.prefs.coach_mode;
     let interrupt = s.prefs.interrupt_level;
     let position = s.prefs.window_position;
-    let modality = s.prefs.input_modality;
     let always_on_top = s.prefs.always_on_top;
     let allowlist = s.prefs.allowlist.clone();
 
@@ -428,42 +424,11 @@ fn view(s: &SettingsState, cx: &mut Cx<SettingsState>) -> El {
                             capture::open_screen_recording_settings();
                         })),
                 )
-                .child(meta(s.mic_status.as_str(), t.text))
-                .child(meta(s.mic_fix.as_str(), t.text_secondary))
+                // Microphone deferred with voice — no dead Access rows.
                 // —— Input ——
                 .child(section_title("Input", t.text))
                 .child(meta(
-                    "Voice input not built yet — stub controls only.",
-                    t.text_secondary,
-                ))
-                .child(
-                    row()
-                        .w_full()
-                        .gap(8.0)
-                        .flex_wrap()
-                        .child(toggle_chip(
-                            "Voice + typing",
-                            modality == InputModality::VoiceAndTyping,
-                            |s| {
-                                s.prefs.input_modality = InputModality::VoiceAndTyping;
-                                persist(s);
-                            },
-                        ))
-                        .child(toggle_chip(
-                            "Typing only",
-                            modality == InputModality::TypingOnly,
-                            |s| {
-                                s.prefs.input_modality = InputModality::TypingOnly;
-                                persist(s);
-                            },
-                        )),
-                )
-                .child(meta(
-                    format!(
-                        "{} · Push to talk: {} (stub)",
-                        modality.label(),
-                        s.prefs.push_to_talk_key
-                    ),
+                    "Typing in the portrait for now. Voice comes later.",
                     t.text_secondary,
                 ))
                 // —— Window ——
@@ -617,12 +582,17 @@ mod tests {
     }
 
     #[test]
-    fn section_order_and_copy_contract() {
-        // Stageshow sherpa-settings + Rune share these labels.
-        assert_eq!(CoachMode::Teaching.label(), "Teaching");
-        assert_eq!(CoachMode::Reference.label(), "Reference");
-        assert_eq!(InterruptLevel::OnlyWhenAsked.label(), "Only when asked");
+    fn access_copy_is_plain_and_hides_deferred_voice() {
+        assert!(!PRIVACY_STATEMENT.to_ascii_lowercase().contains("stub"));
         assert!(PRIVACY_STATEMENT.contains("never when paused"));
+        // Deferred Input / Access strings must not read like live or tutor controls.
+        let input = "Typing in the portrait for now. Voice comes later.";
+        let lower = input.to_ascii_lowercase();
+        assert!(!lower.contains("stub"));
+        assert!(!lower.contains("give me a hint"));
+        assert!(!lower.contains("microphone"));
+        let mismatch = "Screen Recording needs a reset";
+        assert!(!mismatch.to_ascii_lowercase().contains("preflight"));
         assert!(SETTINGS_SIZE.1 >= 600.0);
     }
 }

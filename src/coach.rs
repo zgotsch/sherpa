@@ -294,8 +294,8 @@ fn run_loop(
         let Some(trigger) = trigger else {
             continue;
         };
-        // Interrupt level (Settings → Coach) gates proactive cadence; Comment now always runs.
-        if !force_speak && !crate::prefs::interrupt_level().allows_trigger(trigger) {
+        // Interrupt level (Settings → Coach) gates proactive cadence; Ask Sherpa always runs.
+        if !crate::prefs::interrupt_level().allows_coach_decide(force_speak, trigger) {
             continue;
         }
         eprintln!("sherpa: cadence trigger={trigger:?} force_speak={force_speak}");

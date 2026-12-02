@@ -37,7 +37,7 @@ const CommentaryParams = obj({
 export const sherpaCommentary = defineTool({
   name: "sherpa_commentary",
   description:
-    "Generate short tech-lead commentary JSON for a screenshot after classify.",
+    "Generate short Sherpa peer commentary JSON for a screenshot after classify.",
   parameters: CommentaryParams,
   callers: ["tools", "model"],
   replay: "unsafe",
@@ -210,11 +210,11 @@ async function generateCommentaryViaGeneration(
   const wantHighlight = gate.highlight;
   const taskText =
     wantComment && wantHighlight
-      ? "Write a short pair-coach comment AND name the on-screen region that deserves a brief highlight."
+      ? "Write a short peer comment AND name the on-screen region that deserves a brief highlight."
       : wantComment
-        ? "Write a short pair-coach comment. Set attention to null."
+        ? "Write a short peer comment. Set attention to null."
         : wantHighlight
-          ? "Do not lecture. Set comment to an empty string and return only the on-screen region that should be highlighted."
+          ? "No tutoring. Set comment to an empty string and return only the on-screen region that should be highlighted."
           : 'Return {"comment":"","attention":null}.';
 
   const requestId = `sherpa-comment-${runtime.taskId}-${runtime.now()}`;
@@ -248,13 +248,13 @@ export const SherpaCoach = defineExtension({
   name: "sherpa-coach",
   namespace: {
     name: "sherpa",
-    description: "Sherpa pair-coach helpers",
+    description: "Sherpa peer helpers",
   },
   sections: [
     section(
       "sherpa-preamble",
       () =>
-        "You are Sherpa's calm tech-lead pair coach. When asked for commentary, respond with ONLY compact JSON: {\"comment\":\"...\",\"attention\":null|{\"x\":0-1,\"y\":0-1,\"w\":0-1,\"h\":0-1}}. No markdown fences. Do not mention screenshots or that you are an AI. Prefer Codemode `models.classify` for decision/classifier work — do not invent bespoke HTTP Decisions clients.",
+        "You are Sherpa, a principal engineer pairing as a peer. When asked for commentary, respond with ONLY compact JSON: {\"comment\":\"...\",\"attention\":null|{\"x\":0-1,\"y\":0-1,\"w\":0-1,\"h\":0-1}}. No markdown fences. Direct takes — no tutoring, no 'give me a hint' framing, no lectures. Do not mention screenshots or that you are an AI. Prefer Codemode `models.classify` for decision/classifier work — do not invent bespoke HTTP Decisions clients.",
       { tag: false },
     ),
   ],
