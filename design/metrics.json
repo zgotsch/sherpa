@@ -20,7 +20,11 @@
     "earlier_row_h": 26,
     "composer_h": 40,
     "composer_radius": 7,
-    "composer_margin": { "t": 6, "x": 10, "b": 10 },
+    "composer_margin": {
+      "t": 6,
+      "x": 10,
+      "b": 10
+    },
     "text_button_h": 24,
     "allow_button_h": 26,
     "key_chip_h": 18,
@@ -29,7 +33,10 @@
     "icon_button": 24
   },
   "settings": {
-    "pane_padding": { "y": 14, "x": 20 },
+    "pane_padding": {
+      "y": 14,
+      "x": 20
+    },
     "row_min_h": 40,
     "nav_row_h": 28,
     "segmented_h": 24,
@@ -37,12 +44,31 @@
     "hairline": 1
   },
   "type": {
-    "title": { "size": 13, "weight": 500 },
-    "body": { "size": 13, "weight": 400, "line_height": 18.85 },
-    "row": { "size": 12.5, "weight": 400 },
-    "meta": { "size": 12, "weight": 400 },
-    "mono": { "size": 11.5, "weight": 400 },
-    "kbd": { "size": 10.5, "weight": 400 }
+    "title": {
+      "size": 13,
+      "weight": 500
+    },
+    "body": {
+      "size": 13,
+      "weight": 400,
+      "line_height": 18.85
+    },
+    "row": {
+      "size": 12.5,
+      "weight": 400
+    },
+    "meta": {
+      "size": 12,
+      "weight": 400
+    },
+    "mono": {
+      "size": 11.5,
+      "weight": 400
+    },
+    "kbd": {
+      "size": 10.5,
+      "weight": 400
+    }
   },
   "fidelity": {
     "metric": "kit-diff-similarity-pct+tiles+elements",
@@ -62,106 +88,796 @@
       "settings-window",
       "settings-coach",
       "settings-apps",
-      "settings-access"
+      "settings-access",
+      "settings-access-ax-off"
     ],
     "advisory_surfaces": [],
     "surface_size_pt": {
-      "portrait-dark": [372, 375],
-      "portrait-light": [372, 375],
-      "show-line": [372, 397],
-      "voice-composer": [372, 375],
-      "edit-request": [372, 433],
-      "settings-coach": [672, 420],
-      "settings-input": [672, 420],
-      "settings-window": [672, 420],
-      "settings-apps": [672, 420],
-      "settings-access": [672, 420]
+      "portrait-dark": [
+        372,
+        375
+      ],
+      "portrait-light": [
+        372,
+        375
+      ],
+      "show-line": [
+        372,
+        397
+      ],
+      "voice-composer": [
+        372,
+        375
+      ],
+      "edit-request": [
+        372,
+        433
+      ],
+      "settings-coach": [
+        672,
+        420
+      ],
+      "settings-input": [
+        672,
+        420
+      ],
+      "settings-window": [
+        672,
+        420
+      ],
+      "settings-apps": [
+        672,
+        420
+      ],
+      "settings-access": [
+        672,
+        420
+      ],
+      "settings-access-ax-off": [
+        672,
+        420
+      ]
     },
     "color_roles": {
       "portrait-dark": [
-        { "name": "you_who", "rect_pt": [14, 112, 52, 14], "role": "amber" },
-        { "name": "sherpa_who", "rect_pt": [14, 144, 52, 14], "role": "indigo" }
+        {
+          "name": "you_who",
+          "rect_pt": [
+            14,
+            112,
+            52,
+            14
+          ],
+          "role": "amber"
+        },
+        {
+          "name": "sherpa_who",
+          "rect_pt": [
+            14,
+            144,
+            52,
+            14
+          ],
+          "role": "indigo"
+        }
       ],
       "portrait-light": [
-        { "name": "you_who", "rect_pt": [14, 112, 52, 14], "role": "amber" },
-        { "name": "sherpa_who", "rect_pt": [14, 144, 52, 14], "role": "indigo" }
+        {
+          "name": "you_who",
+          "rect_pt": [
+            14,
+            112,
+            52,
+            14
+          ],
+          "role": "amber"
+        },
+        {
+          "name": "sherpa_who",
+          "rect_pt": [
+            14,
+            144,
+            52,
+            14
+          ],
+          "role": "indigo"
+        }
       ]
     },
     "elements": {
       "portrait-dark": {
-        "titlebar": { "rect_pt": [0, 0, 372, 38], "min": 92.0 },
-        "titlebar_icons": { "rect_pt": [300, 4, 66, 30], "min": 88.0, "require_ink": true },
-        "place": { "rect_pt": [0, 38, 372, 32], "min": 92.0, "require_ink": true },
-        "thread": { "rect_pt": [0, 70, 372, 160], "min": 90.0, "require_ink": true },
-        "comment": { "rect_pt": [0, 230, 372, 90], "min": 90.0, "require_ink": true },
-        "actions": { "rect_pt": [8, 318, 200, 28], "min": 88.0, "require_ink": true },
-        "composer": { "rect_pt": [10, 335, 352, 40], "min": 92.0, "require_ink": true }
+        "titlebar": {
+          "rect_pt": [
+            0,
+            0,
+            372,
+            38
+          ],
+          "min": 92.0
+        },
+        "titlebar_icons": {
+          "rect_pt": [
+            300,
+            4,
+            66,
+            30
+          ],
+          "min": 88.0,
+          "require_ink": true
+        },
+        "place": {
+          "rect_pt": [
+            0,
+            38,
+            372,
+            32
+          ],
+          "min": 92.0,
+          "require_ink": true
+        },
+        "thread": {
+          "rect_pt": [
+            0,
+            70,
+            372,
+            160
+          ],
+          "min": 90.0,
+          "require_ink": true
+        },
+        "comment": {
+          "rect_pt": [
+            0,
+            230,
+            372,
+            90
+          ],
+          "min": 90.0,
+          "require_ink": true
+        },
+        "actions": {
+          "rect_pt": [
+            8,
+            318,
+            200,
+            28
+          ],
+          "min": 88.0,
+          "require_ink": true
+        },
+        "composer": {
+          "rect_pt": [
+            10,
+            335,
+            352,
+            40
+          ],
+          "min": 92.0,
+          "require_ink": true
+        }
       },
       "portrait-light": {
-        "titlebar": { "rect_pt": [0, 0, 372, 38], "min": 92.0, "dark_bg": false },
-        "titlebar_icons": { "rect_pt": [300, 4, 66, 30], "min": 88.0, "require_ink": true, "dark_bg": false },
-        "place": { "rect_pt": [0, 38, 372, 32], "min": 92.0, "require_ink": true, "dark_bg": false },
-        "thread": { "rect_pt": [0, 70, 372, 160], "min": 90.0, "require_ink": true, "dark_bg": false },
-        "comment": { "rect_pt": [0, 230, 372, 90], "min": 90.0, "require_ink": true, "dark_bg": false },
-        "actions": { "rect_pt": [8, 318, 200, 28], "min": 88.0, "require_ink": true, "dark_bg": false },
-        "composer": { "rect_pt": [10, 335, 352, 40], "min": 92.0, "require_ink": true, "dark_bg": false }
+        "titlebar": {
+          "rect_pt": [
+            0,
+            0,
+            372,
+            38
+          ],
+          "min": 92.0,
+          "dark_bg": false
+        },
+        "titlebar_icons": {
+          "rect_pt": [
+            300,
+            4,
+            66,
+            30
+          ],
+          "min": 88.0,
+          "require_ink": true,
+          "dark_bg": false
+        },
+        "place": {
+          "rect_pt": [
+            0,
+            38,
+            372,
+            32
+          ],
+          "min": 92.0,
+          "require_ink": true,
+          "dark_bg": false
+        },
+        "thread": {
+          "rect_pt": [
+            0,
+            70,
+            372,
+            160
+          ],
+          "min": 90.0,
+          "require_ink": true,
+          "dark_bg": false
+        },
+        "comment": {
+          "rect_pt": [
+            0,
+            230,
+            372,
+            90
+          ],
+          "min": 90.0,
+          "require_ink": true,
+          "dark_bg": false
+        },
+        "actions": {
+          "rect_pt": [
+            8,
+            318,
+            200,
+            28
+          ],
+          "min": 88.0,
+          "require_ink": true,
+          "dark_bg": false
+        },
+        "composer": {
+          "rect_pt": [
+            10,
+            335,
+            352,
+            40
+          ],
+          "min": 92.0,
+          "require_ink": true,
+          "dark_bg": false
+        }
       },
       "show-line": {
-        "titlebar": { "rect_pt": [0, 0, 372, 38], "min": 92.0 },
-        "place": { "rect_pt": [0, 38, 372, 32], "min": 92.0, "require_ink": true },
-        "thread": { "rect_pt": [0, 70, 372, 140], "min": 90.0, "require_ink": true },
-        "comment": { "rect_pt": [0, 210, 372, 100], "min": 90.0, "require_ink": true },
-        "actions": { "rect_pt": [8, 300, 220, 28], "min": 88.0, "require_ink": true },
-        "composer": { "rect_pt": [10, 335, 352, 40], "min": 92.0, "require_ink": true }
+        "titlebar": {
+          "rect_pt": [
+            0,
+            0,
+            372,
+            38
+          ],
+          "min": 92.0
+        },
+        "place": {
+          "rect_pt": [
+            0,
+            38,
+            372,
+            32
+          ],
+          "min": 92.0,
+          "require_ink": true
+        },
+        "thread": {
+          "rect_pt": [
+            0,
+            70,
+            372,
+            140
+          ],
+          "min": 90.0,
+          "require_ink": true
+        },
+        "comment": {
+          "rect_pt": [
+            0,
+            210,
+            372,
+            70
+          ],
+          "min": 90.0,
+          "require_ink": true
+        },
+        "actions": {
+          "rect_pt": [
+            8,
+            280,
+            100,
+            28
+          ],
+          "min": 88.0,
+          "require_ink": true
+        },
+        "back": {
+          "rect_pt": [
+            100,
+            280,
+            110,
+            28
+          ],
+          "min": 88.0,
+          "require_ink": true
+        },
+        "dismiss": {
+          "rect_pt": [
+            210,
+            280,
+            100,
+            28
+          ],
+          "min": 88.0,
+          "require_ink": true
+        },
+        "jump_notice": {
+          "rect_pt": [
+            14,
+            308,
+            300,
+            20
+          ],
+          "min": 88.0,
+          "require_ink": true
+        },
+        "composer": {
+          "rect_pt": [
+            10,
+            350,
+            352,
+            40
+          ],
+          "min": 92.0,
+          "require_ink": true
+        }
       },
       "voice-composer": {
-        "titlebar": { "rect_pt": [0, 0, 372, 38], "min": 92.0 },
-        "place": { "rect_pt": [0, 38, 372, 32], "min": 92.0, "require_ink": true },
-        "composer": { "rect_pt": [10, 335, 352, 40], "min": 90.0, "require_ink": true }
+        "titlebar": {
+          "rect_pt": [
+            0,
+            0,
+            372,
+            38
+          ],
+          "min": 92.0
+        },
+        "place": {
+          "rect_pt": [
+            0,
+            38,
+            372,
+            32
+          ],
+          "min": 92.0,
+          "require_ink": true
+        },
+        "composer": {
+          "rect_pt": [
+            10,
+            335,
+            352,
+            40
+          ],
+          "min": 90.0,
+          "require_ink": true
+        }
       },
       "edit-request": {
-        "titlebar": { "rect_pt": [0, 0, 372, 38], "min": 92.0 },
-        "titlebar_icons": { "rect_pt": [300, 4, 66, 30], "min": 88.0, "require_ink": true },
-        "place": { "rect_pt": [0, 38, 372, 32], "min": 92.0, "require_ink": true },
-        "thread": { "rect_pt": [0, 70, 372, 120], "min": 90.0, "require_ink": true },
-        "comment": { "rect_pt": [0, 200, 372, 160], "min": 90.0, "require_ink": true },
-        "actions": { "rect_pt": [8, 355, 280, 32], "min": 88.0, "require_ink": true },
-        "composer": { "rect_pt": [10, 390, 352, 40], "min": 92.0, "require_ink": true }
+        "titlebar": {
+          "rect_pt": [
+            0,
+            0,
+            372,
+            38
+          ],
+          "min": 92.0
+        },
+        "titlebar_icons": {
+          "rect_pt": [
+            300,
+            4,
+            66,
+            30
+          ],
+          "min": 88.0,
+          "require_ink": true
+        },
+        "place": {
+          "rect_pt": [
+            0,
+            38,
+            372,
+            32
+          ],
+          "min": 92.0,
+          "require_ink": true
+        },
+        "thread": {
+          "rect_pt": [
+            0,
+            70,
+            372,
+            120
+          ],
+          "min": 90.0,
+          "require_ink": true
+        },
+        "comment": {
+          "rect_pt": [
+            0,
+            200,
+            372,
+            160
+          ],
+          "min": 90.0,
+          "require_ink": true
+        },
+        "actions": {
+          "rect_pt": [
+            8,
+            355,
+            280,
+            32
+          ],
+          "min": 88.0,
+          "require_ink": true
+        },
+        "composer": {
+          "rect_pt": [
+            10,
+            390,
+            352,
+            40
+          ],
+          "min": 92.0,
+          "require_ink": true
+        }
       },
       "settings-coach": {
-        "sidebar": { "rect_pt": [0, 0, 168, 420], "min": 92.0, "require_ink": true },
-        "sidebar_footer": { "rect_pt": [8, 360, 152, 48], "min": 88.0, "require_ink": true },
-        "title": { "rect_pt": [168, 0, 200, 38], "min": 90.0, "require_ink": true },
-        "mode": { "rect_pt": [188, 52, 460, 48], "min": 90.0, "require_ink": true },
-        "radios": { "rect_pt": [188, 110, 460, 100], "min": 90.0, "require_ink": true },
-        "level_note": { "rect_pt": [188, 210, 460, 36], "min": 88.0, "require_ink": true }
+        "sidebar": {
+          "rect_pt": [
+            0,
+            0,
+            168,
+            420
+          ],
+          "min": 92.0,
+          "require_ink": true
+        },
+        "sidebar_footer": {
+          "rect_pt": [
+            8,
+            360,
+            152,
+            48
+          ],
+          "min": 88.0,
+          "require_ink": true
+        },
+        "title": {
+          "rect_pt": [
+            168,
+            0,
+            200,
+            38
+          ],
+          "min": 90.0,
+          "require_ink": true
+        },
+        "mode": {
+          "rect_pt": [
+            188,
+            52,
+            460,
+            48
+          ],
+          "min": 90.0,
+          "require_ink": true
+        },
+        "radios": {
+          "rect_pt": [
+            188,
+            110,
+            460,
+            100
+          ],
+          "min": 90.0,
+          "require_ink": true
+        },
+        "level_note": {
+          "rect_pt": [
+            188,
+            210,
+            460,
+            36
+          ],
+          "min": 88.0,
+          "require_ink": true
+        }
       },
       "settings-input": {
-        "sidebar": { "rect_pt": [0, 0, 168, 420], "min": 92.0, "require_ink": true },
-        "title": { "rect_pt": [168, 0, 200, 38], "min": 90.0, "require_ink": true },
-        "talk": { "rect_pt": [188, 52, 460, 48], "min": 90.0, "require_ink": true },
-        "hold": { "rect_pt": [188, 100, 460, 48], "min": 88.0, "require_ink": true }
+        "sidebar": {
+          "rect_pt": [
+            0,
+            0,
+            168,
+            420
+          ],
+          "min": 92.0,
+          "require_ink": true
+        },
+        "title": {
+          "rect_pt": [
+            168,
+            0,
+            200,
+            38
+          ],
+          "min": 90.0,
+          "require_ink": true
+        },
+        "talk": {
+          "rect_pt": [
+            188,
+            52,
+            460,
+            48
+          ],
+          "min": 90.0,
+          "require_ink": true
+        },
+        "hold": {
+          "rect_pt": [
+            188,
+            100,
+            460,
+            48
+          ],
+          "min": 88.0,
+          "require_ink": true
+        }
       },
       "settings-window": {
-        "sidebar": { "rect_pt": [0, 0, 168, 420], "min": 92.0, "require_ink": true },
-        "title": { "rect_pt": [168, 0, 200, 38], "min": 90.0, "require_ink": true },
-        "always_on_top": { "rect_pt": [188, 52, 460, 40], "min": 90.0, "require_ink": true },
-        "position": { "rect_pt": [400, 100, 240, 56], "min": 90.0, "require_ink": true },
-        "appearance": { "rect_pt": [188, 170, 460, 56], "min": 90.0, "require_ink": true }
+        "sidebar": {
+          "rect_pt": [
+            0,
+            0,
+            168,
+            420
+          ],
+          "min": 92.0,
+          "require_ink": true
+        },
+        "title": {
+          "rect_pt": [
+            168,
+            0,
+            200,
+            38
+          ],
+          "min": 90.0,
+          "require_ink": true
+        },
+        "always_on_top": {
+          "rect_pt": [
+            188,
+            52,
+            460,
+            40
+          ],
+          "min": 90.0,
+          "require_ink": true
+        },
+        "position": {
+          "rect_pt": [
+            400,
+            100,
+            240,
+            56
+          ],
+          "min": 90.0,
+          "require_ink": true
+        },
+        "appearance": {
+          "rect_pt": [
+            188,
+            170,
+            460,
+            56
+          ],
+          "min": 90.0,
+          "require_ink": true
+        }
       },
       "settings-apps": {
-        "sidebar": { "rect_pt": [0, 0, 168, 420], "min": 92.0, "require_ink": true },
-        "title": { "rect_pt": [168, 0, 200, 38], "min": 90.0, "require_ink": true },
-        "list": { "rect_pt": [188, 70, 460, 160], "min": 90.0, "require_ink": true },
-        "add": { "rect_pt": [188, 240, 220, 32], "min": 88.0, "require_ink": true }
+        "sidebar": {
+          "rect_pt": [
+            0,
+            0,
+            168,
+            420
+          ],
+          "min": 92.0,
+          "require_ink": true
+        },
+        "title": {
+          "rect_pt": [
+            168,
+            0,
+            200,
+            38
+          ],
+          "min": 90.0,
+          "require_ink": true
+        },
+        "list": {
+          "rect_pt": [
+            188,
+            70,
+            460,
+            160
+          ],
+          "min": 90.0,
+          "require_ink": true
+        },
+        "add": {
+          "rect_pt": [
+            188,
+            240,
+            220,
+            32
+          ],
+          "min": 88.0,
+          "require_ink": true
+        }
       },
       "settings-access": {
-        "sidebar": { "rect_pt": [0, 0, 168, 420], "min": 92.0, "require_ink": true },
-        "title": { "rect_pt": [168, 0, 200, 38], "min": 90.0, "require_ink": true },
-        "api_key": { "rect_pt": [188, 52, 460, 40], "min": 90.0, "require_ink": true },
-        "screen": { "rect_pt": [188, 92, 460, 40], "min": 90.0, "require_ink": true },
-        "microphone": { "rect_pt": [188, 132, 460, 40], "min": 88.0, "require_ink": true },
-        "mic_tip": { "rect_pt": [188, 172, 460, 28], "min": 88.0, "require_ink": true }
+        "sidebar": {
+          "rect_pt": [
+            0,
+            0,
+            168,
+            420
+          ],
+          "min": 92.0,
+          "require_ink": true
+        },
+        "title": {
+          "rect_pt": [
+            168,
+            0,
+            200,
+            38
+          ],
+          "min": 90.0,
+          "require_ink": true
+        },
+        "api_key": {
+          "rect_pt": [
+            188,
+            52,
+            460,
+            48
+          ],
+          "min": 90.0,
+          "require_ink": true
+        },
+        "screen": {
+          "rect_pt": [
+            188,
+            100,
+            460,
+            40
+          ],
+          "min": 90.0,
+          "require_ink": true
+        },
+        "accessibility": {
+          "rect_pt": [
+            188,
+            140,
+            460,
+            40
+          ],
+          "min": 90.0,
+          "require_ink": true
+        },
+        "microphone": {
+          "rect_pt": [
+            188,
+            184,
+            460,
+            40
+          ],
+          "min": 88.0,
+          "require_ink": true
+        },
+        "mic_tip": {
+          "rect_pt": [
+            188,
+            220,
+            460,
+            28
+          ],
+          "min": 88.0,
+          "require_ink": true
+        }
+      },
+      "settings-access-ax-off": {
+        "sidebar": {
+          "rect_pt": [
+            0,
+            0,
+            168,
+            420
+          ],
+          "min": 92.0,
+          "require_ink": true
+        },
+        "title": {
+          "rect_pt": [
+            168,
+            0,
+            200,
+            38
+          ],
+          "min": 90.0,
+          "require_ink": true
+        },
+        "api_key": {
+          "rect_pt": [
+            188,
+            52,
+            460,
+            48
+          ],
+          "min": 90.0,
+          "require_ink": true
+        },
+        "screen": {
+          "rect_pt": [
+            188,
+            100,
+            460,
+            40
+          ],
+          "min": 90.0,
+          "require_ink": true
+        },
+        "accessibility": {
+          "rect_pt": [
+            188,
+            140,
+            460,
+            40
+          ],
+          "min": 90.0,
+          "require_ink": true
+        },
+        "ax_tip": {
+          "rect_pt": [
+            188,
+            180,
+            460,
+            36
+          ],
+          "min": 88.0,
+          "require_ink": true
+        },
+        "microphone": {
+          "rect_pt": [
+            188,
+            220,
+            460,
+            40
+          ],
+          "min": 88.0,
+          "require_ink": true
+        },
+        "mic_tip": {
+          "rect_pt": [
+            188,
+            260,
+            460,
+            28
+          ],
+          "min": 88.0,
+          "require_ink": true
+        }
       }
     }
   }

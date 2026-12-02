@@ -337,11 +337,13 @@ fn run_loop(
             Some(allowed.display_name.as_str()),
         );
 
-        // Soft your-place inference from editor context (never blocks).
+        // Remember the allowlisted editor pid for Show line (Sherpa may become frontmost).
         {
+            let pid = front.pid;
             let app_label = allowed.display_name.clone();
             let title = front.window_title.clone();
             handle.update(move |s, _| {
+                s.last_editor_pid = pid;
                 s.consider_place_from_capture(&app_label, title.as_deref());
             });
         }
@@ -594,6 +596,7 @@ fn set_status(
         if s.paused {
             s.privacy = PrivacyStatus::Paused;
             s.last_frontmost = None;
+            s.last_editor_pid = None;
             return;
         }
         s.privacy = privacy;
@@ -604,6 +607,7 @@ fn set_status(
             PrivacyStatus::NeedsPermission | PrivacyStatus::PermissionMismatch
         ) {
             s.last_frontmost = None;
+            s.last_editor_pid = None;
         }
     });
 }

@@ -3,7 +3,7 @@
 //! so tests don't snapshot UI strings — and never claim work the editor/voice didn't do.
 
 use crate::attention::ScreenRect;
-use crate::editor_bridge::{self, EditProposal, JumpResult, EDITOR_NOT_CONNECTED};
+use crate::editor_bridge::{self, EditProposal, JumpContext, JumpResult};
 use crate::prefs::{InputModality, InterruptLevel};
 
 /// Env flag for a labelled voice **demo** UI. Never on in production packaging;
@@ -246,9 +246,21 @@ pub fn may_send_heard_as_ask(release: &ListenRelease) -> bool {
     }
 }
 
+/// True when Show line should be offered (never a silent no-op).
+pub fn open_has_line(open: Option<&OpenCard>) -> bool {
+    matches!(
+        open,
+        Some(OpenCard::Comment {
+            line_ref: Some(_),
+            ..
+        }) | Some(OpenCard::EditRequest { .. })
+    )
+}
+
 pub fn show_line(
     state: &mut InteractionState,
     bridge: &dyn editor_bridge::EditorBridge,
+    ctx: JumpContext,
 ) -> Option<String> {
     let (file, line) = match state.open.as_ref() {
         Some(OpenCard::Comment {
@@ -256,15 +268,23 @@ pub fn show_line(
             ..
         }) => (f.clone(), *l),
         Some(OpenCard::EditRequest { proposal, .. }) => (proposal.file.clone(), proposal.line),
+        // No line attached — hide/disable path; never fabricate success.
         _ => return None,
     };
-    match bridge.jump_to_line(&file, line) {
+    match bridge.jump_to_line(&file, line, ctx) {
         Ok(jump) => {
-            let notice = match jump.was_line {
-                Some(was) => {
-                    format!("Cursor moved to line {line} (was line {was})")
+            let notice = if jump.scrolled {
+                match jump.was_line {
+                    Some(was) => {
+                        format!("Cursor moved to line {line} (was line {was})")
+                    }
+                    None => format!("Cursor moved to line {line}"),
                 }
-                None => format!("Cursor moved to line {line}"),
+            } else {
+                // Caret moved, but don't claim the line is on screen.
+                format!(
+                    "Moved the caret to line {line}, but couldn't scroll it into view."
+                )
             };
             state.jump_back = Some(jump);
             state.jump_notice = Some(notice.clone());
@@ -273,11 +293,7 @@ pub fn show_line(
         Err(err) => {
             // Keep any ring re-show separate; never claim the caret moved.
             state.jump_back = None;
-            let notice = if err == EDITOR_NOT_CONNECTED {
-                EDITOR_NOT_CONNECTED.to_string()
-            } else {
-                err
-            };
+            let notice = err;
             state.jump_notice = Some(notice.clone());
             Some(notice)
         }
@@ -287,18 +303,21 @@ pub fn show_line(
 pub fn back_from_jump(
     state: &mut InteractionState,
     bridge: &dyn editor_bridge::EditorBridge,
+    ctx: JumpContext,
 ) -> Option<String> {
     let jump = state.jump_back.as_ref()?.clone();
     let was = jump.was_line?;
-    match bridge.jump_to_line(&jump.file, was) {
-        Ok(back) => {
+    let range = jump.was_range?;
+    // Prefer the pid from the original jump; fall back to current context.
+    let ctx = JumpContext {
+        paused: ctx.paused,
+        editor_pid: jump.editor_pid.or(ctx.editor_pid),
+    };
+    match bridge.restore_selection(&jump.file, range, ctx) {
+        Ok(()) => {
             state.jump_back = None;
             let notice = format!("Back to line {was}");
             state.jump_notice = Some(notice.clone());
-            // If the back jump itself reported a prior line, keep it; else clear.
-            if back.was_line.is_some() {
-                state.jump_back = Some(back);
-            }
             Some(notice)
         }
         Err(err) => {
@@ -392,7 +411,7 @@ pub fn shortcut_action(
             }
         }
         Some(OpenCard::Comment { .. }) => {
-            if enter && !cmd {
+            if enter && !cmd && open_has_line(open) {
                 ShortcutAction::ShowLine
             } else if escape {
                 ShortcutAction::DismissOrDecline
@@ -524,6 +543,10 @@ mod tests {
         assert!(!may_send_heard_as_ask(&release));
     }
 
+    fn ctx(pid: i32) -> JumpContext {
+        JumpContext::new(false, Some(pid))
+    }
+
     #[test]
     fn show_line_stub_is_honest_no_was_line() {
         let bridge = StubEditorBridge::new();
@@ -532,32 +555,214 @@ mod tests {
             true,
             SpeakTag::Mistake,
         );
-        let Some(notice) = show_line(&mut state, &bridge) else {
+        let Some(notice) = show_line(&mut state, &bridge, ctx(1)) else {
             panic!("show_line should produce a notice");
         };
-        assert_eq!(notice, EDITOR_NOT_CONNECTED);
+        assert_eq!(notice, editor_bridge::EDITOR_NOT_CONNECTED);
         assert!(state.jump_back.is_none());
         assert!(!notice.to_ascii_lowercase().contains("moved"));
         assert!(!notice.contains("was line"));
     }
 
     #[test]
-    fn recording_show_line_and_back_use_real_prior_line() {
+    fn show_line_without_line_ref_is_none_not_success() {
         let bridge = RecordingEditorBridge::new(13);
+        let mut state = InteractionState::from_history_tail(
+            "No file pointer on this comment.",
+            true,
+            SpeakTag::Mistake,
+        );
+        assert!(
+            matches!(
+                state.open,
+                Some(OpenCard::Comment {
+                    line_ref: None,
+                    ..
+                })
+            ),
+            "fixture must lack a line ref"
+        );
+        assert!(!open_has_line(state.open.as_ref()));
+        assert!(show_line(&mut state, &bridge, ctx(1)).is_none());
+        assert!(state.jump_back.is_none());
+        assert!(state.jump_notice.is_none());
+        assert_eq!(
+            shortcut_action(true, false, false, state.open.as_ref()),
+            ShortcutAction::None
+        );
+    }
+
+    #[test]
+    fn show_line_file_mismatch_never_claims_moved() {
+        let bridge = RecordingEditorBridge::new(13).with_open_file("other.rs");
         let mut state = InteractionState::from_history_tail(
             "See day07.ml:8.",
             true,
             SpeakTag::Mistake,
         );
-        let Some(notice) = show_line(&mut state, &bridge) else {
+        let Some(notice) = show_line(&mut state, &bridge, ctx(9)) else {
+            panic!("notice");
+        };
+        assert!(
+            notice.contains("isn't open") || notice == editor_bridge::FILE_NOT_OPEN,
+            "{notice}"
+        );
+        assert!(!notice.to_ascii_lowercase().contains("moved"));
+        assert!(state.jump_back.is_none());
+        assert!(
+            bridge
+                .jumps
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .is_empty()
+        );
+    }
+
+    #[test]
+    fn show_line_ml_vs_mli_open_buffer_never_claims_moved() {
+        // AXDocument names .mli while the comment asks for .ml — must not jump.
+        let bridge = RecordingEditorBridge::new(13)
+            .with_open_file("file:///Users/z/proj/day07.mli");
+        let mut state = InteractionState::from_history_tail(
+            "See day07.ml:8.",
+            true,
+            SpeakTag::Mistake,
+        );
+        let Some(notice) = show_line(&mut state, &bridge, ctx(9)) else {
+            panic!("notice");
+        };
+        assert_eq!(notice, editor_bridge::FILE_NOT_OPEN);
+        assert!(!notice.to_ascii_lowercase().contains("moved"));
+        assert!(state.jump_back.is_none());
+        assert!(
+            bridge
+                .jumps
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .is_empty()
+        );
+    }
+
+    #[test]
+    fn show_line_scroll_failure_is_honest_about_visibility() {
+        let bridge = RecordingEditorBridge::new(13).with_open_file("day07.ml");
+        *bridge
+            .fail_scroll
+            .lock()
+            .unwrap_or_else(|e| e.into_inner()) = true;
+        let mut state = InteractionState::from_history_tail(
+            "See day07.ml:8.",
+            true,
+            SpeakTag::Mistake,
+        );
+        let Some(notice) = show_line(&mut state, &bridge, ctx(3)) else {
+            panic!("jump");
+        };
+        assert!(notice.contains("couldn't scroll"));
+        assert!(!notice.to_ascii_lowercase().contains("cursor moved"));
+        assert_eq!(
+            state.jump_back.as_ref().map(|j| j.scrolled),
+            Some(false)
+        );
+        assert!(state.jump_back.is_some(), "Back still offered after caret move");
+    }
+
+    #[test]
+    fn show_line_paused_and_missing_editor_are_honest() {
+        let bridge = RecordingEditorBridge::new(13).with_open_file("day07.ml");
+        let mut state = InteractionState::from_history_tail(
+            "See day07.ml:8.",
+            true,
+            SpeakTag::Mistake,
+        );
+        let Some(paused) = show_line(
+            &mut state,
+            &bridge,
+            JumpContext::new(true, Some(4)),
+        ) else {
+            panic!("paused");
+        };
+        assert_eq!(paused, editor_bridge::PAUSED_NO_JUMP);
+        assert!(!paused.to_ascii_lowercase().contains("moved"));
+        assert!(state.jump_back.is_none());
+        assert!(
+            bridge
+                .jumps
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .is_empty(),
+            "paused must not touch the editor"
+        );
+
+        let Some(no_ed) = show_line(&mut state, &bridge, JumpContext::new(false, None)) else {
+            panic!("no editor");
+        };
+        assert_eq!(no_ed, editor_bridge::NO_EDITOR);
+        assert!(!no_ed.to_ascii_lowercase().contains("moved"));
+    }
+
+    #[test]
+    fn show_line_needs_accessibility_is_honest() {
+        let bridge = RecordingEditorBridge::new(13).with_open_file("day07.ml");
+        *bridge
+            .needs_accessibility
+            .lock()
+            .unwrap_or_else(|e| e.into_inner()) = true;
+        let mut state = InteractionState::from_history_tail(
+            "See day07.ml:8.",
+            true,
+            SpeakTag::Mistake,
+        );
+        let Some(notice) = show_line(&mut state, &bridge, ctx(2)) else {
+            panic!("ax");
+        };
+        assert!(editor_bridge::notice_needs_accessibility(&notice));
+        assert!(!notice.to_ascii_lowercase().contains("moved"));
+        assert!(state.jump_back.is_none());
+    }
+
+    #[test]
+    fn recording_show_line_and_back_restore_prior_range() {
+        let bridge = RecordingEditorBridge::new(13).with_open_file("day07.ml");
+        let mut state = InteractionState::from_history_tail(
+            "See day07.ml:8.",
+            true,
+            SpeakTag::Mistake,
+        );
+        assert!(open_has_line(state.open.as_ref()));
+        let Some(notice) = show_line(&mut state, &bridge, ctx(3)) else {
             panic!("jump");
         };
         assert!(notice.contains("moved to line 8"));
         assert!(notice.contains("was line 13"));
-        let Some(back) = back_from_jump(&mut state, &bridge) else {
+        let Some(prior) = state.jump_back.as_ref().and_then(|j| j.was_range) else {
+            panic!("was_range");
+        };
+        assert_eq!(
+            state.jump_back.as_ref().and_then(|j| j.editor_pid),
+            Some(3)
+        );
+        let Some(back) = back_from_jump(&mut state, &bridge, ctx(3)) else {
             panic!("back");
         };
         assert!(back.contains("13"));
+        assert!(
+            bridge
+                .jumps
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .iter()
+                .any(|j| j.line == 8)
+        );
+        assert_eq!(
+            bridge
+                .restores
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .as_slice(),
+            &[prior],
+            "Back must restore the full prior selection range"
+        );
     }
 
     #[test]

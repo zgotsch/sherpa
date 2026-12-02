@@ -66,6 +66,8 @@ pub struct SettingsState {
     pub prefs: Prefs,
     pub screen_status: String,
     pub screen_fix: String,
+    pub ax_status: String,
+    pub ax_fix: String,
     pub mic_status: String,
     pub mic_fix: String,
     pub apps_status: String,
@@ -109,6 +111,8 @@ fn blank_secure_draft() -> TextEdit {
 pub(crate) struct AccessInputViewModel {
     pub screen_status: String,
     pub screen_fix: String,
+    pub ax_status: String,
+    pub ax_ok: bool,
     pub show_microphone: bool,
     pub input_note: &'static str,
 }
@@ -120,16 +124,20 @@ pub(crate) fn access_input_view_model(s: &SettingsState) -> AccessInputViewModel
         s.prefs.input_modality,
         InputModality::VoiceAndTyping
     );
+    let ax_ok = s.ax_status.contains(": on")
+        || s.ax_status.eq_ignore_ascii_case("allowed");
     AccessInputViewModel {
         screen_status: s.screen_status.clone(),
         screen_fix: s.screen_fix.clone(),
+        ax_status: s.ax_status.clone(),
+        ax_ok,
         show_microphone: voice_on
             && (!s.mic_status.is_empty() || !s.mic_fix.is_empty()),
         input_note,
     }
 }
 
-/// Apply Screen Recording / mic Access fields from classified permission probes.
+/// Apply Screen Recording / mic / Accessibility Access fields from classified probes.
 /// Live `refresh_access` is the only production caller; tests inject probes.
 pub(crate) fn apply_access_status(s: &mut SettingsState, granted: bool, settings_on: bool) {
     if granted {
@@ -153,6 +161,17 @@ pub(crate) fn apply_access_status(s: &mut SettingsState, granted: bool, settings
     }
 }
 
+/// Apply Accessibility trust for Show line (amber when off).
+pub(crate) fn apply_accessibility_status(s: &mut SettingsState, trusted: bool) {
+    if trusted {
+        s.ax_status = "Accessibility: on".into();
+        s.ax_fix = "Sherpa can move the editor caret for Show line.".into();
+    } else {
+        s.ax_status = "Accessibility: off".into();
+        s.ax_fix = "Privacy & Security › Accessibility › turn on Sherpa, then Recheck. Needed for Show line.".into();
+    }
+}
+
 fn refresh_presence(s: &mut SettingsState) {
     s.api_key_source = secrets::api_key_source();
     s.api_key_present = s.api_key_source.is_some();
@@ -164,6 +183,14 @@ fn refresh_access(s: &mut SettingsState) {
     let packaged = capture::running_as_packaged_sherpa();
     let settings_on = packaged && capture::settings_appears_granted_for_sherpa() == Some(true);
     apply_access_status(s, granted, settings_on);
+    #[cfg(target_os = "macos")]
+    {
+        apply_accessibility_status(s, crate::editor_ax::accessibility_trusted());
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        apply_accessibility_status(s, false);
+    }
 }
 
 fn key_hint(s: &SettingsState) -> String {
@@ -457,8 +484,10 @@ fn nav_item(
 
 fn sidebar(s: &SettingsState, dark: bool) -> El {
     let t = theme::get(dark);
-    let access_attention =
-        !s.api_key_present || s.screen_status.contains("off") || s.screen_status.contains("reset");
+    let access_attention = !s.api_key_present
+        || s.screen_status.contains("off")
+        || s.screen_status.contains("reset")
+        || s.ax_status.contains("off");
     let mut nav = col().w_full().gap(2.0);
     for section in SettingsSection::ALL {
         nav = nav.child(nav_item(
@@ -764,6 +793,46 @@ fn access_pane(s: &SettingsState, dark: bool) -> El {
             })),
         true,
     ));
+
+    // Accessibility: amber when Show line cannot jump the caret.
+    pane = pane.child(settings_row(
+        "Accessibility",
+        Some("Needed for Show line."),
+        dark,
+        row()
+            .gap(8.0)
+            .center_y()
+            .child(
+                row()
+                    .gap(6.0)
+                    .center_y()
+                    .child(
+                        text(if access.ax_ok { "✓" } else { "⚠" })
+                            .font(ty::META)
+                            .color(if access.ax_ok { t.t2 } else { t.you }),
+                    )
+                    .child(
+                        text(if access.ax_ok {
+                            "Allowed"
+                        } else {
+                            access.ax_status.as_str()
+                        })
+                        .font(ty::META)
+                        .color(if access.ax_ok { t.t2 } else { t.you }),
+                    ),
+            )
+            .child(action_chip("Open System Settings", dark, |_| {
+                #[cfg(target_os = "macos")]
+                crate::editor_ax::open_accessibility_settings();
+            }))
+            .child(action_chip("Recheck", dark, |s| {
+                refresh_access(s);
+            })),
+        true,
+    ));
+    if !access.ax_ok && !s.ax_fix.is_empty() {
+        pane = pane.child(meta(s.ax_fix.as_str(), t.you));
+    }
 
     if access.show_microphone {
         pane = pane.child(settings_row(
@@ -1080,6 +1149,8 @@ pub fn attach(
         prefs: prefs::current(),
         screen_status: String::new(),
         screen_fix: String::new(),
+        ax_status: String::new(),
+        ax_fix: String::new(),
         mic_status: String::new(),
         mic_fix: String::new(),
         apps_status: String::new(),
@@ -1111,6 +1182,8 @@ pub fn attach(
             prefs: Prefs::default(),
             screen_status: String::new(),
             screen_fix: String::new(),
+            ax_status: String::new(),
+            ax_fix: String::new(),
             mic_status: String::new(),
             mic_fix: String::new(),
             apps_status: String::new(),
@@ -1144,41 +1217,55 @@ pub fn attach(
     // Bind immediately too — on_ready may race tray/portrait presses.
     bridge.bind(window);
     let settings_for_self = settings_handle.clone();
-    let snap_section = if snap_settings {
-        let section = args
-            .iter()
-            .find_map(|a| match a.to_ascii_lowercase().as_str() {
-                "coach" => Some(SettingsSection::Coach),
-                "apps" => Some(SettingsSection::Apps),
-                "access" => Some(SettingsSection::Access),
-                "input" => Some(SettingsSection::Input),
-                "window" => Some(SettingsSection::Window),
-                _ => None,
-            });
-        Some(section.unwrap_or(SettingsSection::Window))
+    let snap_seed = if snap_settings {
+        let seed = args.iter().find_map(|a| match a.to_ascii_lowercase().as_str() {
+            "coach" => Some(("coach", SettingsSection::Coach)),
+            "apps" => Some(("apps", SettingsSection::Apps)),
+            "access" => Some(("access", SettingsSection::Access)),
+            "access-ax-off" => Some(("access-ax-off", SettingsSection::Access)),
+            "input" => Some(("input", SettingsSection::Input)),
+            "window" => Some(("window", SettingsSection::Window)),
+            _ => None,
+        });
+        Some(seed.unwrap_or(("window", SettingsSection::Window)))
     } else {
         None
     };
     settings_handle.update(move |s, _| {
         s.settings_app = Some(settings_for_self);
-        if let Some(section) = snap_section {
+        if let Some((seed, section)) = snap_seed {
             s.section = section;
             // Seed mock-matching prefs so fidelity stills aren't empty defaults.
-            match section {
-                SettingsSection::Window => {
+            match seed {
+                "window" => {
                     s.prefs.always_on_top = true;
                 }
-                SettingsSection::Coach => {
+                "coach" => {
                     s.prefs.interrupt_level = InterruptLevel::AlsoWhenIErr;
                 }
-                SettingsSection::Access => {
-                    // Match Access still: key present, screen allowed, mic not + tip.
+                "access" => {
+                    // Match Access still: key present, screen + AX allowed, mic not + tip.
                     s.prefs.input_modality = InputModality::VoiceAndTyping;
                     s.api_key_present = true;
                     s.api_key_source = Some(ApiKeySource::Keychain);
                     s.api_key_status = "Saved to Keychain. Never logged.".into();
                     s.screen_status = "Screen Recording: on".into();
                     s.screen_fix.clear();
+                    s.ax_status = "Accessibility: on".into();
+                    s.ax_fix.clear();
+                    s.mic_status = "Not allowed".into();
+                    s.mic_fix =
+                        "Privacy & Security › Microphone › turn on Sherpa".into();
+                }
+                "access-ax-off" => {
+                    // Amber Accessibility-off Access still.
+                    s.prefs.input_modality = InputModality::VoiceAndTyping;
+                    s.api_key_present = true;
+                    s.api_key_source = Some(ApiKeySource::Keychain);
+                    s.api_key_status = "Saved to Keychain. Never logged.".into();
+                    s.screen_status = "Screen Recording: on".into();
+                    s.screen_fix.clear();
+                    apply_accessibility_status(s, false);
                     s.mic_status = "Not allowed".into();
                     s.mic_fix =
                         "Privacy & Security › Microphone › turn on Sherpa".into();
@@ -1204,6 +1291,8 @@ mod tests {
             prefs: Prefs::default(),
             screen_status: String::new(),
             screen_fix: String::new(),
+            ax_status: "Accessibility: on".into(),
+            ax_fix: "Sherpa can move the editor caret for Show line.".into(),
             mic_status: "Microphone: not required yet".into(),
             mic_fix:
                 "Voice input is not built. Sherpa will not ask for Microphone until that ships."
@@ -1302,5 +1391,13 @@ mod tests {
         let on = access_input_view_model(&s);
         assert_eq!(on.screen_status, "Screen Recording: on");
         assert!(on.show_microphone);
+
+        apply_accessibility_status(&mut s, false);
+        let ax_off = access_input_view_model(&s);
+        assert!(!ax_off.ax_ok);
+        assert!(ax_off.ax_status.contains("off"));
+        apply_accessibility_status(&mut s, true);
+        let ax_on = access_input_view_model(&s);
+        assert!(ax_on.ax_ok);
     }
 }

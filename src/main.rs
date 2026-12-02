@@ -8,6 +8,8 @@ mod cadence;
 mod capture;
 mod coach;
 mod editor_bridge;
+#[cfg(target_os = "macos")]
+mod editor_ax;
 mod harness;
 mod interactions;
 mod openai;
@@ -114,6 +116,7 @@ fn placeholder_state() -> State {
         api_key_present: false,
         api_key_source: None,
         last_frontmost: None,
+        last_editor_pid: None,
         ix: interactions::InteractionState::default(),
         attention: None,
         window: Arc::new(Mutex::new(None)),
@@ -216,6 +219,7 @@ fn main() {
             api_key_present,
             api_key_source,
             last_frontmost: None,
+        last_editor_pid: None,
             ix,
             attention: None,
             window: window_for_init,
