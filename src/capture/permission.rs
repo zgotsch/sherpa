@@ -277,18 +277,15 @@ fn query_tcc_screen_capture_auth(db_path: &str, bundle_id: &str) -> Option<bool>
     }
 }
 
-/// First-time / clearly-off copy — still mentions the mismatch escape hatch.
-pub const PERMISSION_HINT_MISSING: &str = "Screen Recording is off for this process. \
-Enable it in System Settings → Privacy & Security → Screen Recording \
-(for Sherpa.app — use mise run app so signing stays stable), then Recheck. \
-If Settings already shows Sherpa on, use the toggle off/on + relaunch steps.";
+/// First-time / clearly-off copy — one clear fix step.
+pub const PERMISSION_HINT_MISSING: &str =
+    "Turn on Screen Recording for Sherpa in System Settings → Privacy & Security, then tap Recheck.";
 
-/// Settings-on / preflight-off guided repair (one-time after identity change).
-pub const PERMISSION_HINT_MISMATCH: &str = "Screen Recording looks granted in System Settings, \
-but this Sherpa process still can't capture (stale TCC row after a signing change). \
-1) Open Screen Recording settings. 2) Toggle Sherpa OFF, then ON. \
-3) Fully quit Sherpa and relaunch (mise run app). 4) Tap Recheck — \
-do not keep dismissing the system prompt.";
+
+/// Settings-on / preflight-off repair — one clear fix step.
+pub const PERMISSION_HINT_MISMATCH: &str =
+    "Screen Recording is on in Settings but Sherpa still can't see the editor. Toggle Sherpa off, then on, quit and reopen Sherpa, then tap Recheck.";
+
 
 /// Exit codes for `--diagnose-screen-permission` (production CLI contract).
 pub fn diagnose_exit_code(state: ScreenPermissionState) -> i32 {
@@ -383,7 +380,7 @@ mod tests {
         );
         assert!(ScreenPermissionState::Missing
             .hint()
-            .contains("Enable it in System Settings"));
+            .contains("Turn on Screen Recording"));
         assert!(!ScreenPermissionState::Missing
             .hint()
             .contains("looks granted"));
@@ -418,10 +415,11 @@ mod tests {
     #[test]
     fn mismatch_hint_walks_through_toggle_and_relaunch() {
         let hint = ScreenPermissionState::SettingsOnPreflightOff.hint();
-        assert!(hint.contains("Toggle Sherpa OFF"));
-        assert!(hint.contains("relaunch"));
+        assert!(hint.contains("Toggle Sherpa off"));
         assert!(hint.contains("Recheck"));
-        assert!(hint.contains("looks granted"));
+        assert!(hint.contains("can't see the editor") || hint.contains("still can't"));
+        assert!(!hint.contains("mise"));
+        assert!(!hint.contains("stale TCC"));
         assert!(!hint.is_empty());
     }
 
@@ -430,8 +428,12 @@ mod tests {
         let missing = ScreenPermissionState::Missing.hint();
         let mismatch = ScreenPermissionState::SettingsOnPreflightOff.hint();
         assert_ne!(missing, mismatch);
-        assert!(missing.contains("Enable it in System Settings"));
-        assert!(mismatch.contains("stale TCC"));
+        assert!(missing.contains("Turn on Screen Recording"));
+        assert!(mismatch.contains("Toggle Sherpa off"));
+        assert!(!missing.contains("mise"));
+        assert!(!mismatch.contains("mise"));
+        assert!(!mismatch.contains("stale TCC"));
+        assert!(!mismatch.to_ascii_lowercase().contains("dismissing"));
     }
 
     #[test]

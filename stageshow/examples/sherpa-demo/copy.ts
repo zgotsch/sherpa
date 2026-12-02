@@ -23,10 +23,10 @@ export const PRIOR_NOTE =
 export const PRIOR_PLACE = 'Zed · middleware.ts'
 
 export const PERMISSION_MISSING =
-  '1) Open Screen Recording in System Settings\n2) Turn Sherpa on\n3) Come back and tap Recheck'
+  'Turn on Screen Recording for Sherpa in System Settings → Privacy & Security, then tap Recheck.'
 
 export const PERMISSION_MISMATCH =
-  '1) Open Screen Recording\n2) Toggle Sherpa off, then on\n3) Quit Sherpa and open it again\n4) Tap Recheck'
+  "Screen Recording is on in Settings but Sherpa still can't see the editor. Toggle Sherpa off, then on, quit and reopen Sherpa, then tap Recheck."
 
 export const FIRST_RUN_COPY =
   "Sherpa. Principal-engineer peer on allowlisted editors. Ask Sherpa — or ask what you're missing."

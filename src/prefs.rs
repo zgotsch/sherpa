@@ -148,9 +148,6 @@ pub struct Prefs {
     pub input_modality: InputModality,
     /// Stub until voice lands — display only.
     pub push_to_talk_key: String,
-    /// Quiet "your place" line — inferred or user-set goal. Empty is fine.
-    #[serde(default)]
-    pub your_place: String,
 }
 
 impl Default for Prefs {
@@ -163,7 +160,6 @@ impl Default for Prefs {
             window_position: WindowPosition::BottomRight,
             input_modality: InputModality::VoiceAndTyping,
             push_to_talk_key: "Right Option".into(),
-            your_place: String::new(),
         }
     }
 }
@@ -273,15 +269,6 @@ pub fn coach_mode() -> CoachMode {
 
 pub fn interrupt_level() -> InterruptLevel {
     current().interrupt_level
-}
-
-pub fn your_place() -> String {
-    current().your_place
-}
-
-pub fn set_your_place(place: impl Into<String>) -> Prefs {
-    let place = place.into().trim().to_string();
-    update(|p| p.your_place = place)
 }
 
 #[cfg(test)]

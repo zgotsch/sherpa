@@ -27,7 +27,7 @@ type ShellProps = {
   status: StatusTone
   paused?: boolean
   mode?: Mode
-  pressed?: 'ask' | 'pause' | 'voice' | 'send' | 'mode' | null
+  pressed?: 'ask' | 'pause' | 'send' | 'mode' | null
   askOpen?: boolean
   askDraft?: string
   yourPlace?: string
@@ -157,14 +157,6 @@ export function SherpaShell({
                   {askDraft || 'What am I missing?'}
                 </Text>
               </div>
-              <span
-                className="sh-chip sh-chip--mic"
-                data-target="ask-voice"
-                data-cursor="pointer"
-                data-pressed={pressed === 'voice' || undefined}
-              >
-                Mic
-              </span>
               <span
                 className="sh-chip sh-chip--accent"
                 data-target="ask-send"

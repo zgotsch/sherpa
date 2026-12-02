@@ -9,11 +9,13 @@
  */
 
 /** Classifier questions for one allowlisted editor screenshot. */
-export function speakGateContext(appLabel, windowTitle, image) {
+export function speakGateContext(appLabel, windowTitle, image, userQuestion = null, yourPlace = null) {
   const state = {
     app: appLabel,
     window_title: windowTitle ?? null,
     role: "sherpa_peer",
+    your_place: yourPlace ?? null,
+    user_question: userQuestion ?? null,
   };
   return {
     state,
@@ -22,7 +24,7 @@ export function speakGateContext(appLabel, windowTitle, image) {
       worth_commenting: {
         type: "bool",
         instructions:
-          "Sherpa is a principal engineer pairing as a peer. Is this worth a short comment (focus change, error, unfamiliar code) — or stay silent in flow? Never invent a hint for the sake of teaching.",
+          "Sherpa is a principal engineer pairing as a peer. Is this worth a short comment (focus change, error, unfamiliar code, or an explicit user question) — or stay silent in flow? If user_question is set, prefer commenting to answer it. Never invent a hint for the sake of teaching.",
         criteria: {
           true: "Worth a short peer comment",
           false: "Stay quiet; flow or nothing useful to say",

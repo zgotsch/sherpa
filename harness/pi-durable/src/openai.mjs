@@ -19,7 +19,7 @@ export async function openaiJson(apiKey, pathname, body) {
   return json;
 }
 
-export function commentaryBody(imageDataUrl, appLabel, situation, wantComment, wantHighlight) {
+export function commentaryBody(imageDataUrl, appLabel, situation, wantComment, wantHighlight, userQuestion = null, yourPlace = null) {
   const task =
     wantComment && wantHighlight
       ? "Write a short peer comment AND name the on-screen region that deserves a brief highlight."
@@ -28,6 +28,10 @@ export function commentaryBody(imageDataUrl, appLabel, situation, wantComment, w
         : wantHighlight
           ? 'No tutoring. Set comment to an empty string and return only the on-screen region that should be highlighted.'
           : 'Return {"comment":"","attention":null}.';
+  const askLine = userQuestion
+    ? ` User question (answer directly): ${userQuestion}`
+    : "";
+  const placeLine = yourPlace ? ` Your place: ${yourPlace}.` : "";
   return {
     model: "gpt-4.1-mini",
     store: false,
@@ -42,7 +46,7 @@ export function commentaryBody(imageDataUrl, appLabel, situation, wantComment, w
         content: [
           {
             type: "input_text",
-            text: `App: ${appLabel}. Situation class: ${situation}. ${task}`,
+            text: `App: ${appLabel}. Situation class: ${situation}.${placeLine}${askLine} ${task}`,
           },
           {
             type: "input_image",
@@ -100,11 +104,13 @@ export async function runCommentaryResponses(
   situation,
   wantComment,
   wantHighlight,
+  userQuestion = null,
+  yourPlace = null,
 ) {
   const gen = await openaiJson(
     apiKey,
     "/responses",
-    commentaryBody(imageDataUrl, appLabel, situation, wantComment, wantHighlight),
+    commentaryBody(imageDataUrl, appLabel, situation, wantComment, wantHighlight, userQuestion, yourPlace),
   );
   return extractOutputText(gen) || null;
 }

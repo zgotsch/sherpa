@@ -67,13 +67,16 @@ export const CoachTurn = defineTask({
   initial: () => ({ phase: "decide" }),
   phases: {
     decide: async (task, runtime, context) => {
-      const { image_data_url, app_label, window_title, force_speak } = task.input;
+      const { image_data_url, app_label, window_title, force_speak, user_question, your_place } =
+        task.input;
       const image = parseDataUrl(image_data_url);
       const luna = resolveLuna(runtime.models);
       const classifyContext = speakGateContext(
         app_label,
         window_title ?? null,
         { type: "image", mimeType: image.mimeType, data: image.data },
+        user_question ?? null,
+        your_place ?? null,
       );
 
       // Idiomatic Pi Decisions path (same as Codemode `models.classify`).
@@ -130,7 +133,7 @@ export const CoachTurn = defineTask({
     },
 
     comment: async (task, runtime, context) => {
-      const { image_data_url, app_label, openai_api_key } = task.input;
+      const { image_data_url, app_label, openai_api_key, user_question, your_place } = task.input;
       const { gate } = task.state.checkpoint;
 
       let commentary = null;
@@ -143,6 +146,8 @@ export const CoachTurn = defineTask({
           image_data_url,
           app_label,
           gate,
+          user_question ?? null,
+          your_place ?? null,
         );
       } catch (err) {
         console.warn(
@@ -158,6 +163,8 @@ export const CoachTurn = defineTask({
           gate.situation,
           gate.speak,
           gate.highlight,
+          user_question ?? null,
+          your_place ?? null,
         );
       }
 
@@ -201,6 +208,8 @@ async function generateCommentaryViaGeneration(
   imageDataUrl,
   appLabel,
   gate,
+  userQuestion = null,
+  yourPlace = null,
 ) {
   const handle = await runtime.conversation(runtime.conversationId, context);
   if (!handle) throw new Error("coach conversation missing");
@@ -216,6 +225,10 @@ async function generateCommentaryViaGeneration(
         : wantHighlight
           ? "No tutoring. Set comment to an empty string and return only the on-screen region that should be highlighted."
           : 'Return {"comment":"","attention":null}.';
+  const askLine = userQuestion
+    ? ` User question (answer directly): ${userQuestion}`
+    : "";
+  const placeLine = yourPlace ? ` Your place: ${yourPlace}.` : "";
 
   const requestId = `sherpa-comment-${runtime.taskId}-${runtime.now()}`;
   const submission = await handle.submit(
@@ -225,7 +238,7 @@ async function generateCommentaryViaGeneration(
       content: [
         {
           type: "text",
-          text: `App: ${appLabel}. Situation class: ${gate.situation}. ${taskText}`,
+          text: `App: ${appLabel}. Situation class: ${gate.situation}.${placeLine}${askLine} ${taskText}`,
         },
         { type: "image", mimeType, data },
       ],

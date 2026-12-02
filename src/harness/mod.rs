@@ -18,6 +18,8 @@ pub trait CoachBrain: Send {
         app_label: &str,
         window_title: Option<&str>,
         force_speak: bool,
+        user_question: Option<&str>,
+        your_place: Option<&str>,
     ) -> Result<(SpeakDecision, Option<CoachReply>), String>;
 }
 

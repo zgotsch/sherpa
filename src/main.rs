@@ -92,8 +92,6 @@ fn main() {
     let always_on_top = prefs.always_on_top;
     let window_position = prefs.window_position;
     let coach_mode = prefs.coach_mode;
-    let your_place = prefs.your_place.clone();
-    let place_user_set = !your_place.trim().is_empty();
 
     let mut app = App::new(AppSpec::new(
         "Sherpa",
@@ -108,9 +106,9 @@ fn main() {
         notice: Some(ui::FIRST_RUN_COPY.to_string()),
         history: Vec::new(),
         mode: coach_mode,
-        place_edit: rune::TextEdit::new(your_place),
-        place_prompted: place_user_set,
-        place_user_set,
+        place_edit: rune::TextEdit::new(""),
+        place_prompted: false,
+        place_user_set: false,
         ask_open: false,
         ask_draft: rune::TextEdit::new(""),
         api_key_present,

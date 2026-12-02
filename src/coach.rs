@@ -3,7 +3,7 @@
 //! Features: F5 (allowlist), F6 (cadence), F7 (comment), F8 (speech), F11 (pause).
 
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use rune::AppHandle;
@@ -27,10 +27,21 @@ type DecideFn<'a> = dyn Fn(&CaptureFrame) -> Result<(SpeakDecision, Option<Coach
 ///
 /// While paused: no capture, no network, stop speech, no new comments (SHE-18).
 /// `force_speak` (SHE-20): next allowlisted turn Speaks even if Decisions Skip.
-#[derive(Default)]
 pub struct ControlFlags {
     pub paused: AtomicBool,
     pub force_speak: AtomicBool,
+    /// Typed Ask Sherpa question waiting for the next force-speak turn.
+    pending_ask: Mutex<Option<String>>,
+}
+
+impl Default for ControlFlags {
+    fn default() -> Self {
+        Self {
+            paused: AtomicBool::new(false),
+            force_speak: AtomicBool::new(false),
+            pending_ask: Mutex::new(None),
+        }
+    }
 }
 
 impl ControlFlags {
@@ -49,6 +60,29 @@ impl ControlFlags {
 
     pub fn take_force_speak(&self) -> bool {
         self.force_speak.swap(false, Ordering::Relaxed)
+    }
+
+    pub fn set_pending_ask(&self, question: Option<String>) {
+        let mut guard = self.pending_ask.lock().unwrap_or_else(|e| e.into_inner());
+        *guard = question.and_then(|q| {
+            let t = q.trim().to_string();
+            if t.is_empty() { None } else { Some(t) }
+        });
+    }
+
+    pub fn take_pending_ask(&self) -> Option<String> {
+        self.pending_ask
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .take()
+    }
+
+    #[cfg(test)]
+    pub fn peek_pending_ask(&self) -> Option<String> {
+        self.pending_ask
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone()
     }
 }
 
@@ -334,11 +368,6 @@ fn run_loop(
             continue;
         }
 
-        // Flush live your-place edits into prefs before the model turn.
-        handle.update(|s, _| {
-            s.sync_place_edit_to_prefs();
-        });
-
         let Some(api_key) = secrets::resolve_api_key() else {
             // Visible failure: Watching + idle Sherpa card looked "broken" when the key was
             // missing (stale .app / .env not loaded). Surface it in Sherpa's card + open Settings.
@@ -364,6 +393,18 @@ fn run_loop(
         let flags_for_gate = Arc::clone(&flags);
         let is_paused = move || flags_for_gate.paused();
         let brain = harness::brain(api_key);
+        let user_question = flags.take_pending_ask();
+        let your_place_slot = Arc::new(Mutex::new(String::new()));
+        {
+            let slot = Arc::clone(&your_place_slot);
+            handle.update(move |s, _| {
+                *slot.lock().unwrap_or_else(|e| e.into_inner()) = s.your_place().to_string();
+            });
+        }
+        let your_place = your_place_slot
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone();
         let decide = move |frame: &CaptureFrame| {
             let data_url = frame.data_url();
             brain.decide_and_maybe_comment(
@@ -371,6 +412,12 @@ fn run_loop(
                 frame.app.display_name.as_str(),
                 frame.window_title.as_deref(),
                 force_speak,
+                user_question.as_deref(),
+                if your_place.is_empty() {
+                    None
+                } else {
+                    Some(your_place.as_str())
+                },
             )
         };
 

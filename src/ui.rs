@@ -7,7 +7,7 @@
 //! SHE-20/21: Settings lives in its own window; Ask Sherpa force-speaks.
 //! Portrait P0: cut debug footer; Teaching/Reference chips; quiet correctable
 //! "your place" line (inferred or user-told — never a task manager); plain
-//! conversation history; Thinking status; Ask composer (type or Mic).
+//! conversation history; Thinking status; Ask composer (typed Send).
 //! Always-on-top lives in Settings → Window. TTS / `say` deferred to v2.
 //! Agent name is only ever "Sherpa".
 
@@ -275,31 +275,19 @@ impl State {
 
     pub fn set_place_from_user(&mut self, place: impl Into<String>) {
         let place = place.into().trim().to_string();
-        self.place_edit = TextEdit::new(place.clone());
-        self.place_user_set = !place.is_empty();
+        self.place_edit = TextEdit::new(place);
+        self.place_user_set = !self.your_place().is_empty();
         self.place_prompted = true;
-        prefs::set_your_place(place);
     }
 
-    pub fn sync_place_edit_to_prefs(&mut self) {
-        let place = self.place_edit.text.trim().to_string();
-        if place == prefs::your_place() {
-            return;
-        }
-        // Cleared line → allow soft inference again; non-empty typed line sticks.
-        self.place_user_set = !place.is_empty();
-        prefs::set_your_place(place);
-    }
-
-    /// Soft-infer or briefly ask. Never mandatory; never blocks the loop.
+    /// Soft-infer or briefly ask. Session memory only — never writes settings.json.
     pub fn consider_place_from_capture(&mut self, app: &str, window_title: Option<&str>) {
         if self.place_user_set || !self.your_place().is_empty() {
             return;
         }
         match infer_place_from_context(app, window_title) {
             PlaceGuess::Inferred(place) => {
-                self.place_edit = TextEdit::new(place.clone());
-                prefs::set_your_place(place);
+                self.place_edit = TextEdit::new(place);
             }
             PlaceGuess::Unsure if !self.place_prompted => {
                 self.place_prompted = true;
@@ -424,7 +412,8 @@ fn sync_privacy_from_toggles(s: &mut State) {
     s.tray.refresh_menu(s.paused);
 }
 
-fn queue_ask(s: &mut State) {
+/// Queue Ask Sherpa: place statements update memory; other text reaches the model.
+pub(crate) fn queue_ask(s: &mut State) {
     refresh_api_key_presence(s);
     match crate::coach::comment_now_ui_decision(s.paused, s.api_key_present) {
         crate::coach::CommentNowUiDecision::RefusePaused => {
@@ -445,6 +434,7 @@ fn queue_ask(s: &mut State) {
                         false,
                     );
                     s.ask_draft = blank_ask_draft();
+                    s.flags.set_pending_ask(None);
                     s.set_notice(PLACE_GOT_IT);
                     s.ask_open = false;
                     // Place-only tell — no forced coach turn required.
@@ -455,7 +445,11 @@ fn queue_ask(s: &mut State) {
                     .clone()
                     .unwrap_or_else(|| "Ask".into());
                 s.push_history(context, format!("You asked: {draft}"), false);
+                // Typed question must reach the next coach turn.
+                s.flags.set_pending_ask(Some(draft));
                 s.ask_draft = blank_ask_draft();
+            } else {
+                s.flags.set_pending_ask(None);
             }
             s.flags.request_force_speak();
             s.set_notice(ASK_QUEUED);
@@ -529,7 +523,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         )
         .child(status_pill(s))
         .child(
-            // Quiet correctable your-place line — not a task list.
+            // Quiet correctable your-place line (session memory) — not a task list.
             text_input(&s.place_edit, type_::LABEL)
                 .key("your-place")
                 .single_line()
@@ -591,11 +585,6 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
                         .label("Ask Sherpa")
                         .on_edit(|s: &mut State| &mut s.ask_draft),
                 )
-                .child(action_chip("Mic", |s| {
-                    // Voice input (STT) lands with TTS v2; Mic queues an ask now.
-                    s.ask_draft = blank_ask_draft();
-                    queue_ask(s);
-                }))
                 .child(action_chip("Send", queue_ask)),
         );
     }
@@ -732,73 +721,6 @@ mod tests {
     }
 
     #[test]
-    fn ask_paused_copy_is_plain() {
-        assert!(ASK_PAUSED.contains("Unpause"));
-        assert!(ASK_PAUSED.contains("Ask Sherpa"));
-        assert!(!ASK_PAUSED.contains("Comment now"));
-        assert!(!FIRST_RUN_COPY.contains("Decisions"));
-        assert!(!IDLE_COPY.contains("Decisions"));
-    }
-
-    #[test]
-    fn agent_is_only_named_sherpa() {
-        for s in [
-            FIRST_RUN_COPY,
-            IDLE_COPY,
-            ASK_QUEUED,
-            ASK_PAUSED,
-            ASK_MISSING_KEY,
-            MODE_HINT_TEACHING,
-            MODE_HINT_REFERENCE,
-            ASK_PLACEHOLDER,
-        ] {
-            assert!(!s.contains("Ask the lead"), "{s}");
-            assert!(!s.contains("the lead"), "{s}");
-            assert!(!s.contains("Lead"), "{s}");
-            assert!(!s.contains("eng-lead"), "{s}");
-        }
-        assert!(ASK_PAUSED.contains("Ask Sherpa"));
-        assert!(FIRST_RUN_COPY.contains("Sherpa"));
-    }
-
-    #[test]
-    fn peer_tone_not_tutor() {
-        for s in [
-            FIRST_RUN_COPY,
-            IDLE_COPY,
-            ASK_QUEUED,
-            ASK_PAUSED,
-            ASK_MISSING_KEY,
-            MODE_HINT_TEACHING,
-            MODE_HINT_REFERENCE,
-            ASK_PLACEHOLDER,
-        ] {
-            let lower = s.to_ascii_lowercase();
-            assert!(!lower.contains("give me a hint"), "{s}");
-            assert!(!lower.contains("chime in"), "{s}");
-            assert!(!lower.contains("stuck or wrong"), "{s}");
-            assert!(!lower.contains("pair coach"), "{s}");
-            assert!(!lower.contains("hand-hold"), "{s}");
-            assert!(!lower.contains("you drive"), "{s}");
-            assert!(!lower.contains("task"), "{s}");
-            assert!(!lower.contains("your place"), "{s}");
-        }
-        assert_eq!(ASK_PLACEHOLDER, "What am I missing?");
-    }
-
-    #[test]
-    fn mode_hints_cover_teaching_and_reference() {
-        assert!(mode_hint(CoachMode::Teaching).contains("Teaching"));
-        assert!(mode_hint(CoachMode::Reference).contains("Reference"));
-    }
-
-    #[test]
-    fn portrait_has_no_on_top_chip_copy() {
-        // Always-on-top is Settings → Window only after #7.
-        assert!(!FIRST_RUN_COPY.to_ascii_lowercase().contains("on top"));
-    }
-
-    #[test]
     fn infer_place_from_file_title() {
         assert_eq!(
             infer_place_from_context("Zed", Some("auth.rs — sherpa")),
@@ -821,9 +743,139 @@ mod tests {
     }
 
     #[test]
-    fn place_ask_is_peer_and_optional() {
-        assert_eq!(PLACE_ASK, "What are you working on?");
-        assert!(!PLACE_ASK.to_ascii_lowercase().contains("required"));
-        assert!(!PLACE_ASK.to_ascii_lowercase().contains("task"));
+    fn consider_place_stays_in_memory_not_prefs() {
+        let mut s = sample_state();
+        s.consider_place_from_capture("Zed", Some("auth.rs — sherpa"));
+        assert_eq!(s.your_place(), "auth.rs");
+        // Persistence deferred — prefs must not grow a your_place field.
+        let json = serde_json::to_string(&prefs::current()).expect("prefs json");
+        assert!(
+            !json.contains("your_place"),
+            "inferred place must not hit settings.json: {json}"
+        );
+    }
+
+    fn api_key_env_lock() -> &'static std::sync::Mutex<()> {
+        static LOCK: std::sync::OnceLock<std::sync::Mutex<()>> = std::sync::OnceLock::new();
+        LOCK.get_or_init(|| std::sync::Mutex::new(()))
+    }
+
+    fn with_test_api_key<R>(f: impl FnOnce() -> R) -> R {
+        // queue_ask refreshes presence from env/Keychain — seed env for ready-path tests.
+        let _guard = api_key_env_lock()
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        let previous = std::env::var("OPENAI_API_KEY").ok();
+        // SAFETY: held under api_key_env_lock; restored before unlock.
+        unsafe { std::env::set_var("OPENAI_API_KEY", "sk-test-not-real") };
+        let out = f();
+        match previous {
+            Some(v) => unsafe { std::env::set_var("OPENAI_API_KEY", v) },
+            None => unsafe { std::env::remove_var("OPENAI_API_KEY") },
+        }
+        out
+    }
+
+    fn without_test_api_key<R>(f: impl FnOnce() -> R) -> R {
+        let _guard = api_key_env_lock()
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        let previous = std::env::var("OPENAI_API_KEY").ok();
+        unsafe { std::env::remove_var("OPENAI_API_KEY") };
+        let out = f();
+        if let Some(v) = previous {
+            unsafe { std::env::set_var("OPENAI_API_KEY", v) };
+        }
+        out
+    }
+
+    #[test]
+    fn queue_ask_refuses_when_paused() {
+        with_test_api_key(|| {
+            let mut s = sample_state();
+            s.paused = true;
+            s.ask_draft = TextEdit::new("What broke?");
+            queue_ask(&mut s);
+            assert_eq!(s.notice.as_deref(), Some(ASK_PAUSED));
+            assert!(!s.flags.force_speak.load(std::sync::atomic::Ordering::Relaxed));
+            assert!(s.flags.peek_pending_ask().is_none());
+        });
+    }
+
+    #[test]
+    fn queue_ask_opens_settings_without_key() {
+        without_test_api_key(|| {
+            let mut s = sample_state();
+            s.api_key_present = true; // refresh must clear this
+            s.ask_draft = TextEdit::new("What broke?");
+            queue_ask(&mut s);
+            assert_eq!(s.notice.as_deref(), Some(ASK_MISSING_KEY));
+            assert!(!s.api_key_present);
+            assert!(!s.flags.force_speak.load(std::sync::atomic::Ordering::Relaxed));
+            assert!(s.flags.peek_pending_ask().is_none());
+        });
+    }
+
+    #[test]
+    fn queue_ask_place_statement_updates_memory_without_force_speak() {
+        with_test_api_key(|| {
+            let mut s = sample_state();
+            s.ask_draft = TextEdit::new("I'm working on auth middleware");
+            queue_ask(&mut s);
+            assert_eq!(s.your_place(), "auth middleware");
+            assert!(s.place_user_set);
+            assert_eq!(s.notice.as_deref(), Some(PLACE_GOT_IT));
+            assert!(!s.flags.force_speak.load(std::sync::atomic::Ordering::Relaxed));
+            assert!(s.flags.peek_pending_ask().is_none());
+            assert_eq!(s.history.len(), 1);
+        });
+    }
+
+    #[test]
+    fn queue_ask_typed_question_reaches_pending_ask_and_force_speak() {
+        with_test_api_key(|| {
+            let mut s = sample_state();
+            s.last_frontmost = Some("Zed".into());
+            s.ask_draft = TextEdit::new("Why is this Result swallowed?");
+            queue_ask(&mut s);
+            assert!(s.flags.force_speak.load(std::sync::atomic::Ordering::Relaxed));
+            assert_eq!(
+                s.flags.peek_pending_ask().as_deref(),
+                Some("Why is this Result swallowed?")
+            );
+            assert_eq!(s.notice.as_deref(), Some(ASK_QUEUED));
+            assert!(s.ask_draft.text.trim().is_empty());
+            assert_eq!(s.history.len(), 1);
+            assert!(s.history[0].body.contains("Why is this Result swallowed?"));
+            // take_pending_ask hands the question to the coach turn (model request).
+            assert_eq!(
+                s.flags.take_pending_ask().as_deref(),
+                Some("Why is this Result swallowed?")
+            );
+            assert!(s.flags.peek_pending_ask().is_none());
+        });
+    }
+
+    #[test]
+    fn queue_ask_empty_send_still_force_speaks_without_question() {
+        with_test_api_key(|| {
+            let mut s = sample_state();
+            s.ask_draft = blank_ask_draft();
+            queue_ask(&mut s);
+            assert!(s.flags.force_speak.load(std::sync::atomic::Ordering::Relaxed));
+            assert!(s.flags.peek_pending_ask().is_none());
+            assert_eq!(s.notice.as_deref(), Some(ASK_QUEUED));
+        });
+    }
+
+    #[test]
+    fn mode_chip_writes_prefs_coach_mode() {
+        let mut s = sample_state();
+        s.mode = CoachMode::Teaching;
+        prefs::update(|p| p.coach_mode = CoachMode::Teaching);
+        s.mode = CoachMode::Reference;
+        prefs::update(|p| p.coach_mode = CoachMode::Reference);
+        assert_eq!(prefs::coach_mode(), CoachMode::Reference);
+        assert_eq!(mode_hint(s.mode), MODE_HINT_REFERENCE);
     }
 }

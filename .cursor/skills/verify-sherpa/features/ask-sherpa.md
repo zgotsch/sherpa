@@ -1,6 +1,6 @@
 # Ask Sherpa
 
-Ask Sherpa replaces Comment now: it forces the next allowlisted coach turn to Speak (bypasses the 25s rate-limit wait and a Decisions Skip). It refuses while paused and opens Settings when no API key is present. Portrait opens a text panel (type + Mic); tray queues immediately. TTS/`say` is deferred to v2 — assert Sherpa card text. The agent is only ever called **Sherpa** (never “the lead” / “Lead”).
+Ask Sherpa replaces Comment now: it forces the next allowlisted coach turn to Speak (bypasses the 25s rate-limit wait and a Decisions Skip). It refuses while paused and opens Settings when no API key is present. Portrait opens a text panel (typed Send); tray queues immediately. TTS/`say` is deferred to v2 — assert Sherpa card text. The agent is only ever called **Sherpa** (never “the lead” / “Lead”).
 
 ## Sub-features
 
@@ -8,7 +8,7 @@ Ask Sherpa replaces Comment now: it forces the next allowlisted coach turn to Sp
 
 - `ask-refuse-paused` shows Unpause copy and does not queue force-speak.
 - `ask-missing-key` opens Settings without queueing.
-- `ask-queue` sets `force_speak` for the coach loop (Send or Mic).
+- `ask-queue` sets `force_speak` for the coach loop (Send) and forwards typed text as `user_question`.
 - `ask-requeue` re-arms force-speak after capture failure / leave-allowlist.
 - `ask-bypass-cooldown` skips the coach cooldown when force-speak is taken.
 - `conversation-history` keeps plain ask/reply turns with optional editor context + attention — not a task list.
@@ -16,7 +16,7 @@ Ask Sherpa replaces Comment now: it forces the next allowlisted coach turn to Sp
 
 ## How to get to it (user POV)
 
-- Click the portrait **Ask Sherpa** chip, then **Send** or **Mic**.
+- Click the portrait **Ask Sherpa** chip, then **Send**.
 - Choose **Ask Sherpa** in the tray menu.
 
 ## Driving it with cargo / smoke-fake
