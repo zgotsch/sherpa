@@ -969,6 +969,12 @@ pub fn attach(
     refresh_access(&mut bootstrap);
     let init_state = bootstrap;
 
+    // Headless `--window settings --snap` needs the window present; keep it hidden for normal launch.
+    let args: Vec<String> = std::env::args().collect();
+    let snap_settings = args.iter().any(|a| a == "--snap")
+        && args.windows(2).any(|w| w[0] == "--window" && w[1] == "settings");
+    let settings_visible = snap_settings;
+
     let settings_app = App::new(AppSpec::new(
         "Sherpa Settings",
         SETTINGS_SIZE,
@@ -993,7 +999,7 @@ pub fn attach(
     .init(move || init_state)
     .color_scheme(scheme)
     .window_options(WindowOptions {
-        visible: false,
+        visible: settings_visible,
         resizable: true,
         min_size: Some(SETTINGS_MIN),
         ..Default::default()
@@ -1005,7 +1011,7 @@ pub fn attach(
 
     let (settings_handle, window) = app.window(
         WindowSpec::from_app("settings", settings_app).options(WindowOptions {
-            visible: false,
+            visible: settings_visible,
             resizable: true,
             min_size: Some(SETTINGS_MIN),
             ..Default::default()
@@ -1014,8 +1020,12 @@ pub fn attach(
     // Bind immediately too — on_ready may race tray/portrait presses.
     bridge.bind(window);
     let settings_for_self = settings_handle.clone();
+    let open_window_section = snap_settings;
     settings_handle.update(move |s, _| {
         s.settings_app = Some(settings_for_self);
+        if open_window_section {
+            s.section = SettingsSection::Window;
+        }
     });
     (settings_handle, bridge)
 }

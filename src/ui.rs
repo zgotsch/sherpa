@@ -5,10 +5,10 @@
 //! portrait width (Sherpa card).
 //! SHE-18: single Pause control (no separate Mute).
 //! SHE-20/21: Settings lives in its own window; Ask Sherpa force-speaks.
-//! Portrait P0: cut debug footer; quiet correctable "your place" line
-//! (inferred or user-told — never a task manager); plain conversation history;
-//! Thinking status; Ask composer (typed Send).
-//! Teaching / Reference live in Settings → Coach only (design r3).
+//! Design r3 shell: status + Pause + Settings in the titlebar; one "Your place"
+//! row; history as one-liners with “N earlier” collapse and latest Sherpa
+//! comment expanded; always-visible Ask composer. No mode chips, timestamps,
+//! or route-line spine. Teaching / Reference live in Settings → Coach only.
 //! Always-on-top + Appearance live in Settings → Window. TTS / `say` deferred.
 //! Agent name is only ever "Sherpa".
 
@@ -43,17 +43,23 @@ pub const ASK_QUEUED: &str = "Looking at the editor…";
 pub const ASK_PAUSED: &str = "Unpause to Ask Sherpa.";
 pub const ASK_MISSING_KEY: &str = "Add an API key in Settings, then Ask Sherpa.";
 
-/// Composer placeholder — peer question, not a tutor prompt.
-pub const ASK_PLACEHOLDER: &str = "What am I missing?";
+/// Composer placeholder (r3).
+pub const ASK_PLACEHOLDER: &str = "Ask Sherpa";
+
+/// Hold-to-talk hint in the composer (wired in interactions PR).
+pub const HOLD_TO_TALK_HINT: &str = "Hold Right ⌥ to talk";
 
 /// Quiet ask when Sherpa is not confident about the current goal.
 pub const PLACE_ASK: &str = "What are you working on?";
 
-/// Placeholder for the correctable your-place line (empty is fine).
-pub const PLACE_PLACEHOLDER: &str = "Your place";
+/// Label for the correctable your-place row.
+pub const PLACE_LABEL: &str = "Your place";
 
 /// Brief ack after Zach tells Sherpa the goal.
 pub const PLACE_GOT_IT: &str = "Got it.";
+
+/// How many prior turns stay visible when history is collapsed.
+pub const HISTORY_COLLAPSED_VISIBLE: usize = 3;
 
 /// Backward-compatible alias used by older call sites / tests.
 #[allow(dead_code)]
@@ -141,10 +147,6 @@ fn wrapped(content: impl Into<String>, font: rune::TextStyle, color: Color) -> E
     text(content).font(font).color(color).w_full().wrap()
 }
 
-fn meta_line(content: impl Into<String>, color: Color) -> El {
-    wrapped(content, type_::LABEL, color)
-}
-
 fn body_copy(content: impl Into<String>, color: Color) -> El {
     wrapped(content, type_::BODY, color)
 }
@@ -179,18 +181,122 @@ impl PrivacyStatus {
         }
     }
 
-    fn color(self, t: &tok::Theme, dark: bool) -> Color {
-        match self {
-            Self::Idle => t.text_secondary,
-            Self::Watching => tok::accent(2, dark),
-            Self::Sending => tok::accent(0, dark),
-            Self::NeedsPermission | Self::PermissionMismatch => tok::accent(1, dark),
-            Self::Paused => t.text_secondary,
-        }
-    }
-
     fn permission_blocked(self) -> bool {
         matches!(self, Self::NeedsPermission | Self::PermissionMismatch)
+    }
+
+    /// Mark key for r3 status glyphs (Listening stays composer-only).
+    fn mark_key(self) -> &'static str {
+        match self {
+            Self::Idle => "idle",
+            Self::Watching => "watching",
+            Self::Sending => "thinking",
+            Self::Paused => "paused",
+            Self::NeedsPermission => "permission",
+            Self::PermissionMismatch => "mismatch",
+        }
+    }
+}
+
+/// Who spoke a history turn (derived from body prefix — not stored separately).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum HistoryWho {
+    You,
+    Sherpa,
+}
+
+impl HistoryWho {
+    fn label(self) -> &'static str {
+        match self {
+            Self::You => "You",
+            Self::Sherpa => "Sherpa",
+        }
+    }
+}
+
+pub(crate) fn history_who(entry: &HistoryEntry) -> HistoryWho {
+    let body = entry.body.trim_start();
+    if body.starts_with("You asked:") || body.starts_with("You said:") {
+        HistoryWho::You
+    } else {
+        HistoryWho::Sherpa
+    }
+}
+
+pub(crate) fn history_one_liner(entry: &HistoryEntry) -> String {
+    let body = entry.body.trim();
+    for prefix in ["You asked: ", "You said: "] {
+        if let Some(rest) = body.strip_prefix(prefix) {
+            return rest.trim().to_string();
+        }
+    }
+    body.to_string()
+}
+
+/// Portrait thread projection — collapse behavior for tests (not string snapshots).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct ThreadViewModel {
+    pub earlier_hidden: usize,
+    pub one_liners: Vec<(HistoryWho, String)>,
+    pub open_sherpa: Option<String>,
+    pub open_attention: bool,
+    pub empty_copy: Option<&'static str>,
+}
+
+pub(crate) fn thread_view_model(
+    history: &[HistoryEntry],
+    expanded: bool,
+    notice: Option<&str>,
+    paused: bool,
+) -> ThreadViewModel {
+    if history.is_empty() {
+        let empty = if notice.is_some() {
+            None
+        } else if paused {
+            Some("Paused — no capture or asks.")
+        } else {
+            Some(IDLE_COPY)
+        };
+        return ThreadViewModel {
+            earlier_hidden: 0,
+            one_liners: Vec::new(),
+            open_sherpa: None,
+            open_attention: false,
+            empty_copy: empty,
+        };
+    }
+
+    let last = history.last();
+    let (open_sherpa, open_attention, prior) = match last {
+        Some(entry) if history_who(entry) == HistoryWho::Sherpa => (
+            Some(history_one_liner(entry)),
+            entry.attention,
+            &history[..history.len() - 1],
+        ),
+        _ => (None, false, history),
+    };
+
+    let earlier_hidden = if expanded || prior.len() <= HISTORY_COLLAPSED_VISIBLE {
+        0
+    } else {
+        prior.len() - HISTORY_COLLAPSED_VISIBLE
+    };
+    let start = if expanded {
+        0
+    } else {
+        prior.len().saturating_sub(HISTORY_COLLAPSED_VISIBLE)
+    };
+    let one_liners = prior[start..]
+        .iter()
+        .map(|e| (history_who(e), history_one_liner(e)))
+        .collect();
+
+    ThreadViewModel {
+        earlier_hidden,
+        one_liners,
+        open_sherpa,
+        open_attention,
+        empty_copy: None,
     }
 }
 
@@ -203,6 +309,8 @@ pub struct State {
     pub notice: Option<String>,
     /// Plain conversation history (newest last).
     pub history: Vec<HistoryEntry>,
+    /// When true, show all earlier turns (not just the last few).
+    pub history_expanded: bool,
     pub mode: CoachMode,
     /// Quiet correctable "your place" line (persisted in SQLite; empty is fine).
     pub place_edit: TextEdit,
@@ -210,7 +318,6 @@ pub struct State {
     pub place_prompted: bool,
     /// User typed/corrected the place line — don't overwrite with inference.
     pub place_user_set: bool,
-    pub ask_open: bool,
     pub ask_draft: TextEdit,
     pub api_key_present: bool,
     pub api_key_source: Option<ApiKeySource>,
@@ -310,30 +417,6 @@ fn refresh_api_key_presence(s: &mut State) {
     s.api_key_present = s.api_key_source.is_some();
 }
 
-fn toggle_chip(label: &str, on: bool, dark: bool, on_press: impl Fn(&mut State) + 'static) -> El {
-    let t = tok::theme(dark);
-    let fill = if on {
-        tok::accent(0, dark).alpha(0.22)
-    } else {
-        t.control_off.alpha(0.55)
-    };
-    let stroke = if on {
-        tok::accent(0, dark)
-    } else {
-        t.card_border
-    };
-    el().px(10.0)
-        .py(6.0)
-        .radius(8.0)
-        .fill(fill)
-        .border(1.0, stroke)
-        .role("button")
-        .label(label)
-        .focusable(true)
-        .on_press(on_press)
-        .child(text(label).font(type_::LABEL).color(t.text))
-}
-
 fn action_chip(label: &str, dark: bool, on_press: impl Fn(&mut State) + 'static) -> El {
     let t = tok::theme(dark);
     el().px(10.0)
@@ -346,24 +429,6 @@ fn action_chip(label: &str, dark: bool, on_press: impl Fn(&mut State) + 'static)
         .focusable(true)
         .on_press(on_press)
         .child(text(label).font(type_::LABEL).color(t.text))
-}
-
-fn status_pill(s: &State, dark: bool) -> El {
-    let t = tok::theme(dark);
-    let label = s.privacy.label(s.last_frontmost.as_deref());
-    el().w_full()
-        .px(10.0)
-        .py(6.0)
-        .radius(999.0)
-        .fill(s.privacy.color(&t, dark).alpha(0.16))
-        .child(
-            text(label)
-                .font(type_::LABEL)
-                .color(s.privacy.color(&t, dark))
-                .w_full()
-                .wrap()
-                .max_lines(2),
-        )
 }
 
 fn sync_privacy_from_toggles(s: &mut State) {
@@ -406,7 +471,6 @@ pub(crate) fn queue_ask(s: &mut State) {
                     s.ask_draft = blank_ask_draft();
                     s.flags.set_pending_ask(None);
                     s.set_notice(PLACE_GOT_IT);
-                    s.ask_open = false;
                     // Place-only tell — no forced coach turn required.
                     return;
                 }
@@ -420,51 +484,329 @@ pub(crate) fn queue_ask(s: &mut State) {
             }
             s.flags.request_force_speak();
             s.set_notice(ASK_QUEUED);
-            s.ask_open = false;
         }
     }
 }
 
-fn history_card(s: &State, dark: bool) -> El {
+fn status_mark(key: &str, dark: bool) -> El {
     let t = tok::theme(dark);
-    let mut card = col().w_full().gap(10.0).child(
-        text("Sherpa")
-            .font(type_::LABEL)
-            .color(tok::accent(2, dark)),
+    let color = match key {
+        "watching" | "thinking" => tok::accent(0, dark),
+        "permission" | "mismatch" | "listening" => tok::accent(3, dark),
+        "idle" => t.text_secondary.alpha(0.7),
+        _ => t.text_secondary,
+    };
+    match key {
+        "idle" => el()
+            .size(14.0, 14.0)
+            .center()
+            .child(el().size(7.0, 7.0).radius(999.0).border(1.4, color)),
+        "watching" => el()
+            .size(14.0, 14.0)
+            .center()
+            .child(el().size(7.0, 7.0).radius(999.0).fill(color)),
+        "thinking" => el().size(14.0, 14.0).center().child(
+            el().size(12.0, 12.0)
+                .radius(999.0)
+                .border(1.2, tok::accent(0, dark).alpha(0.45))
+                .center()
+                .child(el().size(6.0, 6.0).radius(999.0).fill(color)),
+        ),
+        "paused" => el().size(14.0, 14.0).center().child(
+            row()
+                .gap(3.0)
+                .center()
+                .child(el().size(2.0, 8.0).radius(1.0).fill(color))
+                .child(el().size(2.0, 8.0).radius(1.0).fill(color)),
+        ),
+        "permission" | "mismatch" => el().size(14.0, 14.0).center().child(
+            el().size(12.0, 12.0)
+                .radius(999.0)
+                .fill(color)
+                .center()
+                .child(text("!").font(type_::LABEL).color(t.bg)),
+        ),
+        _ => el().size(14.0, 14.0),
+    }
+}
+
+fn tool_button(label: &str, dark: bool, on_press: impl Fn(&mut State) + 'static) -> El {
+    let t = tok::theme(dark);
+    el().h(24.0)
+        .px(6.0)
+        .center()
+        .radius(5.0)
+        .role("button")
+        .label(label)
+        .focusable(true)
+        .hover(t.hover)
+        .on_press(on_press)
+        .child(text(label).font(type_::LABEL).color(t.text_secondary))
+}
+
+fn titlebar(s: &State, dark: bool, insets_h: f32) -> El {
+    let t = tok::theme(dark);
+    let label = s.privacy.label(s.last_frontmost.as_deref());
+    let mark = s.privacy.mark_key();
+    row()
+        .w_full()
+        .h(insets_h.max(TITLEBAR_H))
+        .px(10.0)
+        .center_y()
+        .gap(6.0)
+        .border_sides([0.0, 0.0, 0.5, 0.0], t.card_border.alpha(0.7))
+        .window_drag()
+        .child(
+            row()
+                .gap(6.0)
+                .center_y()
+                .grow(1.0)
+                .window_drag()
+                .child(status_mark(mark, dark))
+                .child(text(label).font(type_::LABEL).color(t.text).max_lines(1)),
+        )
+        .child(tool_button(
+            if s.paused { "Go" } else { "Pause" },
+            dark,
+            |s| {
+                s.paused = !s.paused;
+                sync_privacy_from_toggles(s);
+                if s.paused {
+                    crate::speech::speaker().stop();
+                }
+            },
+        ))
+        .child(tool_button("Settings", dark, |s| {
+            refresh_api_key_presence(s);
+            s.settings.open();
+        }))
+}
+
+fn place_row(s: &State, dark: bool) -> El {
+    let t = tok::theme(dark);
+    row()
+        .w_full()
+        .h(32.0)
+        .px(14.0)
+        .gap(8.0)
+        .center_y()
+        .border_sides([0.0, 0.0, 0.5, 0.0], t.separator)
+        .child(text(PLACE_LABEL).font(type_::LABEL).color(t.text_secondary))
+        .child(
+            text_input(&s.place_edit, type_::LABEL)
+                .key("your-place")
+                .single_line()
+                .grow(1.0)
+                .placeholder("…", t.text_secondary)
+                .label(PLACE_LABEL)
+                .on_edit(|s: &mut State| &mut s.place_edit)
+                .on_submit(|s: &mut State, _tx| {
+                    s.commit_place_edit();
+                }),
+        )
+}
+
+fn one_liner_row(who: HistoryWho, text_body: &str, dark: bool) -> El {
+    let t = tok::theme(dark);
+    let who_color = match who {
+        HistoryWho::You => tok::accent(3, dark),
+        HistoryWho::Sherpa => tok::accent(0, dark),
+    };
+    row()
+        .w_full()
+        .h(30.0)
+        .px(14.0)
+        .gap(6.0)
+        .center_y()
+        .child(
+            text(who.label())
+                .font(type_::LABEL)
+                .color(who_color)
+                .w(52.0),
+        )
+        .child(
+            text(text_body)
+                .font(type_::LABEL)
+                .color(t.text_secondary)
+                .grow(1.0)
+                .max_lines(1),
+        )
+}
+
+fn thread_panel(s: &State, dark: bool) -> El {
+    let t = tok::theme(dark);
+    let vm = thread_view_model(
+        &s.history,
+        s.history_expanded,
+        s.notice.as_deref(),
+        s.paused,
     );
+    let mut thread = col().w_full().grow(1.0).pt(6.0).pb(4.0);
+
+    if vm.earlier_hidden > 0 {
+        let n = vm.earlier_hidden;
+        thread = thread.child(
+            el().w_full()
+                .h(26.0)
+                .px(14.0)
+                .role("button")
+                .label(format!("{n} earlier"))
+                .focusable(true)
+                .on_press(|s: &mut State| {
+                    s.history_expanded = true;
+                })
+                .child(
+                    row()
+                        .w_full()
+                        .h_full()
+                        .gap(4.0)
+                        .center_y()
+                        .child(text("›").font(type_::LABEL).color(t.text_secondary))
+                        .child(
+                            text(format!("{n} earlier"))
+                                .font(type_::LABEL)
+                                .color(t.text_secondary),
+                        ),
+                ),
+        );
+    } else if s.history_expanded && s.history.len() > HISTORY_COLLAPSED_VISIBLE + 1 {
+        thread = thread.child(
+            el().w_full()
+                .h(26.0)
+                .px(14.0)
+                .role("button")
+                .label("Show less")
+                .focusable(true)
+                .on_press(|s: &mut State| {
+                    s.history_expanded = false;
+                })
+                .child(text("Show less").font(type_::LABEL).color(t.text_secondary)),
+        );
+    }
+
+    for (who, line) in &vm.one_liners {
+        thread = thread.child(one_liner_row(*who, line, dark));
+    }
 
     if let Some(notice) = s.notice.as_deref() {
-        card = card.child(body_copy(notice, t.text).max_lines(10));
-    } else if s.history.is_empty() {
-        let idle = if s.privacy == PrivacyStatus::Paused {
-            "Paused — no capture or asks."
-        } else {
-            IDLE_COPY
-        };
-        card = card.child(body_copy(idle, t.text).max_lines(12));
+        thread = thread.child(
+            el().w_full()
+                .px(14.0)
+                .py(10.0)
+                .border_sides([0.5, 0.0, 0.0, 0.0], t.separator)
+                .fill(t.hover)
+                .child(body_copy(notice, t.text).max_lines(10)),
+        );
+    } else if let Some(empty) = vm.empty_copy {
+        thread = thread.child(
+            el().w_full()
+                .px(14.0)
+                .py(10.0)
+                .child(body_copy(empty, t.text_secondary).max_lines(8)),
+        );
     }
 
-    // Newest last in state; show newest first in the card.
-    for entry in s.history.iter().rev().take(4) {
-        let mut context_row = row().w_full().gap(6.0);
-        if entry.attention {
-            context_row =
-                context_row.child(el().w(8.0).h(8.0).radius(999.0).fill(tok::accent(2, dark)));
-        }
-        context_row = context_row.child(meta_line(entry.context.as_str(), t.text_secondary));
-        card = card
-            .child(context_row)
-            .child(body_copy(entry.body.as_str(), t.text).max_lines(8));
+    if let Some(open) = vm.open_sherpa.as_deref() {
+        let open_col = col()
+            .w_full()
+            .gap(6.0)
+            .child(
+                row()
+                    .w_full()
+                    .gap(8.0)
+                    .center_y()
+                    .child(
+                        text("Sherpa")
+                            .font(type_::LABEL)
+                            .color(tok::accent(0, dark)),
+                    )
+                    .children(
+                        vm.open_attention
+                            .then(|| el().size(8.0, 8.0).radius(999.0).fill(tok::accent(0, dark))),
+                    ),
+            )
+            .child(body_copy(open, t.text).max_lines(12));
+        thread = thread.child(
+            el().w_full()
+                .px(14.0)
+                .py(10.0)
+                .border_sides([0.5, 0.0, 0.0, 0.0], t.separator)
+                .fill(t.hover)
+                .child(open_col),
+        );
     }
 
-    el().w_full()
-        .grow(1.0)
-        .padding(14.0)
-        .radius(12.0)
-        .clip_rounded(12.0)
-        .fill(t.card)
+    thread
+}
+
+fn composer(s: &State, dark: bool) -> El {
+    let t = tok::theme(dark);
+    row()
+        .w_full()
+        .h(40.0)
+        .mx(10.0)
+        .mb(10.0)
+        .px(12.0)
+        .gap(8.0)
+        .center_y()
+        .radius(7.0)
         .border(1.0, t.card_border)
-        .child(card)
+        .child(
+            text_input(&s.ask_draft, type_::BODY)
+                .key("ask-draft")
+                .single_line()
+                .grow(1.0)
+                .placeholder(ASK_PLACEHOLDER, t.text_secondary)
+                .label("Ask Sherpa")
+                .on_edit(|s: &mut State| &mut s.ask_draft)
+                .on_submit(|s: &mut State, _tx| {
+                    queue_ask(s);
+                }),
+        )
+        .child(
+            text(HOLD_TO_TALK_HINT)
+                .font(type_::LABEL)
+                .color(t.text_secondary)
+                .max_lines(1),
+        )
+        .child(action_chip("Send", dark, queue_ask))
+}
+
+fn permission_actions(dark: bool, mismatch: bool) -> El {
+    row()
+        .w_full()
+        .px(14.0)
+        .gap(8.0)
+        .flex_wrap()
+        .child(action_chip("Open System Settings", dark, |_| {
+            capture::open_screen_recording_settings();
+        }))
+        .child(action_chip("Recheck", dark, move |s| {
+            let granted = if mismatch {
+                capture::screen_recording_granted()
+            } else {
+                capture::request_screen_recording()
+            };
+            if granted {
+                s.privacy = if s.last_frontmost.is_some() {
+                    PrivacyStatus::Watching
+                } else {
+                    PrivacyStatus::Idle
+                };
+                s.clear_notice();
+                return;
+            }
+            let settings_on = capture::running_as_packaged_sherpa()
+                && capture::settings_appears_granted_for_sherpa() == Some(true);
+            if mismatch || settings_on {
+                s.privacy = PrivacyStatus::PermissionMismatch;
+                s.set_notice(capture::PERMISSION_HINT_MISMATCH);
+            } else {
+                s.privacy = PrivacyStatus::NeedsPermission;
+                s.set_notice(capture::PERMISSION_HINT_MISSING);
+            }
+            capture::open_screen_recording_settings();
+        }))
 }
 
 pub fn view(s: &State, cx: &mut Cx<State>) -> El {
@@ -472,144 +814,22 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     let t = tok::theme(dark);
     let insets = cx.chrome_insets();
 
-    let mut body = col()
-        .w_full()
-        .grow(1.0)
-        .padding(16.0)
-        .gap(12.0)
-        .child(text("Sherpa").font(type_::TITLE).color(t.text))
-        .child(status_pill(s, dark))
-        .child(
-            // Quiet correctable your-place line (SQLite-backed) — not a task list.
-            text_input(&s.place_edit, type_::LABEL)
-                .key("your-place")
-                .single_line()
-                .w_full()
-                .padding(8.0)
-                .radius(8.0)
-                .fill(t.bg)
-                .border(1.0, t.card_border.alpha(0.55))
-                .placeholder(PLACE_PLACEHOLDER, t.text_secondary)
-                .label("Your place")
-                .on_edit(|s: &mut State| &mut s.place_edit)
-                .on_submit(|s: &mut State, _tx| {
-                    s.commit_place_edit();
-                }),
-        )
-        .child(
-            row()
-                .w_full()
-                .gap(8.0)
-                .flex_wrap()
-                .child(toggle_chip("Pause", s.paused, dark, |s| {
-                    s.paused = !s.paused;
-                    sync_privacy_from_toggles(s);
-                    if s.paused {
-                        crate::speech::speaker().stop();
-                    }
-                }))
-                .child(action_chip("Ask Sherpa", dark, |s| {
-                    s.ask_open = !s.ask_open;
-                }))
-                .child(action_chip("Settings", dark, |s| {
-                    refresh_api_key_presence(s);
-                    s.settings.open();
-                })),
-        );
-
-    if s.ask_open {
-        body = body.child(
-            row()
-                .w_full()
-                .gap(8.0)
-                .child(
-                    text_input(&s.ask_draft, type_::BODY)
-                        .key("ask-draft")
-                        .single_line()
-                        .w_full()
-                        .grow(1.0)
-                        .padding(8.0)
-                        .radius(8.0)
-                        .fill(t.card)
-                        .border(1.0, t.card_border)
-                        .placeholder(ASK_PLACEHOLDER, t.text_secondary)
-                        .label("Ask Sherpa")
-                        .on_edit(|s: &mut State| &mut s.ask_draft),
-                )
-                .child(action_chip("Send", dark, queue_ask)),
-        );
-    }
+    let mut body = col().w_full().grow(1.0).child(place_row(s, dark));
 
     if s.privacy.permission_blocked() {
-        let mismatch = s.privacy == PrivacyStatus::PermissionMismatch;
-        body = body.child(
-            row()
-                .w_full()
-                .gap(8.0)
-                .flex_wrap()
-                .child(action_chip("Screen Recording…", dark, |_| {
-                    capture::open_screen_recording_settings();
-                }))
-                .child(action_chip(
-                    if mismatch {
-                        "Recheck"
-                    } else {
-                        "Retry permission"
-                    },
-                    dark,
-                    move |s| {
-                        let granted = if mismatch {
-                            capture::screen_recording_granted()
-                        } else {
-                            capture::request_screen_recording()
-                        };
-                        if granted {
-                            s.privacy = if s.last_frontmost.is_some() {
-                                PrivacyStatus::Watching
-                            } else {
-                                PrivacyStatus::Idle
-                            };
-                            s.clear_notice();
-                            if s.history.is_empty() {
-                                s.set_notice(IDLE_COPY);
-                            }
-                            return;
-                        }
-                        let settings_on = capture::running_as_packaged_sherpa()
-                            && capture::settings_appears_granted_for_sherpa() == Some(true);
-                        if mismatch || settings_on {
-                            s.privacy = PrivacyStatus::PermissionMismatch;
-                            s.set_notice(capture::PERMISSION_HINT_MISMATCH);
-                        } else {
-                            s.privacy = PrivacyStatus::NeedsPermission;
-                            s.set_notice(capture::PERMISSION_HINT_MISSING);
-                        }
-                        capture::open_screen_recording_settings();
-                    },
-                )),
-        );
+        body = body.child(permission_actions(
+            dark,
+            s.privacy == PrivacyStatus::PermissionMismatch,
+        ));
     }
 
-    body = body.child(history_card(s, dark));
+    body = body.child(thread_panel(s, dark)).child(composer(s, dark));
 
     col()
         .w_full()
         .h_full()
         .fill(t.bg)
-        .child(
-            el().w_full()
-                .h(insets.height.max(TITLEBAR_H))
-                .border_sides([0.0, 0.0, 0.5, 0.0], t.card_border.alpha(0.7))
-                .window_drag()
-                .child(
-                    row()
-                        .w_full()
-                        .h_full()
-                        .center()
-                        .window_drag()
-                        .child(text("Sherpa").font(type_::LABEL).color(t.text_secondary)),
-                ),
-        )
+        .child(titlebar(s, dark, insets.height))
         .child(body)
 }
 
@@ -625,11 +845,11 @@ mod tests {
             privacy: PrivacyStatus::Idle,
             notice: Some(FIRST_RUN_COPY.into()),
             history: Vec::new(),
+            history_expanded: false,
             mode: CoachMode::Teaching,
             place_edit: TextEdit::new(""),
             place_prompted: false,
             place_user_set: false,
-            ask_open: false,
             ask_draft: blank_ask_draft(),
             api_key_present: false,
             api_key_source: None,
@@ -639,6 +859,91 @@ mod tests {
             tray: StatusTray::new(),
             settings: SettingsBridge::new(),
         }
+    }
+
+    #[test]
+    fn thread_view_collapses_earlier_turns_and_expands_latest_sherpa() {
+        let history = vec![
+            HistoryEntry {
+                context: "Ask".into(),
+                body: "You asked: Read stdin".into(),
+                attention: false,
+            },
+            HistoryEntry {
+                context: "Zed".into(),
+                body: "In_channel.input_lines".into(),
+                attention: false,
+            },
+            HistoryEntry {
+                context: "Ask".into(),
+                body: "You asked: Split spaces".into(),
+                attention: false,
+            },
+            HistoryEntry {
+                context: "Zed".into(),
+                body: "String.split_on_char".into(),
+                attention: false,
+            },
+            HistoryEntry {
+                context: "Ask".into(),
+                body: "You asked: Why b1?".into(),
+                attention: false,
+            },
+            HistoryEntry {
+                context: "Zed".into(),
+                body: "Line 8 returns the bid.".into(),
+                attention: true,
+            },
+        ];
+        let collapsed = thread_view_model(&history, false, None, false);
+        assert_eq!(collapsed.earlier_hidden, 2);
+        assert_eq!(collapsed.one_liners.len(), 3);
+        assert_eq!(
+            collapsed.open_sherpa.as_deref(),
+            Some("Line 8 returns the bid.")
+        );
+        assert!(collapsed.open_attention);
+        assert_eq!(history_who(&history[0]), HistoryWho::You);
+        assert_eq!(history_who(&history[1]), HistoryWho::Sherpa);
+
+        let expanded = thread_view_model(&history, true, None, false);
+        assert_eq!(expanded.earlier_hidden, 0);
+        assert_eq!(expanded.one_liners.len(), 5);
+    }
+
+    #[test]
+    fn titlebar_status_marks_cover_six_live_states() {
+        // Listening is composer-only (interactions PR); titlebar uses these six.
+        let keys: Vec<_> = [
+            PrivacyStatus::Idle,
+            PrivacyStatus::Watching,
+            PrivacyStatus::Sending,
+            PrivacyStatus::Paused,
+            PrivacyStatus::NeedsPermission,
+            PrivacyStatus::PermissionMismatch,
+        ]
+        .into_iter()
+        .map(PrivacyStatus::mark_key)
+        .collect();
+        assert_eq!(
+            keys,
+            [
+                "idle",
+                "watching",
+                "thinking",
+                "paused",
+                "permission",
+                "mismatch"
+            ]
+        );
+        assert_eq!(
+            PrivacyStatus::PermissionMismatch.label(None),
+            "Fix Screen Recording"
+        );
+        assert_eq!(
+            PrivacyStatus::NeedsPermission.label(None),
+            "Needs Screen Recording"
+        );
     }
 
     #[test]
