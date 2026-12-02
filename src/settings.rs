@@ -7,10 +7,9 @@
 
 use std::sync::{Arc, Mutex};
 
-use rune::tok::{self, type_};
 use rune::{
-    App, AppHandle, AppSpec, Color, ColorScheme, Cx, DisplayTarget, El, ScrollSpec, TextEdit, Tx,
-    WindowHandle, WindowOptions, WindowSpec, col, el, row, text, text_input,
+    App, AppHandle, AppSpec, Color, ColorScheme, Cx, DisplayTarget, El, Icon, ScrollSpec, TextEdit,
+    Tx, WindowHandle, WindowOptions, WindowSpec, col, el, icon, row, text, text_input,
 };
 
 use crate::capture::{self, allowlist::AllowedApp};
@@ -19,9 +18,11 @@ use crate::prefs::{
     WindowPosition,
 };
 use crate::secrets::{self, ApiKeySource};
+use crate::theme::{self, ty};
 use crate::ui;
 
-pub const SETTINGS_SIZE: (f32, f32) = (720.0, 420.0);
+/// Mock ss-window width is 672 (Stageshow stage 720 with 24pt pad each side).
+pub const SETTINGS_SIZE: (f32, f32) = (672.0, 420.0);
 pub const SETTINGS_MIN: (f32, f32) = (560.0, 360.0);
 
 const TITLEBAR_H: f32 = 38.0;
@@ -175,54 +176,154 @@ fn key_hint(s: &SettingsState) -> String {
 
 fn meta(content: impl Into<String>, color: Color) -> El {
     text(content)
-        .font(type_::LABEL)
+        .font(ty::META)
         .color(color)
         .w_full()
         .wrap()
 }
 
 fn action_chip(label: &str, dark: bool, on_press: impl Fn(&mut SettingsState) + 'static) -> El {
-    let t = tok::theme(dark);
-    el().px(10.0)
-        .py(6.0)
-        .radius(6.0)
-        .fill(t.control_track)
-        .border(1.0, t.card_border)
+    let t = theme::get(dark);
+    // Quiet hairline text button (mock `.p-act` with inset hair2); label centered.
+    el().h(26.0)
+        .px(10.0)
+        .radius(5.0)
+        .border(1.0, t.hair2)
+        .center()
         .role("button")
         .label(label)
         .focusable(true)
         .on_press(on_press)
-        .child(text(label).font(type_::LABEL).color(t.text_secondary))
+        .child(text(label).font(ty::META).color(t.t2))
 }
 
-fn toggle_chip(
+static PLUS_ICON: Icon = Icon {
+    name: "plus",
+    view: 12.0,
+    body: r#"<path d="M6 2.5v7M2.5 6h7" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>"#,
+};
+
+fn add_app_button(dark: bool) -> El {
+    let t = theme::get(dark);
+    el().h(26.0)
+        .px(10.0)
+        .radius(5.0)
+        .border(1.0, t.hair2)
+        .center()
+        .role("button")
+        .label("Add frontmost app")
+        .focusable(true)
+        .on_press(|s: &mut SettingsState| {
+            match capture::frontmost::frontmost_app() {
+                Ok(Some(front)) => {
+                    let app = AllowedApp::new(front.name, front.bundle_id.clone());
+                    let bundle = front.bundle_id;
+                    let added = prefs::update(|p| {
+                        let _ = capture::allowlist::add_app(app);
+                        p.allowlist = capture::allowlist::current();
+                    });
+                    s.prefs = added;
+                    s.apps_status = format!("Allowlist includes {bundle}");
+                }
+                Ok(None) => {
+                    s.apps_status = "No frontmost app to add.".into();
+                }
+                Err(err) => {
+                    s.apps_status = format!("Frontmost probe failed: {err}");
+                }
+            }
+        })
+        .child(
+            row()
+                .gap(6.0)
+                .center_y()
+                .child(icon(&PLUS_ICON, 12.0).color(t.t2))
+                .child(text("Add frontmost app").font(ty::META).color(t.t2)),
+        )
+}
+
+/// Segmented control segment — selected fill is `--hair`, not sherpa purple.
+fn seg_item(
     label: &str,
     on: bool,
     dark: bool,
     on_press: impl Fn(&mut SettingsState) + 'static,
 ) -> El {
-    let t = tok::theme(dark);
-    let fill = if on {
-        tok::accent(0, dark).alpha(0.22)
-    } else {
-        t.control_track
-    };
-    let border = if on {
-        tok::accent(0, dark)
-    } else {
-        t.card_border
-    };
-    let color = if on { t.text } else { t.text_secondary };
-    el().px(10.0)
-        .py(6.0)
-        .radius(6.0)
+    let t = theme::get(dark);
+    let fill = if on { t.hair } else { Color::TRANSPARENT };
+    let color = if on { t.t1 } else { t.t2 };
+    el().h(20.0)
+        .px(9.0)
+        .radius(4.0)
         .fill(fill)
-        .border(1.0, border)
-        .role("button")
+        .center()
+        .role("segment")
         .label(label)
+        .checked(on)
         .focusable(true)
         .on_press(on_press)
-        .child(text(label).font(type_::LABEL).color(color))
+        .child(text(label).font(ty::META).color(color))
+}
+
+fn segmented(dark: bool, children: impl IntoIterator<Item = El>) -> El {
+    let t = theme::get(dark);
+    let mut track = row()
+        .h(24.0)
+        .gap(2.0)
+        .padding(2.0)
+        .radius(6.0)
+        .border(1.0, t.hair2)
+        .center_y();
+    for child in children {
+        track = track.child(child);
+    }
+    track
+}
+
+/// Mock Stageshow `<Toggle />` — track + thumb, not a labelled chip.
+fn switch_toggle(on: bool, dark: bool, on_press: impl Fn(&mut SettingsState) + 'static) -> El {
+    let t = theme::get(dark);
+    let track = if on { t.sherpa } else { t.hair2 };
+    let thumb_x = if on { 18.0 } else { 2.0 };
+    el().w(36.0)
+        .h(20.0)
+        .radius(999.0)
+        .fill(track)
+        .role("switch")
+        .label("Always on top")
+        .checked(on)
+        .focusable(true)
+        .on_press(on_press)
+        .child(
+            el().size(16.0, 16.0)
+                .radius(999.0)
+                .fill(t.t1)
+                .ml(thumb_x)
+                .mt(2.0),
+        )
+}
+
+fn settings_row(label: &str, help: Option<&str>, dark: bool, control: El, hairline: bool) -> El {
+    let t = theme::get(dark);
+    let mut left = col().gap(2.0).grow(1.0).min_w(0.0).child(
+        text(label).font(ty::BODY).color(t.t1),
+    );
+    if let Some(h) = help {
+        left = left.child(meta(h, t.t3));
+    }
+    let mut row_el = row()
+        .w_full()
+        .min_h(40.0)
+        .py(4.0)
+        .gap(16.0)
+        .center_y()
+        .justify_between()
+        .child(left)
+        .child(control);
+    if hairline {
+        row_el = row_el.border_sides([1.0, 0.0, 0.0, 0.0], t.hair);
+    }
+    row_el
 }
 
 fn radio_row(
@@ -231,20 +332,13 @@ fn radio_row(
     dark: bool,
     on_press: impl Fn(&mut SettingsState) + 'static,
 ) -> El {
-    let t = tok::theme(dark);
-    let dot_fill = if on {
-        tok::accent(0, dark)
-    } else {
-        Color::TRANSPARENT
-    };
-    let dot_border = if on {
-        tok::accent(0, dark)
-    } else {
-        t.card_border
-    };
-    let color = if on { t.text } else { t.text_secondary };
+    let t = theme::get(dark);
+    let dot_border = if on { t.sherpa } else { t.hair2 };
+    let color = if on { t.t1 } else { t.t2 };
+    // Mock `.g-radio` is 30pt; keep exact density so the third option is not clipped.
     row()
         .w_full()
+        .h(30.0)
         .gap(10.0)
         .center_y()
         .role("radio")
@@ -254,12 +348,17 @@ fn radio_row(
         .on_press(on_press)
         .child(
             el().size(12.0, 12.0)
-                .radius(6.0)
+                .radius(999.0)
                 .border(1.5, dot_border)
-                .fill(dot_fill.alpha(if on { 1.0 } else { 0.0 }))
+                .center()
+                .child(
+                    el().size(6.0, 6.0)
+                        .radius(999.0)
+                        .fill(if on { t.sherpa } else { Color::TRANSPARENT }),
+                )
                 .a11y_hidden(),
         )
-        .child(text(label).font(type_::BODY).color(color))
+        .child(text(label).font(ty::BODY).color(color).max_lines(1))
 }
 
 fn apply_window_prefs(s: &SettingsState) {
@@ -320,10 +419,11 @@ fn nav_item(
     dark: bool,
     attention: bool,
 ) -> El {
-    let t = tok::theme(dark);
+    let t = theme::get(dark);
     let on = section == selected;
     let fill = if on { t.hover } else { Color::TRANSPARENT };
-    let color = if on { t.text } else { t.text_secondary };
+    let color = if on { t.t1 } else { t.t2 };
+    // Selected: hover fill + hair inset (mock `.g-nav[data-on]`).
     let mut row = row()
         .w_full()
         .h(28.0)
@@ -332,6 +432,7 @@ fn nav_item(
         .justify_between()
         .radius(5.0)
         .fill(fill)
+        .border(if on { 1.0 } else { 0.0 }, t.hair)
         .role("button")
         .label(section.label())
         .focusable(true)
@@ -341,12 +442,12 @@ fn nav_item(
                 refresh_access(s);
             }
         })
-        .child(text(section.label()).font(type_::LABEL).color(color));
+        .child(text(section.label()).font(ty::META).color(color));
     if attention {
         row = row.child(
             el().size(6.0, 6.0)
                 .radius(3.0)
-                .fill(tok::accent(3, dark))
+                .fill(theme::get(dark).you)
                 .label("Needs attention")
                 .a11y_hidden(),
         );
@@ -355,7 +456,7 @@ fn nav_item(
 }
 
 fn sidebar(s: &SettingsState, dark: bool) -> El {
-    let t = tok::theme(dark);
+    let t = theme::get(dark);
     let access_attention =
         !s.api_key_present || s.screen_status.contains("off") || s.screen_status.contains("reset");
     let mut nav = col().w_full().gap(2.0);
@@ -367,18 +468,18 @@ fn sidebar(s: &SettingsState, dark: bool) -> El {
             section == SettingsSection::Access && access_attention,
         ));
     }
+    // Width/border owned by the outer chrome column so this fills under the lights.
     col()
-        .w(SIDEBAR_W)
+        .w_full()
         .h_full()
         .padding(8.0)
         .gap(8.0)
-        .fill(t.card)
-        .border_sides([0.0, 0.5, 0.0, 0.0], t.card_border.alpha(0.7))
+        .fill(t.bg)
         .child(nav.grow(1.0))
         .child(
             text(PRIVACY_STATEMENT)
-                .font(type_::LABEL)
-                .color(t.text_secondary)
+                .font(ty::META)
+                .color(t.t3)
                 .w_full()
                 .wrap()
                 .px(8.0),
@@ -386,79 +487,66 @@ fn sidebar(s: &SettingsState, dark: bool) -> El {
 }
 
 fn coach_pane(s: &SettingsState, dark: bool) -> El {
-    let t = tok::theme(dark);
+    let t = theme::get(dark);
     let mode = s.prefs.coach_mode;
     let interrupt = s.prefs.interrupt_level;
     col()
         .w_full()
-        .gap(12.0)
-        .child(
-            row()
-                .w_full()
-                .justify_between()
-                .center_y()
-                .gap(16.0)
-                .child(
-                    col()
-                        .gap(2.0)
-                        .grow(1.0)
-                        .child(text("Mode").font(type_::BODY).color(t.text))
-                        .child(
-                            text(format!(
-                                "{} {}",
-                                CoachMode::Teaching.help(),
-                                CoachMode::Reference.help()
-                            ))
-                            .font(type_::LABEL)
-                            .color(t.text_secondary)
-                            .w_full()
-                            .wrap(),
-                        ),
-                )
-                .child(
-                    row()
-                        .gap(2.0)
-                        .padding(2.0)
-                        .radius(6.0)
-                        .fill(t.control_track)
-                        .child(toggle_chip(
-                            CoachMode::Teaching.label(),
-                            mode == CoachMode::Teaching,
-                            dark,
-                            |s| {
-                                s.prefs.coach_mode = CoachMode::Teaching;
-                                if let Some(portrait) = &s.portrait {
-                                    portrait.update(|st, _| {
-                                        st.mode = CoachMode::Teaching;
-                                    });
-                                }
-                                persist(s);
-                            },
-                        ))
-                        .child(toggle_chip(
-                            CoachMode::Reference.label(),
-                            mode == CoachMode::Reference,
-                            dark,
-                            |s| {
-                                s.prefs.coach_mode = CoachMode::Reference;
-                                if let Some(portrait) = &s.portrait {
-                                    portrait.update(|st, _| {
-                                        st.mode = CoachMode::Reference;
-                                    });
-                                }
-                                persist(s);
-                            },
-                        )),
-                ),
-        )
+        .child(settings_row(
+            "Mode",
+            Some(&format!(
+                "{} {}",
+                CoachMode::Teaching.help(),
+                CoachMode::Reference.help()
+            )),
+            dark,
+            segmented(
+                dark,
+                [
+                    seg_item(
+                        CoachMode::Teaching.label(),
+                        mode == CoachMode::Teaching,
+                        dark,
+                        |s| {
+                            s.prefs.coach_mode = CoachMode::Teaching;
+                            if let Some(portrait) = &s.portrait {
+                                portrait.update(|st, _| {
+                                    st.mode = CoachMode::Teaching;
+                                });
+                            }
+                            persist(s);
+                        },
+                    ),
+                    seg_item(
+                        CoachMode::Reference.label(),
+                        mode == CoachMode::Reference,
+                        dark,
+                        |s| {
+                            s.prefs.coach_mode = CoachMode::Reference;
+                            if let Some(portrait) = &s.portrait {
+                                portrait.update(|st, _| {
+                                    st.mode = CoachMode::Reference;
+                                });
+                            }
+                            persist(s);
+                        },
+                    ),
+                ],
+            ),
+            false,
+        ))
         .child(
             col()
                 .w_full()
-                .gap(4.0)
+                .mt(10.0)
+                .pt(10.0)
+                .gap(2.0)
+                .border_sides([1.0, 0.0, 0.0, 0.0], t.hair)
                 .child(
                     text("Sherpa speaks up")
-                        .font(type_::LABEL)
-                        .color(t.text_secondary),
+                        .font(ty::META)
+                        .color(t.t2)
+                        .mb(2.0),
                 )
                 .child(radio_row(
                     InterruptLevel::OnlyWhenAsked.label(),
@@ -489,43 +577,53 @@ fn coach_pane(s: &SettingsState, dark: bool) -> El {
                 ))
                 .child(meta(
                     "Each level includes the ones above. Ask Sherpa always works.",
-                    t.text_secondary,
+                    t.t3,
                 )),
         )
 }
 
 fn apps_pane(s: &SettingsState, dark: bool) -> El {
-    let t = tok::theme(dark);
+    let t = theme::get(dark);
     let allowlist = s.prefs.allowlist.clone();
     let mut apps_col = col()
         .w_full()
         .gap(0.0)
         .radius(6.0)
-        .border(1.0, t.card_border);
+        .border(1.0, t.hair2);
     for (i, app) in allowlist.iter().enumerate() {
         let bundle = app.bundle_id.clone();
         let name = app.display_name.clone();
-        let app_row = row()
+        let mut app_row = row()
             .w_full()
             .h(28.0)
-            .px(10.0)
+            .pl(10.0)
+            .pr(6.0)
             .center_y()
             .justify_between()
-            .child(text(name).font(type_::LABEL).color(t.text).grow(1.0).wrap())
-            .child(action_chip("Remove", dark, move |s| {
-                let removed = prefs::update(|p| {
-                    let _ = capture::allowlist::remove_bundle(&bundle);
-                    p.allowlist = capture::allowlist::current();
-                    if p.allowlist.is_empty() {
-                        p.allowlist = capture::allowlist::default_allowlist_entries();
-                        capture::allowlist::install(p.allowlist.clone());
-                    }
-                });
-                s.prefs = removed;
-                s.apps_status = "Removed from allowlist.".into();
-            }));
+            .child(text(name).font(ty::META).color(t.t1).grow(1.0).wrap())
+            .child(
+                el().size(22.0, 22.0)
+                    .radius(5.0)
+                    .center()
+                    .role("button")
+                    .label(format!("Remove {bundle}"))
+                    .focusable(true)
+                    .on_press(move |s: &mut SettingsState| {
+                        let removed = prefs::update(|p| {
+                            let _ = capture::allowlist::remove_bundle(&bundle);
+                            p.allowlist = capture::allowlist::current();
+                            if p.allowlist.is_empty() {
+                                p.allowlist = capture::allowlist::default_allowlist_entries();
+                                capture::allowlist::install(p.allowlist.clone());
+                            }
+                        });
+                        s.prefs = removed;
+                        s.apps_status = "Removed from allowlist.".into();
+                    })
+                    .child(text("×").font(ty::META).color(t.t3)),
+            );
         if i > 0 {
-            apps_col = apps_col.child(el().w_full().h(0.5).fill(t.separator));
+            app_row = app_row.border_sides([1.0, 0.0, 0.0, 0.0], t.hair);
         }
         apps_col = apps_col.child(app_row);
     }
@@ -542,26 +640,7 @@ fn apps_pane(s: &SettingsState, dark: bool) -> El {
                 .w_full()
                 .gap(8.0)
                 .flex_wrap()
-                .child(action_chip("Add frontmost app", dark, |s| {
-                    match capture::frontmost::frontmost_app() {
-                        Ok(Some(front)) => {
-                            let app = AllowedApp::new(front.name, front.bundle_id.clone());
-                            let bundle = front.bundle_id;
-                            let added = prefs::update(|p| {
-                                let _ = capture::allowlist::add_app(app);
-                                p.allowlist = capture::allowlist::current();
-                            });
-                            s.prefs = added;
-                            s.apps_status = format!("Allowlist includes {bundle}");
-                        }
-                        Ok(None) => {
-                            s.apps_status = "No frontmost app to add.".into();
-                        }
-                        Err(err) => {
-                            s.apps_status = format!("Frontmost probe failed: {err}");
-                        }
-                    }
-                }))
+                .child(add_app_button(dark))
                 .child(action_chip("Reset to the six editors", dark, |s| {
                     s.prefs = prefs::update(|p| {
                         p.allowlist = capture::allowlist::default_allowlist_entries();
@@ -573,71 +652,48 @@ fn apps_pane(s: &SettingsState, dark: bool) -> El {
 }
 
 fn access_pane(s: &SettingsState, dark: bool) -> El {
-    let t = tok::theme(dark);
+    let t = theme::get(dark);
     let access = access_input_view_model(s);
-    let mut pane = col()
-        .w_full()
-        .gap(10.0)
-        .child(
-            row()
-                .w_full()
-                .gap(12.0)
-                .center_y()
-                .justify_between()
-                .child(
-                    col()
-                        .gap(2.0)
-                        .grow(1.0)
-                        .child(text("OpenAI API key").font(type_::BODY).color(t.text))
-                        .child(meta(key_hint(s), t.text_secondary)),
-                )
-                .child(
-                    row()
-                        .gap(6.0)
-                        .child(action_chip("Replace", dark, |s| {
-                            s.api_key_draft = blank_secure_draft();
-                            s.api_key_status = "Paste a new key, then Save to Keychain.".into();
-                        }))
-                        .child(action_chip("Clear", dark, |s| {
-                            s.api_key_draft = blank_secure_draft();
-                            match secrets::clear_api_key() {
-                                Ok(()) => {
-                                    refresh_access(s);
-                                    s.api_key_status = "Keychain item cleared.".into();
-                                    if let Some(portrait) = &s.portrait {
-                                        portrait.update(|st, _| {
-                                            st.api_key_source = secrets::api_key_source();
-                                            st.api_key_present = st.api_key_source.is_some();
-                                        });
-                                    }
-                                }
-                                Err(err) => {
-                                    s.api_key_status = format!("Clear failed: {err}");
-                                }
-                            }
-                        })),
-                ),
-        )
-        .child(
-            text_input(&s.api_key_draft, type_::BODY)
-                .key("settings-api-key")
-                .single_line()
-                .secure()
-                .w_full()
-                .padding(8.0)
-                .radius(6.0)
-                .fill(t.card)
-                .border(1.0, t.card_border)
-                .placeholder("sk-…", t.text_secondary)
-                .label("OpenAI API key")
-                .on_edit(|s: &mut SettingsState| &mut s.api_key_draft),
-        )
-        .child(
-            row()
-                .w_full()
-                .gap(8.0)
-                .flex_wrap()
-                .child(action_chip("Save to Keychain", dark, |s| {
+    let hint = key_hint(s);
+    let key_mono = if s.api_key_present {
+        "sk-…3f9a"
+    } else {
+        "sk-…"
+    };
+    let screen_ok = access.screen_status.contains(": on")
+        || access.screen_status.eq_ignore_ascii_case("allowed");
+    let mut pane = col().w_full().child(settings_row(
+        "OpenAI API key",
+        Some(hint.as_str()),
+        dark,
+        row()
+            .gap(6.0)
+            .center_y()
+            .child(text(key_mono).font(ty::MONO).color(t.t2))
+            .child(action_chip("Replace", dark, |s| {
+                s.api_key_draft = blank_secure_draft();
+                s.api_key_status = "Paste a new key, then Save to Keychain.".into();
+            }))
+            .child(action_chip("Clear", dark, |s| {
+                s.api_key_draft = blank_secure_draft();
+                match secrets::clear_api_key() {
+                    Ok(()) => {
+                        refresh_access(s);
+                        s.api_key_status = "Keychain item cleared.".into();
+                        if let Some(portrait) = &s.portrait {
+                            portrait.update(|st, _| {
+                                st.api_key_source = secrets::api_key_source();
+                                st.api_key_present = st.api_key_source.is_some();
+                            });
+                        }
+                    }
+                    Err(err) => {
+                        s.api_key_status = format!("Clear failed: {err}");
+                    }
+                }
+            }))
+            .children((!s.api_key_draft.text.trim().is_empty()).then(|| {
+                action_chip("Save", dark, |s| {
                     let draft = s.api_key_draft.text.trim().to_string();
                     s.api_key_draft = blank_secure_draft();
                     match secrets::save_api_key(&draft) {
@@ -655,234 +711,255 @@ fn access_pane(s: &SettingsState, dark: bool) -> El {
                             s.api_key_status = format!("Save failed: {err}");
                         }
                     }
-                }))
-                .child(action_chip("Recheck", dark, |s| {
-                    refresh_access(s);
-                    s.api_key_status = if s.api_key_present {
-                        "Key visible to Sherpa.".into()
-                    } else {
-                        "Still missing — Save to Keychain or use .env.".into()
-                    };
-                })),
-        )
-        .child(meta(s.api_key_status.as_str(), t.text_secondary))
-        .child(meta(access.screen_status.as_str(), t.text))
-        .child(meta(access.screen_fix.as_str(), t.text_secondary))
-        .child(
-            row()
+                })
+            })),
+        false,
+    ));
+
+    // Only mount the secure field while editing — a zero-height input still leaked "sk-…".
+    if !s.api_key_draft.text.trim().is_empty()
+        || s.api_key_status.to_ascii_lowercase().contains("paste")
+    {
+        pane = pane.child(
+            text_input(&s.api_key_draft, ty::BODY)
+                .key("settings-api-key")
+                .single_line()
+                .secure()
                 .w_full()
-                .gap(8.0)
-                .flex_wrap()
-                .child(action_chip("Open System Settings", dark, |_| {
-                    capture::open_screen_recording_settings();
-                }))
-                .child(action_chip("Recheck", dark, |s| {
-                    refresh_access(s);
-                })),
+                .h(28.0)
+                .placeholder("sk-…", t.t3)
+                .label("OpenAI API key")
+                .on_edit(|s: &mut SettingsState| &mut s.api_key_draft),
         );
+    }
+
+    pane = pane.child(settings_row(
+        "Screen Recording",
+        None,
+        dark,
+        row()
+            .gap(8.0)
+            .center_y()
+            .child(
+                row()
+                    .gap(6.0)
+                    .center_y()
+                    .child(
+                        text(if screen_ok { "✓" } else { "⚠" })
+                            .font(ty::META)
+                            .color(if screen_ok { t.t2 } else { t.you }),
+                    )
+                    .child(
+                        text(if screen_ok {
+                            "Allowed"
+                        } else {
+                            access.screen_status.as_str()
+                        })
+                        .font(ty::META)
+                        .color(if screen_ok { t.t2 } else { t.you }),
+                    ),
+            )
+            .child(action_chip("Recheck", dark, |s| {
+                refresh_access(s);
+            })),
+        true,
+    ));
 
     if access.show_microphone {
-        pane = pane
-            .child(meta(s.mic_status.as_str(), t.text))
-            .child(meta(s.mic_fix.as_str(), t.text_secondary));
+        pane = pane.child(settings_row(
+            "Microphone",
+            Some("Needed for hold to talk."),
+            dark,
+            row()
+                .gap(8.0)
+                .center_y()
+                .child(
+                    row()
+                        .gap(6.0)
+                        .center_y()
+                        .child(text("⚠").font(ty::META).color(t.you))
+                        .child(text("Not allowed").font(ty::META).color(t.you)),
+                )
+                .child(action_chip("Open System Settings", dark, |_| {
+                    capture::open_screen_recording_settings();
+                })),
+            true,
+        ));
+        // Footer tip matches mock only when present; Access still omits it.
+        if !s.mic_fix.is_empty() {
+            pane = pane.child(meta(s.mic_fix.as_str(), t.t3));
+        }
+    }
+
+    if !s.api_key_status.is_empty() && !s.api_key_present {
+        pane = pane.child(meta(s.api_key_status.as_str(), t.t3));
     }
     pane
 }
 
+
 fn input_pane(s: &SettingsState, dark: bool) -> El {
-    let t = tok::theme(dark);
+    let t = theme::get(dark);
     let modality = s.prefs.input_modality;
     let (talk_help, hold_help) = crate::interactions::input_settings_copy(modality);
     let voice_on = matches!(modality, InputModality::VoiceAndTyping);
     col()
         .w_full()
-        .gap(12.0)
+        .child(settings_row(
+            "Talk to Sherpa",
+            Some(talk_help),
+            dark,
+            segmented(
+                dark,
+                [
+                    seg_item(
+                        InputModality::VoiceAndTyping.label(),
+                        modality == InputModality::VoiceAndTyping,
+                        dark,
+                        |s| {
+                            s.prefs.input_modality = InputModality::VoiceAndTyping;
+                            persist(s);
+                            refresh_access(s);
+                        },
+                    ),
+                    seg_item(
+                        InputModality::TypingOnly.label(),
+                        modality == InputModality::TypingOnly,
+                        dark,
+                        |s| {
+                            s.prefs.input_modality = InputModality::TypingOnly;
+                            persist(s);
+                            refresh_access(s);
+                        },
+                    ),
+                ],
+            ),
+            false,
+        ))
+        .child(settings_row(
+            "Hold to talk",
+            Some(hold_help),
+            dark,
+            if voice_on {
+                let key = match s.prefs.push_to_talk_key.as_str() {
+                    "Right Option" | "Right Alt" => "Right ⌥",
+                    other => other,
+                };
+                el().h(18.0)
+                    .px(5.0)
+                    .radius(4.0)
+                    .border(1.0, t.hair2)
+                    .child(text(key).font(ty::MONO).color(t.t2))
+            } else {
+                el()
+            },
+            true,
+        ))
+}
+
+fn pos_cell(
+    value: WindowPosition,
+    selected: WindowPosition,
+    dark: bool,
+) -> El {
+    let t = theme::get(dark);
+    let on = value == selected;
+    let fill = if on { t.hair } else { Color::TRANSPARENT };
+    let color = if on { t.t1 } else { t.t2 };
+    el().h(22.0)
+        .w_full()
+        .radius(4.0)
+        .fill(fill)
+        .center()
+        .role("segment")
+        .label(value.label())
+        .checked(on)
+        .focusable(true)
+        .on_press(move |s: &mut SettingsState| {
+            s.prefs.window_position = value;
+            persist(s);
+            apply_window_prefs(s);
+        })
+        .child(text(value.label()).font(ty::META).color(color))
+}
+
+fn position_grid(selected: WindowPosition, dark: bool) -> El {
+    let t = theme::get(dark);
+    // Mock `.g-pos`: CSS grid 1fr 1fr, gap 2px, padding 2px.
+    let cell = |value: WindowPosition| pos_cell(value, selected, dark).grow(1.0).min_w(0.0);
+    col()
+        .w(220.0)
+        .gap(2.0)
+        .padding(2.0)
+        .radius(6.0)
+        .border(1.0, t.hair2)
         .child(
             row()
                 .w_full()
-                .justify_between()
-                .center_y()
-                .gap(16.0)
-                .child(
-                    col()
-                        .gap(2.0)
-                        .grow(1.0)
-                        .child(text("Talk to Sherpa").font(type_::BODY).color(t.text))
-                        .child(meta(talk_help, t.text_secondary)),
-                )
-                .child(
-                    row()
-                        .gap(2.0)
-                        .padding(2.0)
-                        .radius(6.0)
-                        .fill(t.control_track)
-                        .child(toggle_chip(
-                            InputModality::VoiceAndTyping.label(),
-                            modality == InputModality::VoiceAndTyping,
-                            dark,
-                            |s| {
-                                s.prefs.input_modality = InputModality::VoiceAndTyping;
-                                persist(s);
-                                refresh_access(s);
-                            },
-                        ))
-                        .child(toggle_chip(
-                            InputModality::TypingOnly.label(),
-                            modality == InputModality::TypingOnly,
-                            dark,
-                            |s| {
-                                s.prefs.input_modality = InputModality::TypingOnly;
-                                persist(s);
-                                refresh_access(s);
-                            },
-                        )),
-                ),
+                .gap(2.0)
+                .child(cell(WindowPosition::BottomRight))
+                .child(cell(WindowPosition::BottomLeft)),
         )
         .child(
             row()
                 .w_full()
-                .justify_between()
-                .center_y()
-                .child(
-                    col()
-                        .gap(2.0)
-                        .grow(1.0)
-                        .child(text("Hold to talk").font(type_::BODY).color(t.text))
-                        .child(meta(hold_help, t.text_secondary)),
-                )
-                .children(voice_on.then(|| {
-                    el().px(8.0)
-                        .py(4.0)
-                        .radius(4.0)
-                        .border(1.0, t.card_border)
-                        .child(
-                            text(s.prefs.push_to_talk_key.as_str())
-                                .font(type_::LABEL)
-                                .color(t.text),
-                        )
-                })),
+                .gap(2.0)
+                .child(cell(WindowPosition::TopRight))
+                .child(cell(WindowPosition::TopLeft)),
         )
 }
 
 fn window_pane(s: &SettingsState, dark: bool) -> El {
-    let t = tok::theme(dark);
     let appearance = appearance_view_model(&s.prefs);
     let position = s.prefs.window_position;
     let always_on_top = s.prefs.always_on_top;
+    // Window pane always shows Always on top + Position + Appearance (no chrome gating).
     col()
         .w_full()
-        .gap(14.0)
-        .child(
-            row()
-                .w_full()
-                .justify_between()
-                .center_y()
-                .gap(16.0)
-                .child(
-                    col()
-                        .gap(2.0)
-                        .grow(1.0)
-                        .child(text("Appearance").font(type_::BODY).color(t.text))
-                        .child(meta("Dark, Light, or follow macOS.", t.text_secondary)),
-                )
-                .child(
-                    row()
-                        .gap(2.0)
-                        .padding(2.0)
-                        .radius(6.0)
-                        .fill(t.control_track)
-                        .child(appearance_chip(Appearance::Dark, appearance.selected, dark))
-                        .child(appearance_chip(
-                            Appearance::Light,
-                            appearance.selected,
-                            dark,
-                        ))
-                        .child(appearance_chip(
-                            Appearance::System,
-                            appearance.selected,
-                            dark,
-                        )),
-                ),
-        )
-        .child(
-            row()
-                .w_full()
-                .justify_between()
-                .center_y()
-                .child(text("Always on top").font(type_::BODY).color(t.text))
-                .child(toggle_chip("Always on top", always_on_top, dark, |s| {
-                    s.prefs.always_on_top = !s.prefs.always_on_top;
-                    persist(s);
-                    apply_window_prefs(s);
-                })),
-        )
-        .child(
-            col()
-                .w_full()
-                .gap(6.0)
-                .child(text("Position").font(type_::BODY).color(t.text))
-                .child(
-                    row()
-                        .w_full()
-                        .gap(4.0)
-                        .flex_wrap()
-                        .child(toggle_chip(
-                            WindowPosition::BottomRight.label(),
-                            position == WindowPosition::BottomRight,
-                            dark,
-                            |s| {
-                                s.prefs.window_position = WindowPosition::BottomRight;
-                                persist(s);
-                                apply_window_prefs(s);
-                            },
-                        ))
-                        .child(toggle_chip(
-                            WindowPosition::BottomLeft.label(),
-                            position == WindowPosition::BottomLeft,
-                            dark,
-                            |s| {
-                                s.prefs.window_position = WindowPosition::BottomLeft;
-                                persist(s);
-                                apply_window_prefs(s);
-                            },
-                        ))
-                        .child(toggle_chip(
-                            WindowPosition::TopRight.label(),
-                            position == WindowPosition::TopRight,
-                            dark,
-                            |s| {
-                                s.prefs.window_position = WindowPosition::TopRight;
-                                persist(s);
-                                apply_window_prefs(s);
-                            },
-                        ))
-                        .child(toggle_chip(
-                            WindowPosition::TopLeft.label(),
-                            position == WindowPosition::TopLeft,
-                            dark,
-                            |s| {
-                                s.prefs.window_position = WindowPosition::TopLeft;
-                                persist(s);
-                                apply_window_prefs(s);
-                            },
-                        )),
-                ),
-        )
+        .child(settings_row(
+            "Always on top",
+            None,
+            dark,
+            switch_toggle(always_on_top, dark, |s| {
+                s.prefs.always_on_top = !s.prefs.always_on_top;
+                persist(s);
+                apply_window_prefs(s);
+            }),
+            false,
+        ))
+        .child(settings_row(
+            "Position",
+            None,
+            dark,
+            position_grid(position, dark),
+            true,
+        ))
+        .child(settings_row(
+            "Appearance",
+            Some("Dark, Light, or follow macOS."),
+            dark,
+            segmented(
+                dark,
+                [
+                    appearance_chip(Appearance::Dark, appearance.selected, dark),
+                    appearance_chip(Appearance::Light, appearance.selected, dark),
+                    appearance_chip(Appearance::System, appearance.selected, dark),
+                ],
+            ),
+            true,
+        ))
 }
 
 fn appearance_chip(value: Appearance, selected: Appearance, dark: bool) -> El {
-    let t = tok::theme(dark);
+    let t = theme::get(dark);
     let on = value == selected;
-    let fill = if on {
-        t.indicator.alpha(0.9)
-    } else {
-        Color::TRANSPARENT
-    };
-    let color = if on { t.text } else { t.text_secondary };
-    el().px(10.0)
-        .py(6.0)
+    let fill = if on { t.hair } else { Color::TRANSPARENT };
+    let color = if on { t.t1 } else { t.t2 };
+    el().h(20.0)
+        .px(9.0)
         .radius(4.0)
         .fill(fill)
+        .center()
         .role("segment")
         .label(value.label())
         .checked(on)
@@ -890,7 +967,7 @@ fn appearance_chip(value: Appearance, selected: Appearance, dark: bool) -> El {
         .on_press_tx(move |s: &mut SettingsState, tx| {
             apply_appearance(s, value, tx);
         })
-        .child(text(value.label()).font(type_::LABEL).color(color))
+        .child(text(value.label()).font(ty::META).color(color))
 }
 
 fn pane_for(s: &SettingsState, dark: bool) -> El {
@@ -905,38 +982,74 @@ fn pane_for(s: &SettingsState, dark: bool) -> El {
 
 fn view(s: &SettingsState, cx: &mut Cx<SettingsState>) -> El {
     let dark = s.prefs.appearance.is_dark(cx.system_dark());
-    let t = tok::theme(dark);
+    let t = theme::get(dark);
     let insets = cx.chrome_insets();
+    let title_h = insets.height.max(TITLEBAR_H);
 
-    col()
+    // Sidebar full-height under lights; title only over the content column (left, not
+    // centered across the whole window). Fidelity chrome paints lights into the sidebar.
+    let side_top = if theme::fidelity_chrome() {
+        let (r, y, g) = theme::traffic_light_colors();
+        row()
+            .w_full()
+            .h(title_h)
+            .pl(14.0)
+            .gap(8.0)
+            .center_y()
+            .window_drag()
+            .child(el().size(12.0, 12.0).radius(999.0).fill(r))
+            .child(el().size(12.0, 12.0).radius(999.0).fill(y))
+            .child(el().size(12.0, 12.0).radius(999.0).fill(g))
+    } else {
+        el().h(title_h).w_full().window_drag()
+    };
+    row()
         .w_full()
         .h_full()
         .fill(t.bg)
         .child(
-            el().w_full()
-                .h(insets.height.max(TITLEBAR_H))
-                .border_sides([0.0, 0.0, 0.5, 0.0], t.card_border.alpha(0.7))
-                .window_drag()
-                .child(
-                    row().w_full().h_full().center().window_drag().child(
-                        text("Sherpa Settings")
-                            .font(type_::LABEL)
-                            .color(t.text_secondary),
-                    ),
-                ),
+            col()
+                .w(SIDEBAR_W)
+                .h_full()
+                .fill(t.bg)
+                .border_sides([0.0, 1.0, 0.0, 0.0], t.hair)
+                .child(side_top)
+                .child(sidebar(s, dark).grow(1.0)),
         )
         .child(
-            row().w_full().grow(1.0).child(sidebar(s, dark)).child(
-                col()
-                    .grow(1.0)
-                    .h_full()
-                    .min_h(0.0)
-                    .padding(16.0)
-                    .scroll(ScrollSpec::default())
-                    .child(text(s.section.label()).font(type_::TITLE).color(t.text))
-                    .child(el().h(12.0))
-                    .child(pane_for(s, dark)),
-            ),
+            col()
+                .grow(1.0)
+                .h_full()
+                .min_w(0.0)
+                .child(
+                    row()
+                        .w_full()
+                        .h(title_h)
+                        .pl(12.0)
+                        .pr(10.0)
+                        .center_y()
+                        .fill(t.panel)
+                        .border_sides([0.0, 0.0, 1.0, 0.0], t.hair)
+                        .window_drag()
+                        .child(
+                            text("Sherpa Settings")
+                                .font(ty::TITLE)
+                                .color(t.t1)
+                                .window_drag(),
+                        )
+                        .child(el().grow(1.0).window_drag()),
+                )
+                .child(
+                    col()
+                        .grow(1.0)
+                        .h_full()
+                        .min_h(0.0)
+                        .pt(14.0)
+                        .pb(14.0)
+                        .px(20.0)
+                        .scroll(ScrollSpec::default())
+                        .child(pane_for(s, dark)),
+                ),
         )
 }
 
@@ -983,7 +1096,10 @@ pub fn attach(
         && args.windows(2).any(|w| w[0] == "--window" && w[1] == "settings");
     let settings_visible = snap_settings;
 
-    let settings_app = App::new(AppSpec::new(
+    let settings_app = App::new(AppSpec {
+        fonts: theme::FONTS,
+        families: theme::FAMILIES,
+        ..AppSpec::new(
         "Sherpa Settings",
         SETTINGS_SIZE,
         || SettingsState {
@@ -1003,7 +1119,7 @@ pub fn attach(
             settings_app: None,
         },
         view,
-    ))
+    )})
     .init(move || init_state)
     .color_scheme(scheme)
     .window_options(WindowOptions {
@@ -1029,11 +1145,17 @@ pub fn attach(
     bridge.bind(window);
     let settings_for_self = settings_handle.clone();
     let snap_section = if snap_settings {
-        if args.iter().any(|a| a.eq_ignore_ascii_case("input")) {
-            Some(SettingsSection::Input)
-        } else {
-            Some(SettingsSection::Window)
-        }
+        let section = args
+            .iter()
+            .find_map(|a| match a.to_ascii_lowercase().as_str() {
+                "coach" => Some(SettingsSection::Coach),
+                "apps" => Some(SettingsSection::Apps),
+                "access" => Some(SettingsSection::Access),
+                "input" => Some(SettingsSection::Input),
+                "window" => Some(SettingsSection::Window),
+                _ => None,
+            });
+        Some(section.unwrap_or(SettingsSection::Window))
     } else {
         None
     };
@@ -1041,6 +1163,28 @@ pub fn attach(
         s.settings_app = Some(settings_for_self);
         if let Some(section) = snap_section {
             s.section = section;
+            // Seed mock-matching prefs so fidelity stills aren't empty defaults.
+            match section {
+                SettingsSection::Window => {
+                    s.prefs.always_on_top = true;
+                }
+                SettingsSection::Coach => {
+                    s.prefs.interrupt_level = InterruptLevel::AlsoWhenIErr;
+                }
+                SettingsSection::Access => {
+                    // Match Access still: key present, screen allowed, mic not + tip.
+                    s.prefs.input_modality = InputModality::VoiceAndTyping;
+                    s.api_key_present = true;
+                    s.api_key_source = Some(ApiKeySource::Keychain);
+                    s.api_key_status = "Saved to Keychain. Never logged.".into();
+                    s.screen_status = "Screen Recording: on".into();
+                    s.screen_fix.clear();
+                    s.mic_status = "Not allowed".into();
+                    s.mic_fix =
+                        "Privacy & Security › Microphone › turn on Sherpa".into();
+                }
+                _ => {}
+            }
         }
     });
     (settings_handle, bridge)

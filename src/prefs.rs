@@ -92,9 +92,9 @@ pub enum InterruptLevel {
 impl InterruptLevel {
     pub fn label(self) -> &'static str {
         match self {
-            Self::OnlyWhenAsked => "Only when asked",
-            Self::AlsoWhenStuck => "Also when stuck",
-            Self::AlsoWhenIErr => "Also when I err",
+            Self::OnlyWhenAsked => "Only when I ask",
+            Self::AlsoWhenStuck => "Also when I seem stuck",
+            Self::AlsoWhenIErr => "Also when I make a mistake",
         }
     }
 

@@ -65,10 +65,40 @@ jobs:
       - name: cargo clippy
         run: cargo clippy --all-targets -- -D warnings
 
+      - name: ban default Rune tokens
+        run: |
+          command -v rg >/dev/null || brew install ripgrep || sudo apt-get install -y ripgrep || true
+          bash scripts/fidelity/check-no-rune-defaults.sh
+
+      - name: UI changes require design/sheet updates
+        run: |
+          export FIDELITY_BASE_REF="${{ github.event.pull_request.base.sha || 'origin/main' }}"
+          bash scripts/fidelity/check-visual-pr.sh
+
       - name: smoke-fake
         run: |
           export SHERPA_TEST_MODE=1
           cargo run -- --smoke-fake
+
+      - name: fidelity portrait gate
+        # Tile kit-diff + geometry. Surfaces in metrics.json blocking_surfaces fail the job.
+        run: |
+          python3 -m pip install --user --break-system-packages pillow numpy
+          bash scripts/fidelity/run-portrait.sh
+
+      - name: fidelity settings gate
+        run: bash scripts/fidelity/run-settings.sh
+
+      - name: fidelity negative fixtures must fail
+        run: bash scripts/fidelity/run-negative.sh
+
+      - name: upload fidelity artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: fidelity-diffs
+          path: dist/fidelity/
+          if-no-files-found: ignore
 
       - name: sidecar decision contract
         working-directory: harness/pi-durable

@@ -1,0 +1,7 @@
+still -> /workspace/sherpa-design/stills/r3/settings-input.png
+coverage stage-1: 1 frames, 0.00s, largest gap 0.0ms (complete)
+[stage-1] clipped: near aligned: span.ss-window__heading "Sherpa Settings" and span "Talk to Sherpa" start 4.0px apart in div.ss-window__main; lines in a card share one left edge, or one is indented on purpose by a column (an avatar's width and gap), never by a few pixels (still)
+[stage-1] framing: div.ss-window floats whole in the stage with 24/24/24/142px of air around it; a hero's window bleeds off one or two edges with one gutter, or fills the stage, so the product carries the frame (see examples/hero-demo, examples/chat-diff) (still)
+[stage-1] framing: div.ss-window is whole but off center (left 24, right 24, top 24, bottom 142px in the visible crop); a whole window gets even margins (still)
+film: issues; still capture only, motion was not judged
+rehearsal failed: 2 never-intentional line(s) above

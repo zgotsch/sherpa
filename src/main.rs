@@ -20,6 +20,7 @@ mod smoke_fake;
 mod speech;
 mod store;
 mod test_mode;
+mod theme;
 mod tray;
 mod ui;
 
@@ -173,11 +174,14 @@ fn main() {
     let mut app = App::new(AppSpec {
         on_key: Some(on_portrait_key),
         scenes: &[
+            ("populated", ui::scene_populated),
             ("edit-request", ui::scene_edit_request),
             ("show-line", ui::scene_show_line),
             ("voice-honest", ui::scene_voice_honest),
             ("voice-demo", ui::scene_voice_demo),
         ],
+        fonts: theme::FONTS,
+        families: theme::FAMILIES,
         ..AppSpec::new("Sherpa", ui::PORTRAIT_SIZE, placeholder_state, view)
     })
     .init(move || {

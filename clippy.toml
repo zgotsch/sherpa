@@ -1,1 +1,6 @@
 # Match desktop-template / Rune house style lightly.
+# Ban default Rune palette / type — Sherpa uses design/theme.json via src/theme.rs.
+disallowed-methods = [
+  { path = "rune::tok::theme", reason = "use crate::theme::get (v.css / design/theme.json)" },
+  { path = "rune::tok::accent", reason = "use theme::get(dark).sherpa / .you (no default accents)" },
+]

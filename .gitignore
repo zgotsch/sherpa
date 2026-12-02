@@ -7,11 +7,14 @@
 !.env.example
 *.png
 !docs/**/*.png
+!design/**/*.png
 .idea/
 .vscode/
 harness/pi-durable/node_modules/
 harness/pi-durable/data/
+dist/fidelity/
 
 # Agent skill installs (Stageshow lives globally; demo is under stageshow/)
 .agents/
 skills-lock.json
+__pycache__/
