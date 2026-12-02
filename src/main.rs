@@ -35,7 +35,14 @@ fn placeholder_state() -> State {
         paused: false,
         always_on_top: false,
         privacy: PrivacyStatus::Idle,
-        comment: ui::PLACEHOLDER_COMMENT.to_string(),
+        notice: Some(ui::FIRST_RUN_COPY.to_string()),
+        history: Vec::new(),
+        mode: prefs::CoachMode::Teaching,
+        place_edit: rune::TextEdit::new(""),
+        place_prompted: false,
+        place_user_set: false,
+        ask_open: false,
+        ask_draft: rune::TextEdit::new(""),
         api_key_present: false,
         api_key_source: None,
         last_frontmost: None,
@@ -84,6 +91,9 @@ fn main() {
     let api_key_present = api_key_source.is_some();
     let always_on_top = prefs.always_on_top;
     let window_position = prefs.window_position;
+    let coach_mode = prefs.coach_mode;
+    let your_place = prefs.your_place.clone();
+    let place_user_set = !your_place.trim().is_empty();
 
     let mut app = App::new(AppSpec::new(
         "Sherpa",
@@ -95,7 +105,14 @@ fn main() {
         paused: false,
         always_on_top,
         privacy: PrivacyStatus::Idle,
-        comment: ui::PLACEHOLDER_COMMENT.to_string(),
+        notice: Some(ui::FIRST_RUN_COPY.to_string()),
+        history: Vec::new(),
+        mode: coach_mode,
+        place_edit: rune::TextEdit::new(your_place),
+        place_prompted: place_user_set,
+        place_user_set,
+        ask_open: false,
+        ask_draft: rune::TextEdit::new(""),
         api_key_present,
         api_key_source,
         last_frontmost: None,

@@ -114,16 +114,14 @@ fn handle_event(
                 match decision {
                     crate::coach::CommentNowUiDecision::RefusePaused => {
                         app.update(|s, _| {
-                            s.comment =
-                                "Unpause first — Comment now needs capture + network.".into();
+                            s.set_notice(crate::ui::ASK_PAUSED);
                         });
                     }
                     crate::coach::CommentNowUiDecision::OpenSettingsMissingKey => {
                         app.update(|s, _| {
                             s.api_key_present = false;
                             s.api_key_source = None;
-                            s.comment =
-                                "Need an API key before I can comment — open Settings.".into();
+                            s.set_notice(crate::ui::ASK_MISSING_KEY);
                         });
                         settings.open();
                     }
@@ -131,9 +129,7 @@ fn handle_event(
                         flags.request_force_speak();
                         app.update(|s, _| {
                             s.api_key_present = true;
-                            s.comment =
-                                "Comment now queued — focus an allowlisted editor if needed…"
-                                    .into();
+                            s.set_notice(crate::ui::ASK_QUEUED);
                         });
                     }
                 }
@@ -186,7 +182,7 @@ fn sync_privacy(s: &mut State) {
     };
 }
 
-/// Flat menu: show/hide, Comment now, Settings, pause, quit.
+/// Flat menu: show/hide, Ask Sherpa, Settings, pause, quit.
 pub fn menu_items(portrait_visible: bool, paused: bool) -> Vec<TrayItem> {
     let show_hide = if portrait_visible {
         TrayItem::action("hide", "Hide Portrait")
@@ -195,7 +191,7 @@ pub fn menu_items(portrait_visible: bool, paused: bool) -> Vec<TrayItem> {
     };
     vec![
         show_hide,
-        TrayItem::action("comment", "Comment now"),
+        TrayItem::action("comment", "Ask Sherpa"),
         TrayItem::action("settings", "Settings…"),
         TrayItem::Separator,
         TrayItem::check("pause", "Pause", paused),
@@ -208,7 +204,7 @@ fn tooltip(paused: bool) -> String {
     if paused {
         "Sherpa — paused".into()
     } else {
-        "Sherpa — pair coach".into()
+        "Sherpa".into()
     }
 }
 
@@ -284,7 +280,7 @@ mod tests {
             shown
                 .iter()
                 .any(|i| matches!(i, TrayItem::Action { id, .. } if id == "comment")),
-            "Comment now present"
+            "Ask Sherpa present"
         );
         assert!(
             shown

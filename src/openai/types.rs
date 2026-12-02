@@ -74,7 +74,13 @@ impl DecisionsRequest {
                 "Mode: Reference — short pointers when asked or clearly blocked; quieter otherwise. Peer tone only."
             }
         };
-        let meta = format!("{meta} {mode_line}");
+        let place = crate::prefs::your_place();
+        let place_line = if place.is_empty() {
+            "Your place: (unset — infer from the screen when confident; never block).".to_string()
+        } else {
+            format!("Your place: {place}")
+        };
+        let meta = format!("{meta} {mode_line} {place_line}");
         Self {
             // Decisions-dedicated model per current OpenAI docs.
             model: "gpt-6-luna".into(),

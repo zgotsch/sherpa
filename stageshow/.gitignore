@@ -3,6 +3,8 @@ rehearsal/*.png
 rehearsal/*.jpg
 rehearsal/*.webp
 rehearsal/*.json
+rehearsal/*.txt
+rehearsal/gate-*.txt
 dist/
 .DS_Store
 

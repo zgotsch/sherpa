@@ -278,7 +278,7 @@ fn run_loop(
                 permission_notice_key = notice_key;
                 let hint = perm.hint().to_string();
                 handle.update(|s, _| {
-                    s.comment = hint;
+                    s.set_notice(hint);
                 });
                 // Open Settings once when we enter the mismatch repair path.
                 if matches!(privacy, PrivacyStatus::PermissionMismatch) {
@@ -297,14 +297,23 @@ fn run_loop(
             Some(allowed.display_name.as_str()),
         );
 
-        // Comment now bypasses the rate-limit wait (still needs allowlisted focus).
+        // Soft your-place inference from editor context (never blocks).
+        {
+            let app_label = allowed.display_name.clone();
+            let title = front.window_title.clone();
+            handle.update(move |s, _| {
+                s.consider_place_from_capture(&app_label, title.as_deref());
+            });
+        }
+
+        // Ask Sherpa / force-speak bypasses the rate-limit wait (still needs allowlisted focus).
         let force_speak = flags.take_force_speak();
         if cooldown_blocks_poll(force_speak, cooldown_until, now) {
             continue;
         }
 
         let trigger = if force_speak {
-            eprintln!("sherpa: Comment now / force-speak requested");
+            eprintln!("sherpa: Ask Sherpa / force-speak requested");
             Some(crate::cadence::Trigger::FocusEnteredAllowlist)
         } else {
             let snap = FocusSnapshot {
@@ -320,9 +329,15 @@ fn run_loop(
 
         let interrupt = crate::prefs::interrupt_level();
         // Cheap interrupt short-circuit before API-key / Sending UI work.
+        // Ask Sherpa (force_speak) always runs.
         if !interrupt.allows_coach_decide(force_speak, trigger) {
             continue;
         }
+
+        // Flush live your-place edits into prefs before the model turn.
+        handle.update(|s, _| {
+            s.sync_place_edit_to_prefs();
+        });
 
         let Some(api_key) = secrets::resolve_api_key() else {
             // Visible failure: Watching + idle Sherpa card looked "broken" when the key was
@@ -332,10 +347,7 @@ fn run_loop(
             handle.update(|s, _| {
                 s.api_key_source = secrets::api_key_source();
                 s.api_key_present = s.api_key_source.is_some();
-                s.comment =
-                    "I can see the editor, but I need an OpenAI API key before I can coach. \
-                     Open Settings → Save to Keychain (or keep a gitignored .env)."
-                        .into();
+                s.set_notice(crate::ui::ASK_MISSING_KEY);
             });
             cadence.note_decide_attempted(now);
             continue;
@@ -413,7 +425,7 @@ fn run_loop(
                 );
                 let hint = perm.hint().to_string();
                 handle.update(move |s, _| {
-                    s.comment = hint;
+                    s.set_notice(hint);
                 });
                 cooldown_until = Some(now + PERMISSION_BACKOFF);
             }
@@ -451,21 +463,25 @@ fn run_loop(
                 match decision {
                     SpeakDecision::Speak { situation, .. } => {
                         let label = frame.app.display_name.to_string();
+                        let context = match frame.window_title.as_deref() {
+                            Some(title) if !title.trim().is_empty() => {
+                                format!("{label} · {title}")
+                            }
+                            _ => label.clone(),
+                        };
+                        let has_attention = reply.as_ref().and_then(|r| r.attention).is_some();
                         let text = reply
-                            .map(|r| r.comment)
+                            .as_ref()
+                            .map(|r| r.comment.clone())
                             .filter(|c| !c.is_empty())
                             .unwrap_or_else(|| "(no comment text)".into());
-                        // Speak only when not paused and we have real commentary.
-                        if !flags.paused() {
-                            speech::speaker().speak(&text);
-                        } else {
-                            speech::speaker().stop();
-                        }
+                        // TTS / `say` deferred to v2 — Sherpa card text is the surface.
+                        speech::speaker().stop();
                         let spoken = text.clone();
                         handle.update(move |s, _| {
                             s.privacy = PrivacyStatus::Watching;
                             s.last_frontmost = Some(label);
-                            s.comment = spoken;
+                            s.push_history(context, spoken, has_attention);
                             s.api_key_source = secrets::api_key_source();
                             s.api_key_present = s.api_key_source.is_some();
                         });
@@ -474,12 +490,11 @@ fn run_loop(
                     SpeakDecision::Skip { reason, .. } => {
                         let reason = reason.clone();
                         eprintln!("sherpa: decisions skip ({reason})");
-                        // Always refresh Sherpa's card so Skip isn't mistaken for a dead loop.
+                        // Always refresh the Sherpa card so Skip isn't mistaken for a dead loop.
                         handle.update(move |s, _| {
-                            s.comment = format!(
-                                "Watching — staying quiet ({reason}). \
-                                 Tap Comment now to force a Speak, or wait for a stuck/explore moment."
-                            );
+                            s.set_notice(format!(
+                                "Watching — quiet ({reason}). Ask Sherpa if you want a take."
+                            ));
                             s.api_key_source = secrets::api_key_source();
                             s.api_key_present = s.api_key_source.is_some();
                         });
@@ -495,10 +510,10 @@ fn run_loop(
             }
             OutboundTurnOutcome::DecideFailed(err) => {
                 eprintln!("sherpa: coach turn failed: {err}");
-                let msg = format!("Coach error: {err}");
+                let msg = format!("Something went wrong: {err}");
                 handle.update(move |s, _| {
                     s.privacy = PrivacyStatus::Watching;
-                    s.comment = msg;
+                    s.set_notice(msg);
                 });
                 last_status_key.clear();
                 cooldown_until = Some(Instant::now() + TRANSIENT_ERROR_BACKOFF);

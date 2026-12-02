@@ -19,8 +19,8 @@ Built with **[Rune](https://github.com/anomalyco/rune)** (Rust GPU UI). Not Swif
 | Attention highlight overlay | Works (transient click-through ring over normalized region) |
 | Screen Recording / TCC UX | Works (preflight + one prompt; Settings-on/preflight-off → toggle+relaunch guidance) |
 | Comment cadence | Event triggers (focus / title / error-idle / 3m heartbeat) + ≥25s hard rate limit |
-| Comment now | Portrait / tray force-Speak (bypasses Decisions Skip) |
-| Spoken audio | macOS `say` when commentary is shown; Pause stops speech |
+| Ask Sherpa | Portrait / tray force-Speak (type or Mic; bypasses Decisions Skip). TTS v2 later |
+| Spoken audio | Deferred to TTS v2 — Sherpa card text is the surface; Pause still stops any speech |
 | Agent harness | **Always Pi Durable** (auto-spawned, SQLite) |
 | Settings window | Five sections: Coach, Apps, Access, Input, Window |
 | API key | Keychain (`com.zgotsch.sherpa`); `OPENAI_API_KEY` / `.env` fallback |
@@ -106,4 +106,6 @@ stageshow/                  Product demo (Stageshow kit + scene)
 
 - Images only from allowlisted editor windows — **not** full desktop.
 - Pause = hard stop on capture, network, speech, and new comments.
-- Status pill: Idle / Watching `{app}` / Sending / Needs Screen Recording / Paused.
+- Status pill: Idle / Watching `{app}` / Thinking / Needs Screen Recording / Paused.
+- Quiet **your place** line (inferred or user-told; empty fine) + plain conversation history — not a task manager.
+- Teaching / Reference chips on the portrait (synced with Settings → Coach).

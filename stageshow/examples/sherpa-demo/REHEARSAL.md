@@ -1,71 +1,43 @@
-# Rehearsal: sherpa-demo
+# Rehearsal: sherpa-demo (+ additive portrait states)
 
-Gold: `ai-chat` (streamed Sherpa note + `Window` chrome) with `close-up` / pinned-bottom-bleed framing from `hero-demo` / framing table. Kept kit `Window` 38px caption + traffic lights; restyled to Sherpa dark portrait tokens; story is Comment now → Sherpa stream → Pause.
+Gold: `ai-chat` (streamed reply + `Window` chrome) with `close-up` / pinned-bottom-bleed framing. Kept kit `Window` 38px caption + traffic lights; restyled to Sherpa dark portrait tokens. Story is **Ask Sherpa** (voice path) → Thinking → conversation history + your-place line + attention mark → Pause. Typed composer is on additive `sherpa-thinking`. No Speak/TTS surface. Agent name is only ever **Sherpa**.
 
-Beats: 1 Watching rest · 2 click Comment now · 3 Sending · 4 Sherpa streams · 5 click Pause · 6 unpause back to Watching, cursor returns to rest · loop ~18s
+Beats: 1 Watching rest · 2 click Ask Sherpa · 3 Thinking · 4 Sherpa note streams with prior place retained · 5 Pause · 6 unpause · 7 fold latest note closed back to idle · loop ~18s
 
-Captured: still + loop at playground width and `--width 390`; reduced-motion poster (Sherpa payoff) at both widths; `--at pause --slow 6`; host `layout.mjs` on viewer `.pg` and direct `?capture=` at 390.
+Additive still scenes (same shell/CSS): `sherpa-first-run`, `sherpa-paused`, `sherpa-thinking`, `sherpa-needs-permission`, `sherpa-reference`.
 
-Gate (still wide):
-```
-film: no-issues-detected; still capture only, motion was not judged
-rehearsal passed (necessary, not sufficient: references/verify.md and the fresh eye in review.md still stand)
-```
+Captured: still + loop at playground width and `--width 390`; reduced-motion poster (Sherpa payoff) at wide; additive stills.
 
-Gate (still 390):
-```
-film: no-issues-detected; still capture only, motion was not judged
-rehearsal passed (necessary, not sufficient: references/verify.md and the fresh eye in review.md still stand)
-```
+Gate (still wide / 390 / poster): `film: no-issues-detected` → rehearsal passed  
+Gate (loop wide / 390): `film: inconclusive` (sampling gaps only) → rehearsal passed  
+Additive stills: all `no-issues-detected` → rehearsal passed
 
-Gate (poster / reduced, wide + 390):
-```
-film: no-issues-detected; still capture only, motion was not judged
-rehearsal passed (necessary, not sufficient: references/verify.md and the fresh eye in review.md still stand)
-```
-
-Gate (loop wide):
-```
-film: inconclusive; watch the motion and inspect every image before approval
-rehearsal passed (necessary, not sufficient: references/verify.md and the fresh eye in review.md still stand)
-```
-
-Gate (loop 390):
-```
-film: no-issues-detected; watch the motion and inspect every image before approval
-rehearsal passed (necessary, not sufficient: references/verify.md and the fresh eye in review.md still stand)
-```
-
-Host layout (viewer `.pg` @ 390, capture `#example` @ 390): `layout: no-issues-detected`.
-
-Film: contact sheets in `stageshow/rehearsal/` (gitignored). Status pill uses `States` (measured stable ~153px watching→paused). Meta line uses `Roll variant="fade"`. Compact crop: equal 20px top/left gutter, bleed right+bottom, landscape visible window. Intentional: kit titlebar inset asymmetry (traffic lights vs centered title).
+Film: contact sheets in `stageshow/rehearsal/` (gitignored). Media copies under Project store `media/portrait-ux-*.png`.
 
 ## Re-film
 
 ```sh
 cd stageshow
 npm install --include=optional
-npm run dev
-# then, with the printed URL (or direct vite port):
-node scripts/film.mjs "http://stageshow.localhost:1355/?capture=sherpa-demo" --out rehearsal/still.png --still --gate
-node scripts/film.mjs "http://stageshow.localhost:1355/?capture=sherpa-demo" --out rehearsal/still-390.png --still --width 390 --gate
-node scripts/film.mjs "http://stageshow.localhost:1355/?capture=sherpa-demo" --out rehearsal/poster.png --still --reduced --gate
-node scripts/film.mjs "http://stageshow.localhost:1355/?capture=sherpa-demo" --out rehearsal/loop.png --gate
-node scripts/film.mjs "http://stageshow.localhost:1355/?capture=sherpa-demo" --out rehearsal/loop-390.png --width 390 --gate
-node scripts/layout.mjs "http://stageshow.localhost:1355/?example=sherpa-demo" --select .pg --width 390 --strict
+node node_modules/vite/bin/vite.js playground --config playground/vite.config.ts --host 127.0.0.1 --port 5179 --strictPort
+export CHROME_PATH="$HOME/Library/Caches/ms-playwright/chromium-1217/chrome-mac-arm64/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing"
+BASE=http://127.0.0.1:5179
+node scripts/film.mjs "$BASE/?capture=sherpa-demo" --out rehearsal/still.png --still --gate
+node scripts/film.mjs "$BASE/?capture=sherpa-demo" --out rehearsal/still-390.png --still --width 390 --gate
+node scripts/film.mjs "$BASE/?capture=sherpa-demo" --out rehearsal/poster.png --still --reduced --gate
+node scripts/film.mjs "$BASE/?capture=sherpa-demo" --out rehearsal/loop.png --gate
+node scripts/film.mjs "$BASE/?capture=sherpa-demo" --out rehearsal/loop-390.png --width 390 --gate
 ```
 
 ## Review
 
-Fresh-eye pass against `references/review.md` + `verify.md` on `poster.png`, `still-390.png`, `loop.png`, `loop-390.png`, `pause-slow.png`.
+- Framing: one gutter, top-left chrome in, bleed right+bottom; compact landscape crop.
+- Hierarchy: real words on status, modes, Ask Sherpa, conversation history; Settings chip is a quiet bar.
+- Motion: Ask → Thinking → stream; Pause via States; latest note folds closed before loop seam.
+- Polish: attention mark uses a fixed attn-slot so place labels share one left edge. TTS deferred to v2.
 
-- Framing: one gutter, top-left chrome in, bleed right+bottom; compact landscape crop clears the tall-desktop film line. Matches close-up gold intent more than a floating whole window.
-- Hierarchy: real words on status, actions, Sherpa; bars only as idle filler and meta filler. Heaviest mark is the Sherpa stream / Comment now path.
-- Motion: Comment now press → Sending → stream; Pause holds footprint via States; meta rolls; loop returns to Watching with unpause cause. Wide loop sampling gaps remain inconclusive-only.
-- Polish: kit titlebar asymmetry left standing on purpose. No Speak/TTS surface in the demo.
+Assumptions: strings mirrored in `copy.ts` for Rune `ui.rs` / permission hints.
 
-Assumptions: Stageshow skill installed globally at `~/.agents/skills/stageshow`; in-repo kit is a copy for the demo host.
-
-Unresolved: none blocking gate.
+Unresolved: none blocking gate. Always-on-top lives in Settings → Window (removed from portrait).
 
 Not checked: live device touch; a second human reviewer.

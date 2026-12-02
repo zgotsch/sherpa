@@ -54,13 +54,13 @@ Requires: macOS, Rust toolchain, Node ≥22, `harness/pi-durable/node_modules`, 
 | Goal | Command / handle |
 | --- | --- |
 | Privacy gate (F5/F11) | `cargo run -- --smoke-fake` — assert `privacy_gate_no_network` PASS in `dist/smoke/report.md` |
-| Comment now (SHE-20) | `cargo test she20_` — plus smoke checks `comment_now_paused` / `comment_now_no_key` |
+| Ask Sherpa (SHE-20) | `cargo test she20_` / `thinking_label` / `lead_history` — plus smoke `comment_now_paused` / `comment_now_no_key` |
 | Sidecar decisions (F7) | `cd harness/pi-durable && npm test` |
 | Screen Recording CLI | `cargo run -- --check-screen-permission`; `cargo run -- --diagnose-screen-permission` (exit 0/1/2) |
 | Signing stamp | `bash scripts/check-signing-stability.sh` |
-| Live Pause / Comment now | Portrait chips `Pause`, `Comment now` (ARIA role button) or tray menu ids `pause`, `comment` |
+| Live Pause / Ask Sherpa | Portrait chips `Pause`, `Ask Sherpa`, `Send`, `Mic` or tray menu ids `pause`, `comment` |
 
-Prefer these stable handles over coordinates: chip labels `Pause`, `Comment now`, `Settings`, `Screen Recording…`, `Recheck`; tray menu ids `show` / `hide` / `comment` / `settings` / `pause` / `quit`.
+Prefer these stable handles over coordinates: chip labels `Pause`, `Ask Sherpa`, `Send`, `Mic`, `Settings`, `Screen Recording…`, `Recheck`; tray menu ids `show` / `hide` / `comment` / `settings` / `pause` / `quit`.
 
 ## Evidence
 

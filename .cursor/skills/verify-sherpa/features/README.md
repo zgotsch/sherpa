@@ -35,9 +35,9 @@ Each feature file starts with an H1 and one paragraph of user-visible behavior, 
 ## Features
 
 - [Pause and privacy gate](./pause-and-privacy-gate.md) — F2, F5, F11, tray Pause
-- [Comment now](./comment-now.md) — SHE-20 force-Speak state machine
-- [Coach decisions and Sherpa](./coach-decisions-and-sherpa.md) — F6, F7, sidecar contract
+- [Ask Sherpa](./ask-sherpa.md) — SHE-20 force-Speak + tell Sherpa your place (was Comment now)
+- [Comment now](./comment-now.md) — legacy name; see Ask Sherpa
+- [Coach decisions and Sherpa card](./coach-decisions-and-sherpa.md) — F6, F7, sidecar contract
 - [Screen Recording permission](./screen-recording-permission.md) — TCC CLI + classifier
 - [Packaging and CLI](./packaging-and-cli.md) — signing stability, smoke-fake, mise tasks
 - [Speak](./speak.md) — hold until TTS replacement (minimal CI only)
-- [Settings five sections](./settings-five-sections.md) — Coach / Apps / Access / Input / Window
