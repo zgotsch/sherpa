@@ -19,7 +19,10 @@ use rune::{Color, Cx, El, TextEdit, WindowHandle, col, el, row, text, text_input
 
 use crate::capture;
 use crate::coach::ControlFlags;
-use crate::prefs::{self, CoachMode};
+use crate::editor_bridge;
+use crate::interactions::{self, ComposerMode, InteractionState, OpenCard, SpeakTag};
+use crate::overlay::AttentionOverlay;
+use crate::prefs::{self, CoachMode, InterruptLevel};
 use crate::secrets::{self, ApiKeySource};
 use crate::settings::SettingsBridge;
 use crate::store::{self, YourPlace};
@@ -45,9 +48,6 @@ pub const ASK_MISSING_KEY: &str = "Add an API key in Settings, then Ask Sherpa."
 
 /// Composer placeholder (r3).
 pub const ASK_PLACEHOLDER: &str = "Ask Sherpa";
-
-/// Hold-to-talk hint in the composer (wired in interactions PR).
-pub const HOLD_TO_TALK_HINT: &str = "Hold Right ⌥ to talk";
 
 /// Quiet ask when Sherpa is not confident about the current goal.
 pub const PLACE_ASK: &str = "What are you working on?";
@@ -181,7 +181,7 @@ impl PrivacyStatus {
         }
     }
 
-    fn permission_blocked(self) -> bool {
+    pub(crate) fn permission_blocked(self) -> bool {
         matches!(self, Self::NeedsPermission | Self::PermissionMismatch)
     }
 
@@ -322,6 +322,10 @@ pub struct State {
     pub api_key_present: bool,
     pub api_key_source: Option<ApiKeySource>,
     pub last_frontmost: Option<String>,
+    /// Show line / edit request / hold-to-talk / interrupt menu.
+    pub ix: InteractionState,
+    /// Ring re-show for Show line (set after overlay attach).
+    pub attention: Option<AttentionOverlay>,
     pub window: Arc<Mutex<Option<WindowHandle>>>,
     pub flags: Arc<ControlFlags>,
     pub tray: Arc<StatusTray>,
@@ -354,6 +358,24 @@ impl State {
             self.history.remove(0);
         }
         store::append_history(&entry);
+        // Open the latest Sherpa turn as the interaction card (asks stay one-liners).
+        if !entry.body.starts_with("You asked:") && !entry.body.starts_with("You said:") {
+            let tag = if attention {
+                SpeakTag::Mistake
+            } else {
+                SpeakTag::Answer
+            };
+            self.ix = InteractionState::from_history_tail(&entry.body, attention, tag);
+        }
+    }
+
+    pub fn offer_edit_request(&mut self, proposal: editor_bridge::EditProposal) {
+        self.notice = None;
+        self.ix.open = Some(OpenCard::EditRequest {
+            proposal,
+            allow_note: None,
+        });
+        self.ix.interrupt_menu_open = false;
     }
 
     pub fn your_place(&self) -> &str {
@@ -447,6 +469,58 @@ fn sync_privacy_from_toggles(s: &mut State) {
     s.tray.refresh_menu(s.paused);
 }
 
+pub(crate) fn action_show_line(s: &mut State) {
+    let ring_reshown = if let Some(ring) = s.ix.last_ring
+        && let Some(overlay) = s.attention.as_ref()
+    {
+        overlay.highlight(ring);
+        true
+    } else {
+        false
+    };
+    if let Some(notice) = interactions::show_line(&mut s.ix, editor_bridge::bridge()) {
+        // Ring re-show is real; cursor jump may honestly report not connected.
+        let notice = if ring_reshown
+            && notice == editor_bridge::EDITOR_NOT_CONNECTED
+        {
+            format!("Ring shown. {notice}")
+        } else {
+            notice
+        };
+        s.set_notice(notice);
+    }
+}
+
+pub(crate) fn action_back_from_jump(s: &mut State) {
+    if let Some(notice) = interactions::back_from_jump(&mut s.ix, editor_bridge::bridge()) {
+        s.set_notice(notice);
+    }
+}
+
+pub(crate) fn action_dismiss_or_decline(s: &mut State) {
+    if interactions::decline_edit(&mut s.ix) {
+        s.clear_notice();
+        return;
+    }
+    if let Some(overlay) = s.attention.as_ref() {
+        overlay.clear();
+    }
+    s.ix.dismiss_open();
+    s.clear_notice();
+}
+
+pub(crate) fn action_allow_edit(s: &mut State) {
+    if let Some(note) = interactions::allow_edit(&mut s.ix, editor_bridge::bridge()) {
+        s.set_notice(note);
+    }
+}
+
+pub(crate) fn action_undo_applied(s: &mut State) {
+    if let Some(note) = interactions::undo_applied(&mut s.ix, editor_bridge::bridge()) {
+        s.set_notice(note);
+    }
+}
+
 /// Queue Ask Sherpa: place statements update memory; other text reaches the model.
 pub(crate) fn queue_ask(s: &mut State) {
     refresh_api_key_presence(s);
@@ -525,6 +599,14 @@ fn status_mark(key: &str, dark: bool) -> El {
                 .fill(color)
                 .center()
                 .child(text("!").font(type_::LABEL).color(t.bg)),
+        ),
+        "listening" => el().size(14.0, 14.0).center().child(
+            row()
+                .gap(2.0)
+                .center()
+                .child(el().size(2.0, 6.0).radius(1.0).fill(color))
+                .child(el().size(2.0, 10.0).radius(1.0).fill(color))
+                .child(el().size(2.0, 7.0).radius(1.0).fill(color)),
         ),
         _ => el().size(14.0, 14.0),
     }
@@ -706,7 +788,10 @@ fn thread_panel(s: &State, dark: bool) -> El {
         );
     }
 
-    if let Some(open) = vm.open_sherpa.as_deref() {
+    if let Some(card) = s.ix.open.as_ref() {
+        thread = thread.child(open_card_panel(s, card, dark));
+    } else if let Some(open) = vm.open_sherpa.as_deref() {
+        // Fallback when history has a Sherpa turn but ix wasn't synced (e.g. cold load).
         let open_col = col()
             .w_full()
             .gap(6.0)
@@ -739,37 +824,370 @@ fn thread_panel(s: &State, dark: bool) -> El {
     thread
 }
 
-fn composer(s: &State, dark: bool) -> El {
+fn kbd_chip(label: &str, dark: bool) -> El {
     let t = tok::theme(dark);
-    row()
+    el().px(5.0)
+        .py(1.0)
+        .radius(4.0)
+        .border(1.0, t.card_border)
+        .child(text(label).font(type_::LABEL).color(t.text_secondary))
+}
+
+fn action_chip_with_key(
+    label: &str,
+    key: Option<&str>,
+    dark: bool,
+    filled: bool,
+    on_press: impl Fn(&mut State) + 'static,
+) -> El {
+    let t = tok::theme(dark);
+    let (fill, border, fg) = if filled {
+        (
+            tok::accent(0, dark),
+            tok::accent(0, dark),
+            if dark { Color::BLACK } else { Color::WHITE },
+        )
+    } else {
+        (
+            tok::accent(1, dark).alpha(0.18),
+            tok::accent(1, dark),
+            t.text,
+        )
+    };
+    let mut row_el = row().gap(6.0).center_y().child(text(label).font(type_::LABEL).color(fg));
+    if let Some(k) = key {
+        row_el = row_el.child(kbd_chip(k, dark));
+    }
+    el().px(10.0)
+        .py(6.0)
+        .radius(8.0)
+        .fill(fill)
+        .border(1.0, border)
+        .role("button")
+        .label(label)
+        .focusable(true)
+        .on_press(on_press)
+        .child(row_el)
+}
+
+fn open_card_panel(s: &State, card: &OpenCard, dark: bool) -> El {
+    let t = tok::theme(dark);
+    let mut open_col = col().w_full().gap(6.0);
+
+    match card {
+        OpenCard::Comment {
+            body,
+            tag,
+            line_ref,
+            has_attention,
+        } => {
+            let mut meta_row = row().w_full().gap(8.0).center_y().child(
+                text("Sherpa")
+                    .font(type_::LABEL)
+                    .color(tok::accent(0, dark)),
+            );
+            if tag.offers_interrupt_menu() {
+                let tag_label = format!("{} ▾", tag.label());
+                meta_row = meta_row.child(
+                    el().px(6.0)
+                        .py(2.0)
+                        .radius(4.0)
+                        .fill(t.control_track)
+                        .role("button")
+                        .label(tag_label.clone())
+                        .focusable(true)
+                        .on_press(|s: &mut State| {
+                            s.ix.interrupt_menu_open = !s.ix.interrupt_menu_open;
+                        })
+                        .child(text(tag_label).font(type_::LABEL).color(t.text_secondary)),
+                );
+            } else {
+                meta_row = meta_row.child(
+                    text(tag.label())
+                        .font(type_::LABEL)
+                        .color(t.text_secondary),
+                );
+            }
+            if let Some((file, line)) = line_ref {
+                meta_row = meta_row.child(
+                    text(format!("{file}:{line}"))
+                        .font(type_::LABEL)
+                        .color(tok::accent(0, dark)),
+                );
+            } else if *has_attention {
+                meta_row =
+                    meta_row.child(el().size(8.0, 8.0).radius(999.0).fill(tok::accent(0, dark)));
+            }
+            open_col = open_col
+                .child(meta_row)
+                .child(body_copy(body, t.text).max_lines(12));
+
+            if s.ix.interrupt_menu_open && tag.offers_interrupt_menu() {
+                open_col = open_col.child(interrupt_menu(dark));
+            }
+
+            let mut acts = row().w_full().gap(8.0).flex_wrap().child(
+                action_chip_with_key("Show line", Some("↵"), dark, false, action_show_line),
+            );
+            if s.ix.jump_back.as_ref().and_then(|j| j.was_line).is_some() {
+                let back_n = s
+                    .ix
+                    .jump_back
+                    .as_ref()
+                    .and_then(|j| j.was_line)
+                    .unwrap_or(0);
+                let back_label = format!("Back to Ln {back_n}");
+                acts = acts.child(
+                    el().px(10.0)
+                        .py(6.0)
+                        .radius(8.0)
+                        .fill(tok::accent(1, dark).alpha(0.18))
+                        .border(1.0, tok::accent(1, dark))
+                        .role("button")
+                        .label(back_label.clone())
+                        .focusable(true)
+                        .on_press(action_back_from_jump)
+                        .child(text(back_label).font(type_::LABEL).color(t.text)),
+                );
+            }
+            acts = acts.child(action_chip_with_key(
+                "Dismiss",
+                Some("esc"),
+                dark,
+                false,
+                action_dismiss_or_decline,
+            ));
+            open_col = open_col.child(acts);
+            if let Some(notice) = s.ix.jump_notice.as_deref() {
+                open_col = open_col.child(muted_line(notice, t.text_secondary));
+            }
+        }
+        OpenCard::EditRequest {
+            proposal,
+            allow_note,
+        } => {
+            open_col = open_col
+                .child(
+                    row()
+                        .w_full()
+                        .gap(8.0)
+                        .center_y()
+                        .child(
+                            text("Sherpa")
+                                .font(type_::LABEL)
+                                .color(tok::accent(0, dark)),
+                        )
+                        .child(
+                            text("Edit request")
+                                .font(type_::LABEL)
+                                .color(t.text_secondary),
+                        )
+                        .child(
+                            text(format!("{}:{}", proposal.file, proposal.line))
+                                .font(type_::LABEL)
+                                .color(tok::accent(0, dark)),
+                        ),
+                )
+                .child(
+                    body_copy(
+                        format!("{} {}", proposal.rationale, proposal.scope),
+                        t.text,
+                    )
+                    .max_lines(8),
+                )
+                .child(
+                    col()
+                        .w_full()
+                        .gap(4.0)
+                        .child(
+                            text(format!("− {}", proposal.before))
+                                .font(type_::LABEL)
+                                .color(t.text_secondary)
+                                .max_lines(2),
+                        )
+                        .child(
+                            text(format!("+ {}", proposal.after))
+                                .font(type_::LABEL)
+                                .color(t.text)
+                                .max_lines(2),
+                        ),
+                )
+                .child(
+                    row()
+                        .w_full()
+                        .gap(8.0)
+                        .flex_wrap()
+                        .child(action_chip_with_key(
+                            "Allow",
+                            Some("⌘↵"),
+                            dark,
+                            true,
+                            action_allow_edit,
+                        ))
+                        .child(action_chip_with_key(
+                            "Decline",
+                            Some("esc"),
+                            dark,
+                            false,
+                            action_dismiss_or_decline,
+                        ))
+                        .child(action_chip("Show line", dark, action_show_line)),
+                );
+            if let Some(note) = allow_note.as_deref() {
+                open_col = open_col.child(muted_line(note, t.text_secondary));
+            }
+        }
+        OpenCard::Applied { line, note, .. } => {
+            // Only reached when the editor bridge reported applied: true.
+            open_col = open_col
+                .child(
+                    text(format!("Applied to line {line}"))
+                        .font(type_::LABEL)
+                        .color(t.text),
+                )
+                .child(muted_line(note, t.text_secondary))
+                .child(action_chip("Undo", dark, action_undo_applied));
+        }
+    }
+
+    el().w_full()
+        .px(14.0)
+        .py(10.0)
+        .border_sides([0.5, 0.0, 0.0, 0.0], t.separator)
+        .fill(t.hover)
+        .child(open_col)
+}
+
+fn interrupt_menu(dark: bool) -> El {
+    let t = tok::theme(dark);
+    let current = prefs::interrupt_level();
+    let levels = [
+        InterruptLevel::OnlyWhenAsked,
+        InterruptLevel::AlsoWhenStuck,
+        InterruptLevel::AlsoWhenIErr,
+    ];
+    let mut menu = col()
         .w_full()
-        .h(40.0)
-        .mx(10.0)
-        .mb(10.0)
-        .px(12.0)
-        .gap(8.0)
-        .center_y()
-        .radius(7.0)
+        .gap(2.0)
+        .padding(8.0)
+        .radius(8.0)
+        .fill(t.bg)
         .border(1.0, t.card_border)
         .child(
-            text_input(&s.ask_draft, type_::BODY)
-                .key("ask-draft")
-                .single_line()
-                .grow(1.0)
-                .placeholder(ASK_PLACEHOLDER, t.text_secondary)
-                .label("Ask Sherpa")
-                .on_edit(|s: &mut State| &mut s.ask_draft)
-                .on_submit(|s: &mut State, _tx| {
-                    queue_ask(s);
-                }),
-        )
-        .child(
-            text(HOLD_TO_TALK_HINT)
+            text("Sherpa speaks up")
                 .font(type_::LABEL)
-                .color(t.text_secondary)
-                .max_lines(1),
-        )
-        .child(action_chip("Send", dark, queue_ask))
+                .color(t.text_secondary),
+        );
+    for level in levels {
+        let on = level == current;
+        let label = level.label().to_string();
+        menu = menu.child(
+            el().w_full()
+                .px(8.0)
+                .py(6.0)
+                .radius(6.0)
+                .fill(if on {
+                    tok::accent(0, dark).alpha(0.18)
+                } else {
+                    t.bg
+                })
+                .role("button")
+                .label(label.clone())
+                .focusable(true)
+                .on_press(move |s: &mut State| {
+                    interactions::set_interrupt_level(level);
+                    s.ix.interrupt_menu_open = false;
+                })
+                .child(
+                    row()
+                        .w_full()
+                        .gap(8.0)
+                        .center_y()
+                        .child(
+                            text(if on { "✓" } else { " " })
+                                .font(type_::LABEL)
+                                .color(tok::accent(0, dark))
+                                .w(14.0),
+                        )
+                        .child(text(label).font(type_::LABEL).color(t.text)),
+                ),
+        );
+    }
+    menu
+}
+
+fn muted_line(content: impl Into<String>, color: Color) -> El {
+    text(content.into()).font(type_::LABEL).color(color).max_lines(4)
+}
+
+fn composer(s: &State, dark: bool) -> El {
+    let t = tok::theme(dark);
+    let modality = prefs::current().input_modality;
+    let mode = interactions::composer_mode(modality, &s.ix);
+
+    match mode {
+        ComposerMode::DemoListening { heard } => row()
+            .w_full()
+            .h(40.0)
+            .mx(10.0)
+            .mb(10.0)
+            .px(12.0)
+            .gap(8.0)
+            .center_y()
+            .radius(7.0)
+            .border(1.0, tok::accent(3, dark))
+            .fill(tok::accent(3, dark).alpha(0.12))
+            .child(status_mark("listening", dark))
+            .child(
+                text(heard)
+                    .font(type_::BODY)
+                    .color(t.text)
+                    .grow(1.0)
+                    .max_lines(1),
+            )
+            .child(
+                text("Demo — never sends")
+                    .font(type_::LABEL)
+                    .color(t.text_secondary)
+                    .max_lines(1),
+            ),
+        ComposerMode::Typing {
+            show_hold_hint,
+            hold_hint,
+        } => {
+            let mut row_el = row()
+                .w_full()
+                .h(40.0)
+                .mx(10.0)
+                .mb(10.0)
+                .px(12.0)
+                .gap(8.0)
+                .center_y()
+                .radius(7.0)
+                .border(1.0, t.card_border)
+                .child(
+                    text_input(&s.ask_draft, type_::BODY)
+                        .key("ask-draft")
+                        .single_line()
+                        .grow(1.0)
+                        .placeholder(ASK_PLACEHOLDER, t.text_secondary)
+                        .label("Ask Sherpa")
+                        .on_edit(|s: &mut State| &mut s.ask_draft)
+                        .on_submit(|s: &mut State, _tx| {
+                            queue_ask(s);
+                        }),
+                );
+            if show_hold_hint {
+                row_el = row_el.child(
+                    text(hold_hint)
+                        .font(type_::LABEL)
+                        .color(t.text_secondary)
+                        .max_lines(1),
+                );
+            }
+            row_el.child(action_chip("Send", dark, queue_ask))
+        }
+    }
 }
 
 fn permission_actions(dark: bool, mismatch: bool) -> El {
@@ -807,6 +1225,71 @@ fn permission_actions(dark: bool, mismatch: bool) -> El {
             }
             capture::open_screen_recording_settings();
         }))
+}
+
+/// Headless `--scene edit-request` still: write-with-permission card (not Applied).
+pub fn scene_edit_request(s: &mut State) {
+    s.privacy = PrivacyStatus::Watching;
+    s.last_frontmost = Some("Zed".into());
+    s.notice = None;
+    s.history = vec![
+        HistoryEntry {
+            context: "Ask".into(),
+            body: "You asked: Can you fix that?".into(),
+            attention: false,
+        },
+    ];
+    s.offer_edit_request(editor_bridge::EditProposal {
+        file: "day07.ml".into(),
+        line: 8,
+        rationale: "Change the branch to return compare s1 s2 so List.sort gets an int."
+            .into(),
+        scope: "edits line 8 only".into(),
+        before: "if s1 <> s2 then b1".into(),
+        after: "if s1 <> s2 then compare s1 s2".into(),
+    });
+}
+
+/// Headless `--scene show-line` still: open comment + honest editor-not-connected notice.
+pub fn scene_show_line(s: &mut State) {
+    s.privacy = PrivacyStatus::Watching;
+    s.last_frontmost = Some("Zed".into());
+    s.notice = None;
+    s.history = vec![HistoryEntry {
+        context: "Zed".into(),
+        body: "Line 8 returns b1, the bid. See day07.ml:8.".into(),
+        attention: true,
+    }];
+    s.ix = InteractionState::from_history_tail(
+        "Line 8 returns b1, the bid. See day07.ml:8.",
+        true,
+        SpeakTag::Mistake,
+    );
+    // Simulate Show line with the honest stub.
+    let _ = interactions::show_line(&mut s.ix, editor_bridge::bridge());
+    if let Some(n) = s.ix.jump_notice.clone() {
+        s.set_notice(n);
+    }
+}
+
+/// Headless `--scene voice-honest` still: Voice+typing with honest “not connected” composer.
+pub fn scene_voice_honest(s: &mut State) {
+    prefs::update(|p| p.input_modality = prefs::InputModality::VoiceAndTyping);
+    s.privacy = PrivacyStatus::Watching;
+    s.last_frontmost = Some("Zed".into());
+    s.ix = InteractionState::default();
+    s.set_notice("Voice input not connected yet. Typing still works.");
+}
+
+/// Headless `--scene voice-demo` still: labelled demo listening (SHERPA_VOICE_DEMO must be set by caller).
+pub fn scene_voice_demo(s: &mut State) {
+    prefs::update(|p| p.input_modality = prefs::InputModality::VoiceAndTyping);
+    s.privacy = PrivacyStatus::Watching;
+    s.last_frontmost = Some("Zed".into());
+    s.ix.listening = true;
+    s.ix.demo_preview = true;
+    s.ix.heard = "Sort by a custom comparison".into();
+    s.set_notice("Voice demo — preview only; release does not Ask Sherpa.");
 }
 
 pub fn view(s: &State, cx: &mut Cx<State>) -> El {
@@ -854,6 +1337,8 @@ mod tests {
             api_key_present: false,
             api_key_source: None,
             last_frontmost: None,
+            ix: InteractionState::default(),
+            attention: None,
             window: Arc::new(Mutex::new(None)),
             flags: Arc::new(ControlFlags::default()),
             tray: StatusTray::new(),

@@ -103,9 +103,6 @@ fn blank_secure_draft() -> TextEdit {
     TextEdit::new("").secure()
 }
 
-/// Deferred Input copy shown until voice ships. View must use this constant.
-pub(crate) const INPUT_DEFERRED_COPY: &str = "Typing in the portrait for now. Voice comes later.";
-
 /// What Access + Input sections render from the Settings view model.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct AccessInputViewModel {
@@ -117,11 +114,17 @@ pub(crate) struct AccessInputViewModel {
 
 /// Projection the Settings view uses for Access/Input (behavior surface for tests).
 pub(crate) fn access_input_view_model(s: &SettingsState) -> AccessInputViewModel {
+    let (input_note, _) = crate::interactions::input_settings_copy(s.prefs.input_modality);
+    let voice_on = matches!(
+        s.prefs.input_modality,
+        InputModality::VoiceAndTyping
+    );
     AccessInputViewModel {
         screen_status: s.screen_status.clone(),
         screen_fix: s.screen_fix.clone(),
-        show_microphone: !s.mic_status.is_empty() || !s.mic_fix.is_empty(),
-        input_note: INPUT_DEFERRED_COPY,
+        show_microphone: voice_on
+            && (!s.mic_status.is_empty() || !s.mic_fix.is_empty()),
+        input_note,
     }
 }
 
@@ -138,9 +141,15 @@ pub(crate) fn apply_access_status(s: &mut SettingsState, granted: bool, settings
         s.screen_status = "Screen Recording: off".into();
         s.screen_fix = "System Settings → Privacy & Security → Screen Recording → enable Sherpa, then return and Recheck.".into();
     }
-    // Microphone deferred with voice — hide mic rows until hold-to-talk lands.
-    s.mic_status.clear();
-    s.mic_fix.clear();
+    // Microphone is needed for hold-to-talk when Voice + typing is on.
+    if matches!(s.prefs.input_modality, InputModality::VoiceAndTyping) {
+        s.mic_status = "Needed for hold to talk.".into();
+        s.mic_fix =
+            "Privacy & Security › Microphone › turn on Sherpa when you use hold-to-talk.".into();
+    } else {
+        s.mic_status.clear();
+        s.mic_fix.clear();
+    }
 }
 
 fn refresh_presence(s: &mut SettingsState) {
@@ -682,12 +691,12 @@ fn access_pane(s: &SettingsState, dark: bool) -> El {
 
 fn input_pane(s: &SettingsState, dark: bool) -> El {
     let t = tok::theme(dark);
-    let access = access_input_view_model(s);
     let modality = s.prefs.input_modality;
+    let (talk_help, hold_help) = crate::interactions::input_settings_copy(modality);
+    let voice_on = matches!(modality, InputModality::VoiceAndTyping);
     col()
         .w_full()
         .gap(12.0)
-        .child(meta(access.input_note, t.text_secondary))
         .child(
             row()
                 .w_full()
@@ -699,7 +708,7 @@ fn input_pane(s: &SettingsState, dark: bool) -> El {
                         .gap(2.0)
                         .grow(1.0)
                         .child(text("Talk to Sherpa").font(type_::BODY).color(t.text))
-                        .child(meta("Typing always works.", t.text_secondary)),
+                        .child(meta(talk_help, t.text_secondary)),
                 )
                 .child(
                     row()
@@ -714,6 +723,7 @@ fn input_pane(s: &SettingsState, dark: bool) -> El {
                             |s| {
                                 s.prefs.input_modality = InputModality::VoiceAndTyping;
                                 persist(s);
+                                refresh_access(s);
                             },
                         ))
                         .child(toggle_chip(
@@ -723,6 +733,7 @@ fn input_pane(s: &SettingsState, dark: bool) -> El {
                             |s| {
                                 s.prefs.input_modality = InputModality::TypingOnly;
                                 persist(s);
+                                refresh_access(s);
                             },
                         )),
                 ),
@@ -737,12 +748,9 @@ fn input_pane(s: &SettingsState, dark: bool) -> El {
                         .gap(2.0)
                         .grow(1.0)
                         .child(text("Hold to talk").font(type_::BODY).color(t.text))
-                        .child(meta(
-                            "Stored default. Hold-to-talk wires up in a follow-up.",
-                            t.text_secondary,
-                        )),
+                        .child(meta(hold_help, t.text_secondary)),
                 )
-                .child(
+                .children(voice_on.then(|| {
                     el().px(8.0)
                         .py(4.0)
                         .radius(4.0)
@@ -750,9 +758,9 @@ fn input_pane(s: &SettingsState, dark: bool) -> El {
                         .child(
                             text(s.prefs.push_to_talk_key.as_str())
                                 .font(type_::LABEL)
-                                .color(t.text_secondary),
-                        ),
-                ),
+                                .color(t.text),
+                        )
+                })),
         )
 }
 
@@ -1020,11 +1028,19 @@ pub fn attach(
     // Bind immediately too — on_ready may race tray/portrait presses.
     bridge.bind(window);
     let settings_for_self = settings_handle.clone();
-    let open_window_section = snap_settings;
+    let snap_section = if snap_settings {
+        if args.iter().any(|a| a.eq_ignore_ascii_case("input")) {
+            Some(SettingsSection::Input)
+        } else {
+            Some(SettingsSection::Window)
+        }
+    } else {
+        None
+    };
     settings_handle.update(move |s, _| {
         s.settings_app = Some(settings_for_self);
-        if open_window_section {
-            s.section = SettingsSection::Window;
+        if let Some(section) = snap_section {
+            s.section = section;
         }
     });
     (settings_handle, bridge)
@@ -1089,9 +1105,10 @@ mod tests {
     }
 
     #[test]
-    fn access_copy_is_plain_and_hides_deferred_voice() {
+    fn access_copy_is_plain_and_mic_follows_input_modality() {
         let mut s = sample_settings_state();
-        // Stale mic stub copy must be cleared by the Access refresh path.
+        // Default Voice + typing → mic row for hold-to-talk.
+        assert_eq!(s.prefs.input_modality, InputModality::VoiceAndTyping);
         assert!(!s.mic_status.is_empty());
 
         apply_access_status(&mut s, false, true);
@@ -1114,26 +1131,32 @@ mod tests {
             mismatch.screen_fix
         );
         assert!(
-            !mismatch.show_microphone,
-            "Settings Access must hide Microphone while voice is deferred"
+            mismatch.show_microphone,
+            "Voice + typing shows Microphone for hold-to-talk"
         );
-        assert!(s.mic_status.is_empty());
-        assert!(s.mic_fix.is_empty());
-        assert_eq!(mismatch.input_note, INPUT_DEFERRED_COPY);
+        assert!(!s.mic_status.is_empty());
+        let (voice_note, _) =
+            crate::interactions::input_settings_copy(InputModality::VoiceAndTyping);
+        assert_eq!(mismatch.input_note, voice_note);
         let input = mismatch.input_note.to_ascii_lowercase();
         assert!(!input.contains("stub"), "{input}");
         assert!(!input.contains("give me a hint"), "{input}");
-        assert!(!input.contains("microphone"), "{input}");
+        assert!(!input.contains("follow-up"), "{input}");
 
+        // Typing only clears the mic row and updates Input copy.
+        s.prefs.input_modality = InputModality::TypingOnly;
         apply_access_status(&mut s, false, false);
         let off = access_input_view_model(&s);
         assert_eq!(off.screen_status, "Screen Recording: off");
         assert!(!off.show_microphone);
-        assert_eq!(off.input_note, INPUT_DEFERRED_COPY);
+        assert!(s.mic_status.is_empty());
+        let (typing_note, _) = crate::interactions::input_settings_copy(InputModality::TypingOnly);
+        assert_eq!(off.input_note, typing_note);
 
+        s.prefs.input_modality = InputModality::VoiceAndTyping;
         apply_access_status(&mut s, true, false);
         let on = access_input_view_model(&s);
         assert_eq!(on.screen_status, "Screen Recording: on");
-        assert!(!on.show_microphone);
+        assert!(on.show_microphone);
     }
 }
