@@ -21,6 +21,7 @@ use crate::coach::ControlFlags;
 use crate::prefs::{self, CoachMode};
 use crate::secrets::{self, ApiKeySource};
 use crate::settings::SettingsBridge;
+use crate::store::{self, YourPlace};
 use crate::tray::StatusTray;
 
 pub const PORTRAIT_SIZE: (f32, f32) = (300.0, 640.0);
@@ -61,14 +62,14 @@ pub const PLACE_GOT_IT: &str = "Got it.";
 #[allow(dead_code)]
 pub const PLACEHOLDER_COMMENT: &str = FIRST_RUN_COPY;
 
-const HISTORY_CAP: usize = 12;
-
 /// v1 place inference from editor context — keep simple, never block.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PlaceGuess {
     Inferred(String),
     Unsure,
 }
+
+pub use store::HistoryEntry;
 
 /// True when the window title looks like real work context (file/path), not a bare app name.
 pub fn title_looks_like_work(title: &str) -> bool {
@@ -162,15 +163,6 @@ fn mode_hint(mode: CoachMode) -> &'static str {
     }
 }
 
-/// One turn in the portrait conversation (ask or Sherpa reply).
-/// `context` is optional editor/window wording for that turn — not a task.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct HistoryEntry {
-    pub context: String,
-    pub body: String,
-    pub attention: bool,
-}
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PrivacyStatus {
     Idle,
@@ -226,7 +218,7 @@ pub struct State {
     /// Plain conversation history (newest last).
     pub history: Vec<HistoryEntry>,
     pub mode: CoachMode,
-    /// Quiet correctable "your place" line (mirrors prefs; empty is fine).
+    /// Quiet correctable "your place" line (persisted in SQLite; empty is fine).
     pub place_edit: TextEdit,
     /// Once we asked "What are you working on?" — don't nag.
     pub place_prompted: bool,
@@ -259,18 +251,28 @@ impl State {
         attention: bool,
     ) {
         self.notice = None;
-        self.history.push(HistoryEntry {
+        let entry = HistoryEntry {
             context: context.into(),
             body: body.into(),
             attention,
-        });
-        while self.history.len() > HISTORY_CAP {
+        };
+        self.history.push(entry.clone());
+        while self.history.len() > store::HISTORY_CAP {
             self.history.remove(0);
         }
+        store::append_history(&entry);
     }
 
     pub fn your_place(&self) -> &str {
         self.place_edit.text.trim()
+    }
+
+    fn persist_place(&self) {
+        store::save_your_place(&YourPlace {
+            place: self.your_place().to_string(),
+            user_set: self.place_user_set,
+            prompted: self.place_prompted,
+        });
     }
 
     pub fn set_place_from_user(&mut self, place: impl Into<String>) {
@@ -278,9 +280,10 @@ impl State {
         self.place_edit = TextEdit::new(place);
         self.place_user_set = !self.your_place().is_empty();
         self.place_prompted = true;
+        self.persist_place();
     }
 
-    /// Soft-infer or briefly ask. Session memory only — never writes settings.json.
+    /// Soft-infer or briefly ask. Persists inferred place to SQLite (never blocks).
     pub fn consider_place_from_capture(&mut self, app: &str, window_title: Option<&str>) {
         if self.place_user_set || !self.your_place().is_empty() {
             return;
@@ -288,9 +291,11 @@ impl State {
         match infer_place_from_context(app, window_title) {
             PlaceGuess::Inferred(place) => {
                 self.place_edit = TextEdit::new(place);
+                self.persist_place();
             }
             PlaceGuess::Unsure if !self.place_prompted => {
                 self.place_prompted = true;
+                self.persist_place();
                 // Quiet peer ask — not a setup wizard.
                 if self.notice.is_none() {
                     self.set_notice(PLACE_ASK);
@@ -298,6 +303,15 @@ impl State {
             }
             PlaceGuess::Unsure => {}
         }
+    }
+
+    /// Persist the place line after a direct edit (Return on the field).
+    pub fn commit_place_edit(&mut self) {
+        let trimmed = self.your_place().to_string();
+        self.place_edit = TextEdit::new(trimmed);
+        self.place_user_set = !self.your_place().is_empty();
+        self.place_prompted = true;
+        self.persist_place();
     }
 }
 
@@ -523,7 +537,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         )
         .child(status_pill(s))
         .child(
-            // Quiet correctable your-place line (session memory) — not a task list.
+            // Quiet correctable your-place line (SQLite-backed) — not a task list.
             text_input(&s.place_edit, type_::LABEL)
                 .key("your-place")
                 .single_line()
@@ -534,7 +548,10 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
                 .border(1.0, t.card_border.alpha(0.55))
                 .placeholder(PLACE_PLACEHOLDER, t.text_secondary)
                 .label("Your place")
-                .on_edit(|s: &mut State| &mut s.place_edit),
+                .on_edit(|s: &mut State| &mut s.place_edit)
+                .on_submit(|s: &mut State, _tx| {
+                    s.commit_place_edit();
+                }),
         )
         .child(
             row()
@@ -743,17 +760,17 @@ mod tests {
     }
 
     #[test]
-    fn consider_place_stays_in_memory_not_prefs() {
+    fn consider_place_does_not_pollute_prefs_struct() {
         let mut s = sample_state();
         s.consider_place_from_capture("Zed", Some("auth.rs — sherpa"));
         assert_eq!(s.your_place(), "auth.rs");
-        // Persistence deferred — prefs must not grow a your_place field.
+        // your place lives in SQLite, not the Prefs settings blob.
         let Ok(json) = serde_json::to_string(&prefs::current()) else {
             panic!("prefs json should serialize");
         };
         assert!(
             !json.contains("your_place"),
-            "inferred place must not hit settings.json: {json}"
+            "inferred place must not appear in Prefs: {json}"
         );
     }
 

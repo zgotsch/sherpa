@@ -16,6 +16,7 @@ ureq = { version = "3", features = ["json"] }
 png = "0.18"
 image = { version = "0.25", default-features = false, features = ["png"] }
 libc = "0.2"
+rusqlite = { version = "0.43.0", features = ["bundled"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 # Keep CF/CG on the same 0.9/0.23 pair Rune already pulls (avoids duplicate core-foundation).

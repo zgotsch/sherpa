@@ -67,12 +67,22 @@ mise run verify-headless
 
 Agents: use project skill `.cursor/skills/verify-sherpa/` (feature map + doctor/drive/cleanup).
 For parallel runs set `SHERPA_TEST_MODE=1` plus ephemeral `SHERPA_PI_DURABLE_PORT` / `SHERPA_PI_DURABLE_DATA`.
-`SHERPA_TRAY_ID` / `SHERPA_KEYCHAIN_SERVICE` / `SHERPA_SETTINGS_PATH` apply **only** when `SHERPA_TEST_MODE` is on.
+`SHERPA_TRAY_ID` / `SHERPA_KEYCHAIN_SERVICE` / `SHERPA_STATE_DB` apply **only** when `SHERPA_TEST_MODE` is on.
+
+## App state (SQLite)
+
+All persisted Sherpa state lives in one SQLite DB:
+
+`$HOME/Library/Application Support/com.zgotsch.sherpa/sherpa.db`
+
+Settings, allowlist, conversation history, and **your place**. A legacy
+`settings.json` in that folder is imported once, then deleted. Under
+`SHERPA_TEST_MODE`, the DB is a temp path (or `SHERPA_STATE_DB` when set).
 
 ## Allowlist (bundle IDs)
 
 The capture allowlist defaults to six editors and is **editable in Settings → Apps**
-(persisted under Application Support). Every capture path
+(persisted in the SQLite state DB). Every capture path
 (`MacCaptureBackend::capture_frame`, coach outbound turn, smoke fake) calls
 `is_allowed` / refuses `NotAllowlisted` before imaging. Always-on-top lives under
 Settings → Window (not on the portrait).

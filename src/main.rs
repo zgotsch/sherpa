@@ -16,6 +16,7 @@ mod secrets;
 mod settings;
 mod smoke_fake;
 mod speech;
+mod store;
 mod test_mode;
 mod tray;
 mod ui;
@@ -78,6 +79,13 @@ fn main() {
     // Local dogfood: load gitignored `.env` (never logged). Keychain still preferred.
     secrets::load_dotenv();
     let prefs = prefs::init();
+    let saved_place = store::load_your_place();
+    let saved_history = store::load_history();
+    let first_run_notice = if saved_history.is_empty() {
+        Some(ui::FIRST_RUN_COPY.to_string())
+    } else {
+        None
+    };
 
     let window: Arc<Mutex<Option<WindowHandle>>> = Arc::new(Mutex::new(None));
     let window_for_ready = Arc::clone(&window);
@@ -103,12 +111,12 @@ fn main() {
         paused: false,
         always_on_top,
         privacy: PrivacyStatus::Idle,
-        notice: Some(ui::FIRST_RUN_COPY.to_string()),
-        history: Vec::new(),
+        notice: first_run_notice,
+        history: saved_history,
         mode: coach_mode,
-        place_edit: rune::TextEdit::new(""),
-        place_prompted: false,
-        place_user_set: false,
+        place_edit: rune::TextEdit::new(saved_place.place.clone()),
+        place_prompted: saved_place.prompted,
+        place_user_set: saved_place.user_set,
         ask_open: false,
         ask_draft: rune::TextEdit::new(""),
         api_key_present,
