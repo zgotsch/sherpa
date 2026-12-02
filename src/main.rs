@@ -8,6 +8,8 @@ mod cadence;
 mod capture;
 mod coach;
 mod editor_bridge;
+#[cfg(target_os = "macos")]
+mod editor_ax;
 mod harness;
 mod interactions;
 mod openai;

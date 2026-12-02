@@ -83,10 +83,11 @@ function Portrait({ mode = 'default' }: { mode?: Mode }) {
                 <p className="p-body" data-story="4">{R2_LATEST.text}</p>
                 <div className="p-acts" data-story="5">
                   <button className="p-act">Show line<Kbd k="↵" /></button>
+                  {mode === 'show' && <button className="p-act">Back to Ln 13</button>}
                   <button className="p-act">Dismiss<Kbd k="esc" /></button>
                 </div>
                 {mode === 'show' && (
-                  <p className="p-jumped" data-story="5">Editor control not connected yet</p>
+                  <p className="p-jumped" data-story="5">Cursor moved to line 8 (was line 13)</p>
                 )}
               </>
             )}
@@ -187,10 +188,11 @@ const Apps = () => (
   </Pane>
 )
 const Access = () => (
-  // Approved content height ~230 with Microphone tip inside the gated window.
-  <Pane on="Access" h={230}>
+  // Accessibility added with Show line (hands/ears PR1); amber when off.
+  <Pane on="Access" h={280}>
     <Row label="OpenAI API key" help="Saved to Keychain. Never logged." story="1"><span className="g-mono">sk-…3f9a</span><button className="p-act">Replace</button><button className="p-act">Clear</button></Row>
     <Row label="Screen Recording" story="1,2"><span className="g-ok">{ic(Check, 12)}Allowed</span><button className="p-act">Recheck</button></Row>
+    <Row label="Accessibility" help="Needed for Show line." story="5"><span className="g-ok">{ic(Check, 12)}Allowed</span><button className="p-act">Open System Settings</button><button className="p-act">Recheck</button></Row>
     <Row label="Microphone" help="Needed for hold to talk." story="1,3"><span className="g-warn"><Mark k="permission" />Not allowed</span><button className="p-act">Open System Settings</button></Row>
     <p className="g-tip" data-story="1">Privacy &amp; Security › Microphone › turn on Sherpa</p>
   </Pane>

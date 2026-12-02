@@ -246,6 +246,17 @@ pub fn may_send_heard_as_ask(release: &ListenRelease) -> bool {
     }
 }
 
+/// True when Show line should be offered (never a silent no-op).
+pub fn open_has_line(open: Option<&OpenCard>) -> bool {
+    matches!(
+        open,
+        Some(OpenCard::Comment {
+            line_ref: Some(_),
+            ..
+        }) | Some(OpenCard::EditRequest { .. })
+    )
+}
+
 pub fn show_line(
     state: &mut InteractionState,
     bridge: &dyn editor_bridge::EditorBridge,
@@ -256,6 +267,7 @@ pub fn show_line(
             ..
         }) => (f.clone(), *l),
         Some(OpenCard::EditRequest { proposal, .. }) => (proposal.file.clone(), proposal.line),
+        // No line attached — hide/disable path; never fabricate success.
         _ => return None,
     };
     match bridge.jump_to_line(&file, line) {
@@ -392,7 +404,7 @@ pub fn shortcut_action(
             }
         }
         Some(OpenCard::Comment { .. }) => {
-            if enter && !cmd {
+            if enter && !cmd && open_has_line(open) {
                 ShortcutAction::ShowLine
             } else if escape {
                 ShortcutAction::DismissOrDecline
@@ -542,6 +554,34 @@ mod tests {
     }
 
     #[test]
+    fn show_line_without_line_ref_is_none_not_success() {
+        let bridge = RecordingEditorBridge::new(13);
+        let mut state = InteractionState::from_history_tail(
+            "No file pointer on this comment.",
+            true,
+            SpeakTag::Mistake,
+        );
+        assert!(
+            matches!(
+                state.open,
+                Some(OpenCard::Comment {
+                    line_ref: None,
+                    ..
+                })
+            ),
+            "fixture must lack a line ref"
+        );
+        assert!(!open_has_line(state.open.as_ref()));
+        assert!(show_line(&mut state, &bridge).is_none());
+        assert!(state.jump_back.is_none());
+        assert!(state.jump_notice.is_none());
+        assert_eq!(
+            shortcut_action(true, false, false, state.open.as_ref()),
+            ShortcutAction::None
+        );
+    }
+
+    #[test]
     fn recording_show_line_and_back_use_real_prior_line() {
         let bridge = RecordingEditorBridge::new(13);
         let mut state = InteractionState::from_history_tail(
@@ -549,15 +589,37 @@ mod tests {
             true,
             SpeakTag::Mistake,
         );
+        assert!(open_has_line(state.open.as_ref()));
         let Some(notice) = show_line(&mut state, &bridge) else {
             panic!("jump");
         };
         assert!(notice.contains("moved to line 8"));
         assert!(notice.contains("was line 13"));
+        assert_eq!(
+            state.jump_back.as_ref().and_then(|j| j.was_line),
+            Some(13)
+        );
         let Some(back) = back_from_jump(&mut state, &bridge) else {
             panic!("back");
         };
         assert!(back.contains("13"));
+        assert!(
+            bridge
+                .jumps
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .iter()
+                .any(|j| j.line == 8)
+        );
+        assert!(
+            bridge
+                .jumps
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .iter()
+                .any(|j| j.line == 13),
+            "Back must re-jump to the prior line"
+        );
     }
 
     #[test]

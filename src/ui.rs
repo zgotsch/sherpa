@@ -471,6 +471,10 @@ fn sync_privacy_from_toggles(s: &mut State) {
 }
 
 pub(crate) fn action_show_line(s: &mut State) {
+    if !interactions::open_has_line(s.ix.open.as_ref()) {
+        // Hidden/disabled path — never a silent success.
+        return;
+    }
     let ring_reshown = if let Some(ring) = s.ix.last_ring
         && let Some(overlay) = s.attention.as_ref()
     {
@@ -480,14 +484,21 @@ pub(crate) fn action_show_line(s: &mut State) {
         false
     };
     if let Some(notice) = interactions::show_line(&mut s.ix, editor_bridge::bridge()) {
-        // Ring re-show is real; cursor jump may honestly report not connected.
-        let notice = if ring_reshown
-            && notice == editor_bridge::EDITOR_NOT_CONNECTED
-        {
-            format!("Ring shown. {notice}")
+        let notice = if ring_reshown {
+            if notice.to_ascii_lowercase().contains("moved to line") {
+                format!("Ring shown and cursor moved{}", notice.trim_start_matches("Cursor moved"))
+            } else if editor_bridge::notice_needs_accessibility(&notice)
+                || notice == editor_bridge::EDITOR_NOT_CONNECTED
+            {
+                format!("Ring shown. {notice}")
+            } else {
+                notice
+            }
         } else {
             notice
         };
+        // Keep jump_notice on the card in sync with what we surface.
+        s.ix.jump_notice = Some(notice.clone());
         s.set_notice(notice);
     }
 }
@@ -1140,9 +1151,17 @@ fn open_card_panel(s: &State, card: &OpenCard, dark: bool) -> El {
             }
 
             // Mock `.p-acts` pulls left so action text lines up with the body.
-            let mut acts = row().w_full().gap(4.0).center_y().ml(-6.0).child(
-                action_chip_with_key("Show line", Some("↵"), dark, false, action_show_line),
-            );
+            // Show line is hidden when the comment has no line attached (never a no-op).
+            let mut acts = row().w_full().gap(4.0).center_y().ml(-6.0);
+            if interactions::open_has_line(Some(card)) {
+                acts = acts.child(action_chip_with_key(
+                    "Show line",
+                    Some("↵"),
+                    dark,
+                    false,
+                    action_show_line,
+                ));
+            }
             if s.ix.jump_back.as_ref().and_then(|j| j.was_line).is_some() {
                 let back_n = s
                     .ix
@@ -1171,7 +1190,12 @@ fn open_card_panel(s: &State, card: &OpenCard, dark: bool) -> El {
             ));
             open_col = open_col.child(acts);
             if let Some(notice) = s.ix.jump_notice.as_deref() {
-                open_col = open_col.child(muted_line(notice, t.t3));
+                let color = if editor_bridge::notice_needs_accessibility(notice) {
+                    t.you
+                } else {
+                    t.t3
+                };
+                open_col = open_col.child(muted_line(notice, color));
             }
         }
         OpenCard::EditRequest {
@@ -1247,6 +1271,14 @@ fn open_card_panel(s: &State, card: &OpenCard, dark: bool) -> El {
                                 .child(text("Show line").font(ty::META).color(t.t2)),
                         ),
                 );
+            if let Some(notice) = s.ix.jump_notice.as_deref() {
+                let color = if editor_bridge::notice_needs_accessibility(notice) {
+                    t.you
+                } else {
+                    t.t3
+                };
+                open_col = open_col.child(muted_line(notice, color));
+            }
             if let Some(note) = allow_note.as_deref() {
                 open_col = open_col.child(muted_line(note, t.t3));
             }
@@ -1497,7 +1529,7 @@ pub fn scene_edit_request(s: &mut State) {
     });
 }
 
-/// Headless `--scene show-line` still: Mistake card + “2 earlier” + editor honesty notice.
+/// Headless `--scene show-line` still: Mistake card after a successful jump + Back.
 pub fn scene_show_line(s: &mut State) {
     s.privacy = PrivacyStatus::Watching;
     s.last_frontmost = Some("Zed".into());
@@ -1543,11 +1575,13 @@ pub fn scene_show_line(s: &mut State) {
         SpeakTag::Mistake,
     );
     scene_attach_mistake_ref(&mut s.ix);
-    let _ = interactions::show_line(&mut s.ix, editor_bridge::bridge());
-    // Honesty lives on jump_notice under the card actions (not a duplicate slab).
-    if s.ix.jump_notice.is_none() {
-        s.ix.jump_notice = Some(editor_bridge::EDITOR_NOT_CONNECTED.into());
-    }
+    // Headless stills present the connected success UI (live AX needs a focused editor).
+    s.ix.jump_back = Some(editor_bridge::JumpResult {
+        file: "day07.ml".into(),
+        line: 8,
+        was_line: Some(13),
+    });
+    s.ix.jump_notice = Some("Cursor moved to line 8 (was line 13)".into());
     s.notice = None;
 }
 

@@ -1,9 +1,8 @@
 //! Editor integration seam for Show line jumps and write-with-permission applies.
 //!
-//! Production uses [`StubEditorBridge`], which does **not** move the caret or write the
-//! buffer. Callers must surface honest notices (`Editor control not connected yet`) and
-//! must never claim “Applied” / “cursor moved” unless a future real backend returns
-//! `applied: true` / a real prior line.
+//! Production jumps go through the macOS Accessibility (AX) seam (`editor_ax`).
+//! Apply / Undo stay stubbed until the Apply PR — callers must never claim a
+//! buffer write when `applied` is false.
 
 use std::sync::{Mutex, OnceLock};
 
@@ -117,6 +116,42 @@ impl EditorBridge for StubEditorBridge {
     }
 }
 
+/// Production bridge: real AX jumps; Apply still stubbed (hands/ears PR2).
+#[derive(Debug, Default)]
+pub struct LiveEditorBridge {
+    apply: StubEditorBridge,
+}
+
+impl LiveEditorBridge {
+    pub fn new() -> Self {
+        Self {
+            apply: StubEditorBridge::new(),
+        }
+    }
+}
+
+impl EditorBridge for LiveEditorBridge {
+    fn jump_to_line(&self, file: &str, line: u32) -> Result<JumpResult, String> {
+        #[cfg(target_os = "macos")]
+        {
+            crate::editor_ax::jump_to_line(file, line)
+        }
+        #[cfg(not(target_os = "macos"))]
+        {
+            let _ = (file, line);
+            Err(EDITOR_NOT_CONNECTED.into())
+        }
+    }
+
+    fn apply_edit(&self, proposal: &EditProposal) -> Result<ApplyResult, String> {
+        self.apply.apply_edit(proposal)
+    }
+
+    fn undo_last_apply(&self) -> Result<(), String> {
+        self.apply.undo_last_apply()
+    }
+}
+
 /// Test-only bridge that actually records jumps/applies so Undo / Back can be verified.
 #[cfg(test)]
 #[derive(Debug, Default)]
@@ -178,11 +213,24 @@ impl EditorBridge for RecordingEditorBridge {
     }
 }
 
-static BRIDGE: OnceLock<StubEditorBridge> = OnceLock::new();
+static BRIDGE: OnceLock<LiveEditorBridge> = OnceLock::new();
 
-/// Process-wide editor bridge (honest stub until a real AX backend is installed).
-pub fn bridge() -> &'static StubEditorBridge {
-    BRIDGE.get_or_init(StubEditorBridge::new)
+/// Process-wide editor bridge (AX jumps; Apply stubbed until PR2).
+pub fn bridge() -> &'static LiveEditorBridge {
+    BRIDGE.get_or_init(LiveEditorBridge::new)
+}
+
+/// Whether a notice means the person must grant Accessibility (amber UI).
+pub fn notice_needs_accessibility(notice: &str) -> bool {
+    #[cfg(target_os = "macos")]
+    {
+        notice == crate::editor_ax::NEEDS_ACCESSIBILITY
+            || notice.to_ascii_lowercase().contains("needs accessibility")
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        notice.to_ascii_lowercase().contains("needs accessibility")
+    }
 }
 
 /// Parse `file:line` refs like `day07.ml:8` from free text.
@@ -281,5 +329,22 @@ mod tests {
         assert!(applied.applied);
         assert!(b.undo_last_apply().is_ok());
         assert!(b.undo_last_apply().is_err());
+    }
+
+    #[test]
+    fn live_apply_still_stubbed() {
+        let b = LiveEditorBridge::new();
+        let proposal = EditProposal {
+            file: "day07.ml".into(),
+            line: 8,
+            rationale: "fix".into(),
+            scope: "edits line 8 only".into(),
+            before: "b1".into(),
+            after: "compare".into(),
+        };
+        let Ok(result) = b.apply_edit(&proposal) else {
+            panic!("apply");
+        };
+        assert!(!result.applied);
     }
 }
