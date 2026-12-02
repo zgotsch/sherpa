@@ -118,7 +118,7 @@ if applied_mock.exists():
     Image.fromarray(notice).save(out / "applied-extra-notice.png")
     print("wrote applied-extra-notice.png")
 
-    # 8) 22pt blank at y≈190–212 — card_divider / card_pack require_ink must reject.
+    # 9) 22pt blank at y≈190–212 — card_divider / card_pack require_ink must reject.
     shifted = np.asarray(Image.open(applied_mock).convert("RGB")).copy()
     H = shifted.shape[0]
     shift_px = 22 * 2

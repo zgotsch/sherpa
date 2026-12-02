@@ -136,7 +136,7 @@ mod tests {
     #[test]
     fn parse_edit_proposal() {
         let raw = r#"{"comment":"Return compare so sort gets an int.","attention":null,"edit":{"file":"day07.ml","line":8,"rationale":"List.sort needs an int.","scope":"edits line 8 only","before":"if s1 <> s2 then b1","after":"if s1 <> s2 then compare s1 s2"}}"#;
-        let reply = parse_coach_reply(raw);
+        let reply = parse_sherpa_reply(raw);
         let Some(edit) = reply.edit else {
             panic!("expected edit");
         };
