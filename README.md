@@ -66,6 +66,7 @@ mise run verify-headless
 ```
 
 Agents: use project skill `.cursor/skills/verify-sherpa/` (feature map + doctor/drive/cleanup).
+Use `sherpa-ui-copy` for any user-visible interface string.
 For parallel runs set `SHERPA_TEST_MODE=1` plus ephemeral `SHERPA_PI_DURABLE_PORT` / `SHERPA_PI_DURABLE_DATA`.
 `SHERPA_TRAY_ID` / `SHERPA_KEYCHAIN_SERVICE` / `SHERPA_STATE_DB` apply **only** when `SHERPA_TEST_MODE` is on.
 
