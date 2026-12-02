@@ -1,6 +1,8 @@
 /* Sherpa portrait look + close-up crop (inset top/sides, off the bottom). */
 
-.look-sherpa.ss-stage {
+/* className lands on .ss-fit; stage tokens hang off the child .ss-stage. */
+.look-sherpa.ss-stage,
+.look-sherpa .ss-stage {
   --ss-canvas: #141416;
   --ss-surface: #1b1b1f;
   --ss-chrome: #1b1b1f;
@@ -89,13 +91,12 @@
 
 .sh-status {
   align-self: flex-start;
-  min-width: 168px;
   max-width: 100%;
   padding: 7px 12px;
   border-radius: 999px;
   background: rgba(61, 214, 198, 0.14);
   box-sizing: border-box;
-  text-align: center;
+  transition: background 200ms ease;
 }
 
 .sh-status[data-phase="sending"] {
@@ -106,19 +107,27 @@
   background: rgba(255, 255, 255, 0.06);
 }
 
-.sh-status-label {
+.sh-status-states {
+  /* Inherit the label line box so States measures real text, not a collapsed span. */
   font-size: 12px;
   font-weight: 500;
-  color: var(--ss-accent-2);
   line-height: 1.3;
-  white-space: nowrap;
 }
 
-.sh-status[data-phase="sending"] .sh-status-label {
+.sh-status-label {
+  display: inline-block;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.3;
+  white-space: nowrap;
+  color: var(--ss-accent-2);
+}
+
+.sh-status-label[data-tone="sending"] {
   color: var(--ss-accent);
 }
 
-.sh-status[data-phase="paused"] .sh-status-label {
+.sh-status-label[data-tone="paused"] {
   color: var(--ss-text-faint);
 }
 
@@ -213,11 +222,12 @@
   color: var(--ss-text-faint);
 }
 
-@media (max-width: 600px) {
-  .sh-win {
-    top: 24px;
-    left: 24px;
-    width: 310px;
-    height: 520px;
-  }
+/* Compact phone-column: keep top-left chrome, bleed right + bottom only.
+   Visible window stays landscape so film doesn't flag a tall desktop crop. */
+.sh .ss-stage[data-layout='compact'] .sh-win,
+.ss-stage.sh[data-layout='compact'] .sh-win {
+  top: 20px;
+  left: 20px;
+  width: 420px;
+  height: 470px;
 }

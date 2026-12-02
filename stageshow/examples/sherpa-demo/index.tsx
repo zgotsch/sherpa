@@ -1,10 +1,12 @@
-import { Bar, Collapse, Stage, Stream, Text, Window, type Act } from '../../kit'
+import { Bar, Collapse, Roll, Stage, States, Stream, Text, Window, type Act } from '../../kit'
 import './sherpa.css'
 
 // Sherpa portrait companion: Comment now force-speaks a Lead note.
 // Gold: ai-chat (stream + Window) + close-up framing (chrome in, off the bottom).
 // Beats: Watching → click Comment now → Sending → Lead streams → Pause → unpause.
 // One Pause control only. Titlebar matches the app's fixed 38px caption band.
+// Status uses States so the pill keeps the longest label's footprint (no
+// width snap on Pause). Meta uses Roll fade so the line never hard-swaps.
 
 const LEAD =
   "That error path swallows the Result — surface it at the call site before the next retry."
@@ -21,9 +23,10 @@ type S = {
 const initial: S = { phase: 'watching', words: 0, paused: false, pressed: null }
 const poster: S = { phase: 'lead', words: WORDS, paused: false, pressed: null }
 
-const REST = { x: 420, y: 168 }
+const REST = { wide: { x: 420, y: 168 }, compact: { x: 280, y: 200 } }
 
 async function script(a: Act<S>) {
+  const rest = REST[a.layout === 'compact' ? 'compact' : 'wide']
   await a.wait(700)
   a.mark('comment')
   // Aim past the label so the cursor doesn't cover the word.
@@ -49,14 +52,18 @@ async function script(a: Act<S>) {
   a.put({ pressed: 'pause', paused: false })
   await a.wait(160)
   a.put({ pressed: null })
-  await a.move(REST)
+  await a.move(rest)
   await a.wait(500)
 }
 
-function statusLabel(s: S) {
-  if (s.paused) return 'Paused'
-  if (s.phase === 'sending') return 'Sending · Zed Preview'
-  return 'Watching Zed Preview'
+function statusKey(s: S): 'watching' | 'sending' | 'paused' {
+  if (s.paused) return 'paused'
+  if (s.phase === 'sending') return 'sending'
+  return 'watching'
+}
+
+function metaLabel(s: S) {
+  return s.paused ? 'Paused · no capture or speech' : 'Allowlisted editor focused · capture armed'
 }
 
 export default function SherpaDemo() {
@@ -64,7 +71,7 @@ export default function SherpaDemo() {
     <Stage
       width={640}
       height={360}
-      compact={{ below: 600, width: 358, height: 420 }}
+      compact={{ below: 600, width: 358, height: 320 }}
       theme="dark"
       fidelity="standard"
       initial={initial}
@@ -81,8 +88,17 @@ export default function SherpaDemo() {
               <Text className="sh-sub">Allowlisted editors only</Text>
             </div>
 
-            <div className="sh-status" data-phase={s.paused ? 'paused' : s.phase} data-snap>
-              <Text className="sh-status-label">{statusLabel(s)}</Text>
+            <div className="sh-status" data-phase={statusKey(s)}>
+              <States
+                className="sh-status-states"
+                value={statusKey(s)}
+                align="center"
+                states={{
+                  watching: <span className="sh-status-label" data-tone="watching">Watching Zed Preview</span>,
+                  sending: <span className="sh-status-label" data-tone="sending">Sending · Zed Preview</span>,
+                  paused: <span className="sh-status-label" data-tone="paused">Paused</span>,
+                }}
+              />
             </div>
 
             <div className="sh-actions">
@@ -125,9 +141,9 @@ export default function SherpaDemo() {
 
             <div className="sh-meta">
               <Bar w={132} h={7} r={3.5} tone={1} />
-              <Text className="sh-meta-line">
-                {s.paused ? 'Paused · no capture or speech' : 'Allowlisted editor focused · capture armed'}
-              </Text>
+              <span className="sh-meta-line">
+                <Roll variant="fade">{metaLabel(s)}</Roll>
+              </span>
               <Bar w={168} h={7} r={3.5} tone={1} />
               <Bar w={110} h={7} r={3.5} tone={1} />
             </div>
