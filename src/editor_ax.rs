@@ -745,6 +745,7 @@ pub fn undo_last_apply(pid: i32) -> Result<(), String> {
 }
 
 #[cfg(test)]
+#[allow(clippy::expect_used, clippy::unwrap_used)]
 mod tests {
     use super::*;
 
