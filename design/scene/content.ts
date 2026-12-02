@@ -51,8 +51,8 @@ export const SETTINGS = {
   replies: {
     modes: ['Explain as we go', 'Just the answer'],
     modeHelp: {
-      'Explain as we go': 'On unfamiliar ground, explain context as you go.',
-      'Just the answer': 'Terse answers.',
+      'Explain as we go': "Explain as we go adds context when you're in unfamiliar code.",
+      'Just the answer': 'Just the answer stays brief.',
     },
     speak: ['When I ask', 'When I seem stuck', 'When I make a mistake'],
   },
@@ -80,8 +80,8 @@ export const R2_HISTORY: Entry[] = [
 export const R2_LATEST = R2_HISTORY[R2_HISTORY.length - 1]
 export const R2_LADDER = ['Only when I ask', 'Also when I seem stuck', 'Also when I make a mistake']
 export const R2_MODE_HELP = {
-  'Explain as we go': 'On unfamiliar ground, explain context as you go.',
-  'Just the answer': 'Terse answers.',
+  'Explain as we go': "Explain as we go adds context when you're in unfamiliar code.",
+  'Just the answer': 'Just the answer stays brief.',
 }
 export const R2_STATUS = [
   { key: 'idle', label: 'Idle', hint: 'No editor in front' },

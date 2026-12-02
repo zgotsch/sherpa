@@ -174,7 +174,7 @@ const Replies = () => (
   <Pane on="Replies" h={250}>
     <Row
       label="Mode"
-      help="Explain as we go: on unfamiliar ground, explain context as you go. Just the answer: terse."
+      help="Explain as we go adds context when you're in unfamiliar code. Just the answer stays brief."
       story="11"
     >
       <Seg items={['Explain as we go', 'Just the answer']} on={0} />
