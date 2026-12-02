@@ -5,9 +5,9 @@
 //! verification run does not share the user's tray id, Keychain service, or
 //! sidecar SQLite with a live dogfood instance.
 //!
-//! `SHERPA_TRAY_ID` / `SHERPA_KEYCHAIN_SERVICE` / `SHERPA_SETTINGS_PATH` are
+//! `SHERPA_TRAY_ID` / `SHERPA_KEYCHAIN_SERVICE` / `SHERPA_STATE_DB` are
 //! ignored unless test mode is on, so a stray env cannot spoof production
-//! identities or redirect prefs.
+//! identities or redirect the app state DB.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -121,5 +121,17 @@ mod tests {
             crate::secrets::KEYCHAIN_SERVICE
         );
         assert_eq!(crate::tray::resolved_tray_id(), "com.zgotsch.sherpa");
+        // Path policy: SHERPA_STATE_DB must not redirect production.
+        let home = std::path::PathBuf::from("/tmp/sherpa-home-fixture");
+        let prod = crate::store::resolve_state_db_path(
+            false,
+            Some("/tmp/evil-state.db"),
+            1,
+            &home,
+        );
+        assert_eq!(
+            prod,
+            home.join("Library/Application Support/com.zgotsch.sherpa/sherpa.db")
+        );
     }
 }

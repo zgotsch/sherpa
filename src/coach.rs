@@ -275,6 +275,8 @@ fn run_loop(
             continue;
         };
 
+        // Privacy gate reads the live allowlist from the SQLite state store.
+        crate::store::refresh_live_allowlist_from_store();
         let Some(allowed) = is_allowed(&front.bundle_id) else {
             cadence.reset_focus();
             last_raised_bundle = None;
