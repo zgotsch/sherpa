@@ -7,7 +7,9 @@ mod attention;
 mod cadence;
 mod capture;
 mod coach;
+mod editor_bridge;
 mod harness;
+mod interactions;
 mod openai;
 mod overlay;
 mod portrait;
@@ -23,13 +25,60 @@ mod ui;
 
 use std::sync::{Arc, Mutex};
 
-use rune::{App, AppSpec, Titlebar, WindowHandle, WindowOptions};
+use rune::{
+    App, AppSpec, Key, KeyEvent, Modifier, Titlebar, Tx, WindowHandle, WindowOptions,
+};
 
 use crate::coach::ControlFlags;
+use crate::interactions::ShortcutAction;
 use crate::overlay::AttentionOverlay;
 use crate::settings::SettingsBridge;
 use crate::tray::StatusTray;
 use crate::ui::{PrivacyStatus, State, view};
+
+fn on_portrait_key(s: &mut State, ev: &KeyEvent, _tx: &mut Tx) -> bool {
+    // Hold-to-talk: Right Option press/release (gated by Input modality).
+    if let Key::Modifier {
+        modifier: Modifier::AltRight,
+        pressed,
+    } = &ev.key
+    {
+        let modality = prefs::current().input_modality;
+        if *pressed {
+            if interactions::set_listening(&mut s.ix, modality, true) {
+                interactions::mock_hear_progress(&mut s.ix, 12);
+                return true;
+            }
+            return false;
+        }
+        if let Some(heard) = interactions::finish_listening(&mut s.ix) {
+            s.ask_draft = rune::TextEdit::new(heard);
+            ui::queue_ask(s);
+            return true;
+        }
+        let _ = interactions::set_listening(&mut s.ix, modality, false);
+        return true;
+    }
+
+    let enter = matches!(ev.key, Key::Enter);
+    let escape = matches!(ev.key, Key::Escape);
+    let cmd = ev.mods.cmd;
+    match interactions::shortcut_action(enter, escape, cmd, s.ix.open.as_ref()) {
+        ShortcutAction::ShowLine => {
+            ui::action_show_line(s);
+            true
+        }
+        ShortcutAction::DismissOrDecline => {
+            ui::action_dismiss_or_decline(s);
+            true
+        }
+        ShortcutAction::Allow => {
+            ui::action_allow_edit(s);
+            true
+        }
+        ShortcutAction::None => false,
+    }
+}
 
 fn placeholder_state() -> State {
     State {
@@ -47,6 +96,8 @@ fn placeholder_state() -> State {
         api_key_present: false,
         api_key_source: None,
         last_frontmost: None,
+        ix: interactions::InteractionState::default(),
+        attention: None,
         window: Arc::new(Mutex::new(None)),
         flags: Arc::new(ControlFlags::default()),
         tray: StatusTray::new(),
@@ -102,33 +153,53 @@ fn main() {
     let coach_mode = prefs.coach_mode;
     let color_scheme = prefs.appearance.color_scheme();
 
-    let mut app = App::new(AppSpec::new(
-        "Sherpa",
-        ui::PORTRAIT_SIZE,
-        placeholder_state,
-        view,
-    ))
-    .init(move || State {
-        paused: false,
-        always_on_top,
-        privacy: PrivacyStatus::Idle,
-        notice: first_run_notice,
-        history: saved_history,
-        history_expanded: false,
-        mode: coach_mode,
-        place_edit: rune::TextEdit::new(saved_place.place.clone()),
-        place_prompted: saved_place.prompted,
-        place_user_set: saved_place.user_set,
-        ask_draft: rune::TextEdit::new(""),
-        api_key_present,
-        api_key_source,
-        last_frontmost: None,
-        window: window_for_init,
-        flags: flags_for_init,
-        tray: tray_for_init,
-        // Replaced after settings::attach binds the real bridge into state.
-        settings: SettingsBridge::new(),
+    let mut app = App::new(AppSpec {
+        on_key: Some(on_portrait_key),
+        ..AppSpec::new("Sherpa", ui::PORTRAIT_SIZE, placeholder_state, view)
     })
+    .init(move || {
+        let mut ix = interactions::InteractionState::default();
+        if let Some(last) = saved_history.last()
+            && !last.body.starts_with("You asked:")
+            && !last.body.starts_with("You said:")
+        {
+            let tag = if last.attention {
+                interactions::SpeakTag::Mistake
+            } else {
+                interactions::SpeakTag::Answer
+            };
+            ix = interactions::InteractionState::from_history_tail(
+                &last.body,
+                last.attention,
+                tag,
+            );
+        }
+        State {
+            paused: false,
+            always_on_top,
+            privacy: PrivacyStatus::Idle,
+            notice: first_run_notice,
+            history: saved_history,
+            history_expanded: false,
+            mode: coach_mode,
+            place_edit: rune::TextEdit::new(saved_place.place.clone()),
+            place_prompted: saved_place.prompted,
+            place_user_set: saved_place.user_set,
+            ask_draft: rune::TextEdit::new(""),
+            api_key_present,
+            api_key_source,
+            last_frontmost: None,
+            ix,
+            attention: None,
+            window: window_for_init,
+            flags: flags_for_init,
+            tray: tray_for_init,
+            // Replaced after settings::attach binds the real bridge into state.
+            settings: SettingsBridge::new(),
+        }
+    })
+    // Right ⌥ press/release reaches on_key for hold-to-talk.
+    .modifier_keys()
     .color_scheme(color_scheme)
     .window_options(WindowOptions {
         always_on_top,
@@ -170,6 +241,10 @@ fn main() {
     });
 
     let attention = AttentionOverlay::attach(&mut app);
+    let attention_for_state = attention.clone();
+    app.handle().update(move |s, _| {
+        s.attention = Some(attention_for_state);
+    });
     let app_handle = app.handle();
     tray::attach(
         Arc::clone(&status_tray),

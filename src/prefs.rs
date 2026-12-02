@@ -179,7 +179,7 @@ pub struct Prefs {
     pub always_on_top: bool,
     pub window_position: WindowPosition,
     pub input_modality: InputModality,
-    /// Stub until voice lands — display only.
+    /// Hold-to-talk binding (default Right Option). Voice + typing enables it.
     pub push_to_talk_key: String,
     /// Dark / Light / System — drives portrait + Settings chrome.
     pub appearance: Appearance,

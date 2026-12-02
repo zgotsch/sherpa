@@ -509,7 +509,11 @@ fn run_loop(
                 if let Some(reply) = reply.as_ref()
                     && let (Some(region), Some(bounds)) = (reply.attention, frame.window_bounds)
                 {
-                    attention.highlight(region.on_window(bounds));
+                    let ring = region.on_window(bounds);
+                    attention.highlight(ring);
+                    handle.update(move |s, _| {
+                        s.ix.last_ring = Some(ring);
+                    });
                 }
 
                 match decision {
