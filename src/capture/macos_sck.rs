@@ -89,6 +89,9 @@ fn stream_config_for_filter(filter: &SCContentFilter) -> Retained<SCStreamConfig
         config.setIgnoreShadowsSingleWindow(true);
         config.setScalesToFit(false);
         config.setPixelFormat(PIXEL_FORMAT_BGRA);
+        // Screen image only — never request system-audio / mic TCC.
+        config.setCapturesAudio(false);
+        config.setCaptureMicrophone(false);
     }
 
     let info = unsafe { SCShareableContent::infoForFilter(filter) };

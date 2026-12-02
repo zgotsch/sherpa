@@ -49,6 +49,15 @@ fn main() {
     if args.iter().any(|a| a == "--smoke-fake") {
         std::process::exit(smoke_fake::run());
     }
+    // Headless TCC preflight for packaging / dogfood checks (no UI, no prompt).
+    if args.iter().any(|a| a == "--check-screen-permission") {
+        let granted = capture::screen_recording_granted();
+        println!(
+            "screen_recording_granted={}",
+            if granted { "true" } else { "false" }
+        );
+        std::process::exit(if granted { 0 } else { 1 });
+    }
 
     // Local dogfood: load gitignored `.env` (never logged). Keychain still preferred.
     secrets::load_dotenv();
