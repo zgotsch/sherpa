@@ -273,11 +273,18 @@ pub fn show_line(
     };
     match bridge.jump_to_line(&file, line, ctx) {
         Ok(jump) => {
-            let notice = match jump.was_line {
-                Some(was) => {
-                    format!("Cursor moved to line {line} (was line {was})")
+            let notice = if jump.scrolled {
+                match jump.was_line {
+                    Some(was) => {
+                        format!("Cursor moved to line {line} (was line {was})")
+                    }
+                    None => format!("Cursor moved to line {line}"),
                 }
-                None => format!("Cursor moved to line {line}"),
+            } else {
+                // Caret moved, but don't claim the line is on screen.
+                format!(
+                    "Moved the caret to line {line}, but couldn't scroll it into view."
+                )
             };
             state.jump_back = Some(jump);
             state.jump_notice = Some(notice.clone());
@@ -609,6 +616,55 @@ mod tests {
                 .unwrap_or_else(|e| e.into_inner())
                 .is_empty()
         );
+    }
+
+    #[test]
+    fn show_line_ml_vs_mli_open_buffer_never_claims_moved() {
+        // AXDocument names .mli while the comment asks for .ml — must not jump.
+        let bridge = RecordingEditorBridge::new(13)
+            .with_open_file("file:///Users/z/proj/day07.mli");
+        let mut state = InteractionState::from_history_tail(
+            "See day07.ml:8.",
+            true,
+            SpeakTag::Mistake,
+        );
+        let Some(notice) = show_line(&mut state, &bridge, ctx(9)) else {
+            panic!("notice");
+        };
+        assert_eq!(notice, editor_bridge::FILE_NOT_OPEN);
+        assert!(!notice.to_ascii_lowercase().contains("moved"));
+        assert!(state.jump_back.is_none());
+        assert!(
+            bridge
+                .jumps
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .is_empty()
+        );
+    }
+
+    #[test]
+    fn show_line_scroll_failure_is_honest_about_visibility() {
+        let bridge = RecordingEditorBridge::new(13).with_open_file("day07.ml");
+        *bridge
+            .fail_scroll
+            .lock()
+            .unwrap_or_else(|e| e.into_inner()) = true;
+        let mut state = InteractionState::from_history_tail(
+            "See day07.ml:8.",
+            true,
+            SpeakTag::Mistake,
+        );
+        let Some(notice) = show_line(&mut state, &bridge, ctx(3)) else {
+            panic!("jump");
+        };
+        assert!(notice.contains("couldn't scroll"));
+        assert!(!notice.to_ascii_lowercase().contains("cursor moved"));
+        assert_eq!(
+            state.jump_back.as_ref().map(|j| j.scrolled),
+            Some(false)
+        );
+        assert!(state.jump_back.is_some(), "Back still offered after caret move");
     }
 
     #[test]

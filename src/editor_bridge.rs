@@ -36,6 +36,9 @@ pub struct JumpResult {
     pub was_range: Option<SelectionRange>,
     /// Editor process targeted for the jump (Back must reuse it).
     pub editor_pid: Option<i32>,
+    /// False when the caret moved but scroll-into-view failed — notice must not
+    /// imply the line is on screen.
+    pub scrolled: bool,
 }
 
 /// Context for a jump / restore — never inferred from frontmost (Sherpa may be front).
@@ -74,40 +77,96 @@ pub const FILE_NOT_OPEN: &str =
 pub const NO_EDITOR: &str =
     "No allowlisted editor remembered. Focus VS Code, Zed, or Cursor, then Show line.";
 
+fn strip_file_url(document: &str) -> &str {
+    let path = document
+        .strip_prefix("file://")
+        .or_else(|| document.strip_prefix("file:"))
+        .unwrap_or(document);
+    path.split('?').next().unwrap_or(path)
+}
+
+fn path_basename(path: &str) -> &str {
+    path.rsplit(['/', '\\']).next().unwrap_or(path)
+}
+
+/// Exact path / basename match against AXDocument (never substring / ends_with).
+fn document_matches_expected(expected_file: &str, document: &str) -> bool {
+    let expected = expected_file.trim();
+    if expected.is_empty() {
+        return false;
+    }
+    let path = strip_file_url(document).trim();
+    if path.is_empty() {
+        return false;
+    }
+    let path_norm = path.replace('\\', "/").to_ascii_lowercase();
+    let expected_norm = expected.replace('\\', "/").to_ascii_lowercase();
+
+    // Comment carries a path → require that path suffix (or equality), not basename alone.
+    if expected_norm.contains('/') {
+        return path_norm == expected_norm
+            || path_norm.ends_with(&format!("/{expected_norm}"));
+    }
+
+    // Basename only: exact equality (day07.ml ≠ day07.mli; main.rs ≠ domain.rs).
+    path_basename(&path_norm) == expected_norm.as_str()
+}
+
+fn is_filename_token_char(b: u8) -> bool {
+    b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-' | b'.')
+}
+
+/// Whole-filename token match with boundaries — never a bare substring.
+fn title_has_filename_token(title: &str, filename: &str) -> bool {
+    let title_l = title.to_ascii_lowercase();
+    let file_l = filename.to_ascii_lowercase();
+    if file_l.is_empty() {
+        return false;
+    }
+    let hay = title_l.as_bytes();
+    let needle = file_l.as_bytes();
+    let mut from = 0;
+    while from + needle.len() <= hay.len() {
+        if let Some(rel) = title_l[from..].find(&file_l) {
+            let i = from + rel;
+            let before_ok = i == 0 || !is_filename_token_char(hay[i - 1]);
+            let after = i + needle.len();
+            let after_ok = after >= hay.len() || !is_filename_token_char(hay[after]);
+            if before_ok && after_ok {
+                return true;
+            }
+            from = i + 1;
+            continue;
+        }
+        break;
+    }
+    false
+}
+
 /// Whether `expected_file` matches an editor window's document URL and/or title.
+///
+/// When **AXDocument is present**, it alone decides (exact basename, or full-path
+/// suffix when the comment carries a path). Title is consulted only when there is
+/// no document — and then only as a **whole filename token**, never a substring
+/// (`day07.ml` must not match `day07.mli`; `main.rs` must not match `domain.rs`).
 pub fn file_matches_window(
     expected_file: &str,
     document: Option<&str>,
     title: Option<&str>,
 ) -> bool {
-    let expected = expected_file
-        .rsplit(['/', '\\'])
-        .next()
-        .unwrap_or(expected_file)
-        .trim();
-    if expected.is_empty() {
+    let expected_raw = expected_file.trim();
+    if expected_raw.is_empty() {
         return false;
     }
-    let expected_lower = expected.to_ascii_lowercase();
-    if let Some(doc) = document {
-        let path = doc
-            .strip_prefix("file://")
-            .or_else(|| doc.strip_prefix("file:"))
-            .unwrap_or(doc);
-        let path = path.split('?').next().unwrap_or(path);
-        let name = path.rsplit(['/', '\\']).next().unwrap_or(path);
-        if name.eq_ignore_ascii_case(expected)
-            || path.to_ascii_lowercase().ends_with(&expected_lower)
-        {
-            return true;
-        }
+    // Non-empty AXDocument → decide on document alone (ignore a matching title).
+    if let Some(doc) = document.map(str::trim).filter(|d| !d.is_empty()) {
+        return document_matches_expected(expected_raw, doc);
     }
-    if let Some(title) = title
-        && title.to_ascii_lowercase().contains(&expected_lower)
-    {
-        return true;
+    let basename = path_basename(expected_raw);
+    if basename.is_empty() {
+        return false;
     }
-    false
+    title.is_some_and(|t| title_has_filename_token(t, basename))
 }
 
 /// Editor-facing operations.
@@ -316,6 +375,8 @@ pub struct RecordingEditorBridge {
     pub open_file: Mutex<Option<String>>,
     /// When true, refuse like missing Accessibility (after preflight).
     pub needs_accessibility: Mutex<bool>,
+    /// When true, jump succeeds but reports `scrolled: false`.
+    pub fail_scroll: Mutex<bool>,
     last_applied: Mutex<Option<EditProposal>>,
 }
 
@@ -337,6 +398,7 @@ impl RecordingEditorBridge {
             }),
             open_file: Mutex::new(None),
             needs_accessibility: Mutex::new(false),
+            fail_scroll: Mutex::new(false),
             last_applied: Mutex::new(None),
         }
     }
@@ -410,12 +472,17 @@ impl EditorBridge for RecordingEditorBridge {
         let was_line = line_from_offset_approx(was_range.location);
         caret.location = offset_for_line_approx(line);
         caret.length = 0; // collapsed caret
+        let scrolled = !*self
+            .fail_scroll
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
         let result = JumpResult {
             file: file.to_string(),
             line,
             was_line: Some(was_line),
             was_range: Some(was_range),
             editor_pid: Some(pid),
+            scrolled,
         };
         self.jumps
             .lock()
@@ -544,6 +611,80 @@ mod tests {
             parse_line_ref("Look at day07.ml:8 in compare_hands"),
             Some(("day07.ml".into(), 8))
         );
+    }
+
+    #[test]
+    fn file_match_document_alone_rejects_ml_vs_mli() {
+        // AXDocument present → title must not rescue a basename mismatch.
+        assert!(!file_matches_window(
+            "day07.ml",
+            Some("file:///Users/z/proj/day07.mli"),
+            Some("day07.ml — Advent")
+        ));
+        assert!(!file_matches_window(
+            "day07.ml",
+            Some("file:///Users/z/proj/day07.mli"),
+            Some("day07.mli — Advent")
+        ));
+        assert!(file_matches_window(
+            "day07.ml",
+            Some("file:///Users/z/proj/day07.ml"),
+            Some("day07.mli — lying title")
+        ));
+    }
+
+    #[test]
+    fn file_match_document_rejects_main_vs_domain() {
+        assert!(!file_matches_window(
+            "main.rs",
+            Some("file:///Users/z/proj/src/domain.rs"),
+            Some("main.rs — Cursor")
+        ));
+        assert!(file_matches_window(
+            "main.rs",
+            Some("file:///Users/z/proj/src/main.rs"),
+            None
+        ));
+        assert!(file_matches_window(
+            "src/main.rs",
+            Some("file:///Users/z/proj/src/main.rs"),
+            None
+        ));
+        assert!(!file_matches_window(
+            "src/main.rs",
+            Some("file:///Users/z/proj/src/domain.rs"),
+            None
+        ));
+    }
+
+    #[test]
+    fn file_match_title_token_only_without_document() {
+        assert!(file_matches_window(
+            "day07.ml",
+            None,
+            Some("day07.ml — Advent of Code")
+        ));
+        assert!(!file_matches_window(
+            "day07.ml",
+            None,
+            Some("day07.mli — Advent of Code")
+        ));
+        assert!(!file_matches_window(
+            "main.rs",
+            None,
+            Some("domain.rs — Cursor")
+        ));
+        assert!(file_matches_window(
+            "main.rs",
+            None,
+            Some("src/main.rs — Cursor")
+        ));
+        // Empty / whitespace document is treated as absent → title path.
+        assert!(!file_matches_window(
+            "day07.ml",
+            Some("   "),
+            Some("day07.mli — tab")
+        ));
     }
 
     #[test]

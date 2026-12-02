@@ -197,6 +197,17 @@ const Access = () => (
     <p className="g-tip" data-story="1">Privacy &amp; Security › Microphone › turn on Sherpa</p>
   </Pane>
 )
+const AccessAxOff = () => (
+  // Amber Accessibility-off Access state (Show line cannot jump).
+  <Pane on="Access" h={308}>
+    <Row label="OpenAI API key" help="Saved to Keychain. Never logged." story="1"><span className="g-mono">sk-…3f9a</span><button className="p-act">Replace</button><button className="p-act">Clear</button></Row>
+    <Row label="Screen Recording" story="1,2"><span className="g-ok">{ic(Check, 12)}Allowed</span><button className="p-act">Recheck</button></Row>
+    <Row label="Accessibility" help="Needed for Show line." story="5"><span className="g-warn"><Mark k="permission" />Accessibility: off</span><button className="p-act">Open System Settings</button><button className="p-act">Recheck</button></Row>
+    <p className="g-tip" style={{ color: 'var(--you)' }} data-story="5">Privacy &amp; Security › Accessibility › turn on Sherpa, then Recheck. Needed for Show line.</p>
+    <Row label="Microphone" help="Needed for hold to talk." story="1,3"><span className="g-warn"><Mark k="permission" />Not allowed</span><button className="p-act">Open System Settings</button></Row>
+    <p className="g-tip" data-story="1">Privacy &amp; Security › Microphone › turn on Sherpa</p>
+  </Pane>
+)
 const Input = () => (
   <Pane on="Input" h={226}>
     <Row label="Talk to Sherpa" help="Typing always works." story="3"><Seg items={['Voice + typing', 'Typing only']} on={0} /></Row>
@@ -227,6 +238,7 @@ export default function R3() {
       <section id="settings" data-still="settings"><Stage {...mk('dark')} width={720} height={490}>{() => <Coach />}</Stage></section>
       <section id="settings-apps" data-still="settings-apps"><Stage {...mk('dark')} width={720} height={490}>{() => <Apps />}</Stage></section>
       <section id="settings-access" data-still="settings-access"><Stage {...mk('dark')} width={720} height={490}>{() => <Access />}</Stage></section>
+      <section id="settings-access-ax-off" data-still="settings-access-ax-off"><Stage {...mk('dark')} width={720} height={490}>{() => <AccessAxOff />}</Stage></section>
       <section id="settings-input" data-still="settings-input"><Stage {...mk('dark')} width={720} height={490}>{() => <><Input /><Legend /></>}</Stage></section>
       <section id="settings-window" data-still="settings-window"><Stage {...mk('dark')} width={720} height={490}>{() => <WindowPane />}</Stage></section>
     </div>

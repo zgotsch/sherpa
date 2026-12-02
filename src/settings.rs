@@ -1217,34 +1217,33 @@ pub fn attach(
     // Bind immediately too — on_ready may race tray/portrait presses.
     bridge.bind(window);
     let settings_for_self = settings_handle.clone();
-    let snap_section = if snap_settings {
-        let section = args
-            .iter()
-            .find_map(|a| match a.to_ascii_lowercase().as_str() {
-                "coach" => Some(SettingsSection::Coach),
-                "apps" => Some(SettingsSection::Apps),
-                "access" => Some(SettingsSection::Access),
-                "input" => Some(SettingsSection::Input),
-                "window" => Some(SettingsSection::Window),
-                _ => None,
-            });
-        Some(section.unwrap_or(SettingsSection::Window))
+    let snap_seed = if snap_settings {
+        let seed = args.iter().find_map(|a| match a.to_ascii_lowercase().as_str() {
+            "coach" => Some(("coach", SettingsSection::Coach)),
+            "apps" => Some(("apps", SettingsSection::Apps)),
+            "access" => Some(("access", SettingsSection::Access)),
+            "access-ax-off" => Some(("access-ax-off", SettingsSection::Access)),
+            "input" => Some(("input", SettingsSection::Input)),
+            "window" => Some(("window", SettingsSection::Window)),
+            _ => None,
+        });
+        Some(seed.unwrap_or(("window", SettingsSection::Window)))
     } else {
         None
     };
     settings_handle.update(move |s, _| {
         s.settings_app = Some(settings_for_self);
-        if let Some(section) = snap_section {
+        if let Some((seed, section)) = snap_seed {
             s.section = section;
             // Seed mock-matching prefs so fidelity stills aren't empty defaults.
-            match section {
-                SettingsSection::Window => {
+            match seed {
+                "window" => {
                     s.prefs.always_on_top = true;
                 }
-                SettingsSection::Coach => {
+                "coach" => {
                     s.prefs.interrupt_level = InterruptLevel::AlsoWhenIErr;
                 }
-                SettingsSection::Access => {
+                "access" => {
                     // Match Access still: key present, screen + AX allowed, mic not + tip.
                     s.prefs.input_modality = InputModality::VoiceAndTyping;
                     s.api_key_present = true;
@@ -1254,6 +1253,19 @@ pub fn attach(
                     s.screen_fix.clear();
                     s.ax_status = "Accessibility: on".into();
                     s.ax_fix.clear();
+                    s.mic_status = "Not allowed".into();
+                    s.mic_fix =
+                        "Privacy & Security › Microphone › turn on Sherpa".into();
+                }
+                "access-ax-off" => {
+                    // Amber Accessibility-off Access still.
+                    s.prefs.input_modality = InputModality::VoiceAndTyping;
+                    s.api_key_present = true;
+                    s.api_key_source = Some(ApiKeySource::Keychain);
+                    s.api_key_status = "Saved to Keychain. Never logged.".into();
+                    s.screen_status = "Screen Recording: on".into();
+                    s.screen_fix.clear();
+                    apply_accessibility_status(s, false);
                     s.mic_status = "Not allowed".into();
                     s.mic_fix =
                         "Privacy & Security › Microphone › turn on Sherpa".into();

@@ -29,6 +29,7 @@ SETTINGS_NAMES = (
     "settings.png",
     "settings-apps.png",
     "settings-access.png",
+    "settings-access-ax-off.png",
     "settings-input.png",
     "settings-window.png",
 )

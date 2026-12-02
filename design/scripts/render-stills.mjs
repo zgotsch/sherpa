@@ -40,6 +40,7 @@ const shots = [
   { name: "settings-input", select: '[data-still="settings-input"]', width: 760 },
   { name: "settings-window", select: '[data-still="settings-window"]', width: 760 },
   { name: "settings-access", select: '[data-still="settings-access"]', width: 760 },
+  { name: "settings-access-ax-off", select: '[data-still="settings-access-ax-off"]', width: 760 },
   { name: "settings-apps", select: '[data-still="settings-apps"]', width: 760 },
   { name: "ring", select: '[data-still="ring"]', width: 920 },
   { name: "status", select: '[data-still="status"]', width: 540 },

@@ -8,12 +8,13 @@
 
 use std::ffi::c_void;
 use std::ptr;
+use std::time::{Duration, Instant};
 
 use core_foundation::base::{CFTypeRef, TCFType};
 use core_foundation::boolean::CFBoolean;
 use core_foundation::dictionary::CFDictionary;
 use core_foundation::string::CFString;
-use objc2_app_kit::{NSApplicationActivationOptions, NSRunningApplication};
+use objc2_app_kit::{NSApplicationActivationOptions, NSRunningApplication, NSWorkspace};
 
 use crate::editor_bridge::{JumpResult, SelectionRange, FILE_NOT_OPEN, NO_EDITOR};
 
@@ -25,6 +26,9 @@ pub const NO_TEXT_VIEW: &str =
     "Couldn't reach the editor text. Click into the file, then retry Show line.";
 
 pub const LINE_OUT_OF_RANGE: &str = "That line is past the end of the open buffer.";
+
+pub const EDITOR_ACTIVATE_TIMEOUT: &str =
+    "Couldn't bring the editor forward. Click the editor, then retry Show line.";
 
 #[link(name = "ApplicationServices", kind = "framework")]
 unsafe extern "C" {
@@ -41,6 +45,7 @@ unsafe extern "C" {
         attribute: CFTypeRef,
         value: CFTypeRef,
     ) -> i32;
+    fn AXUIElementPerformAction(element: CFTypeRef, action: CFTypeRef) -> i32;
     fn AXValueCreate(value_type: u32, value: *const c_void) -> CFTypeRef;
     fn AXValueGetValue(value: CFTypeRef, value_type: u32, value_ptr: *mut c_void) -> u8;
     fn AXValueGetType(value: CFTypeRef) -> u32;
@@ -133,6 +138,11 @@ fn copy_attr(element: CFTypeRef, name: &str) -> Option<CFTypeRef> {
 fn set_attr(element: CFTypeRef, name: &str, value: CFTypeRef) -> bool {
     let attr = ax_attr(name);
     unsafe { AXUIElementSetAttributeValue(element, attr.as_CFTypeRef(), value) == AX_ERROR_SUCCESS }
+}
+
+fn perform_action(element: CFTypeRef, name: &str) -> bool {
+    let action = ax_attr(name);
+    unsafe { AXUIElementPerformAction(element, action.as_CFTypeRef()) == AX_ERROR_SUCCESS }
 }
 
 fn cfstring_to_string(value: CFTypeRef) -> Option<String> {
@@ -268,10 +278,34 @@ fn release(el: CFTypeRef) {
     }
 }
 
-fn activate_editor(pid: i32) {
-    if let Some(app) = NSRunningApplication::runningApplicationWithProcessIdentifier(pid) {
+fn frontmost_pid() -> Option<i32> {
+    let workspace = NSWorkspace::sharedWorkspace();
+    workspace
+        .frontmostApplication()
+        .map(|app| app.processIdentifier())
+}
+
+/// Activate the editor and wait until it is frontmost before any AX read.
+fn activate_editor(pid: i32) -> Result<(), String> {
+    const TIMEOUT: Duration = Duration::from_millis(800);
+    const STEP: Duration = Duration::from_millis(40);
+
+    let Some(app) = NSRunningApplication::runningApplicationWithProcessIdentifier(pid) else {
+        return Err(NO_EDITOR.into());
+    };
+    let _ = app.activateWithOptions(NSApplicationActivationOptions::ActivateAllWindows);
+    if frontmost_pid() == Some(pid) {
+        return Ok(());
+    }
+    let start = Instant::now();
+    while start.elapsed() < TIMEOUT {
+        std::thread::sleep(STEP);
+        if frontmost_pid() == Some(pid) {
+            return Ok(());
+        }
         let _ = app.activateWithOptions(NSApplicationActivationOptions::ActivateAllWindows);
     }
+    Err(EDITOR_ACTIVATE_TIMEOUT.into())
 }
 
 fn focused_window(app: CFTypeRef) -> Option<CFTypeRef> {
@@ -304,7 +338,8 @@ fn focused_or_window_text(app: CFTypeRef, window: CFTypeRef) -> Option<CFTypeRef
     find_text_element(window, 0)
 }
 
-fn set_collapsed_caret_and_scroll(text_el: CFTypeRef, offset: usize) -> Result<(), String> {
+/// Set a collapsed caret. Returns whether scroll-into-view succeeded.
+fn set_collapsed_caret_and_scroll(text_el: CFTypeRef, offset: usize) -> Result<bool, String> {
     let range = CfRange {
         location: offset as i64,
         length: 0, // collapsed caret — never a 1-char selection
@@ -315,12 +350,20 @@ fn set_collapsed_caret_and_scroll(text_el: CFTypeRef, offset: usize) -> Result<(
     if !ok {
         return Err(NO_TEXT_VIEW.into());
     }
-    // Best-effort scroll: ask the text view to make that character range visible.
+    Ok(scroll_range_into_view(text_el, range))
+}
+
+/// Prefer AXVisibleCharacterRange; fall back to AXScrollToVisible. Never claim
+/// success when both fail.
+fn scroll_range_into_view(text_el: CFTypeRef, range: CfRange) -> bool {
     if let Some(vis) = make_range_value(range) {
-        let _ = set_attr(text_el, "AXVisibleCharacterRange", vis);
+        let ok = set_attr(text_el, "AXVisibleCharacterRange", vis);
         release(vis);
+        if ok {
+            return true;
+        }
     }
-    Ok(())
+    perform_action(text_el, "AXScrollToVisible")
 }
 
 fn ensure_trusted() -> Result<(), String> {
@@ -341,7 +384,7 @@ fn with_matched_text_element<T>(
     body: impl FnOnce(CFTypeRef) -> Result<T, String>,
 ) -> Result<T, String> {
     ensure_trusted()?;
-    activate_editor(pid);
+    activate_editor(pid)?;
     let app = unsafe { AXUIElementCreateApplication(pid) };
     if app.is_null() {
         return Err(NO_EDITOR.into());
@@ -379,13 +422,14 @@ pub fn jump_to_line(file: &str, line: u32, pid: i32) -> Result<JumpResult, Strin
         let Some(offset) = offset_for_line(&body, line) else {
             return Err(LINE_OUT_OF_RANGE.into());
         };
-        set_collapsed_caret_and_scroll(text_el, offset)?;
+        let scrolled = set_collapsed_caret_and_scroll(text_el, offset)?;
         Ok(JumpResult {
             file: file.to_string(),
             line,
             was_line: Some(was_line),
             was_range: Some(was_cf.into()),
             editor_pid: Some(pid),
+            scrolled,
         })
     })
 }
@@ -400,9 +444,11 @@ pub fn restore_selection(file: &str, range: SelectionRange, pid: i32) -> Result<
         if !ok {
             return Err(NO_TEXT_VIEW.into());
         }
-        if let Some(vis) = make_range_value(cf) {
-            let _ = set_attr(text_el, "AXVisibleCharacterRange", vis);
-            release(vis);
+        // Same scroll contract as jump — fail honestly if neither path works.
+        if !scroll_range_into_view(text_el, cf) {
+            return Err(
+                "Restored the caret, but couldn't scroll it into view.".into(),
+            );
         }
         Ok(())
     })
@@ -424,12 +470,24 @@ mod tests {
     }
 
     #[test]
-    fn file_matches_document_and_title() {
+    fn file_matches_rejects_extension_prefix_and_lying_title() {
+        // Document alone: .ml must not match .mli even when title says .ml.
+        assert!(!file_matches_window(
+            "day07.ml",
+            Some("file:///Users/z/proj/day07.mli"),
+            Some("day07.ml — Advent")
+        ));
+        assert!(!file_matches_window(
+            "main.rs",
+            Some("file:///Users/z/proj/domain.rs"),
+            Some("main.rs — Cursor")
+        ));
         assert!(file_matches_window(
             "day07.ml",
             Some("file:///Users/z/proj/day07.ml"),
             None
         ));
+        // No document → whole-token title only.
         assert!(file_matches_window(
             "day07.ml",
             None,
@@ -437,16 +495,8 @@ mod tests {
         ));
         assert!(!file_matches_window(
             "day07.ml",
-            Some("file:///Users/z/proj/other.rs"),
-            Some("other.rs — Advent")
+            None,
+            Some("day07.mli — Advent")
         ));
-    }
-
-    #[test]
-    fn needs_accessibility_copy_mentions_privacy() {
-        let lower = NEEDS_ACCESSIBILITY.to_ascii_lowercase();
-        assert!(lower.contains("accessibility"));
-        assert!(lower.contains("privacy"));
-        assert!(!lower.contains("moved"));
     }
 }

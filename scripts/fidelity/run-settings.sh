@@ -29,12 +29,14 @@ capture input "$out/settings-input.png"
 capture window "$out/settings-window.png"
 capture apps "$out/settings-apps.png"
 capture access "$out/settings-access.png"
+capture access-ax-off "$out/settings-access-ax-off.png"
 
 surfaces="settings-coach|design/stills/r3/windows/settings.png
 settings-input|design/stills/r3/windows/settings-input.png
 settings-window|design/stills/r3/windows/settings-window.png
 settings-apps|design/stills/r3/windows/settings-apps.png
-settings-access|design/stills/r3/windows/settings-access.png"
+settings-access|design/stills/r3/windows/settings-access.png
+settings-access-ax-off|design/stills/r3/windows/settings-access-ax-off.png"
 
 failed=0
 blocked_fail=0

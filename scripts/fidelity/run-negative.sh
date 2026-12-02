@@ -52,6 +52,10 @@ Image.new("RGB", (W, H), (0, 0, 0)).save(out / "blank-black.png")
 wipe(Path("design/stills/r3/windows/portrait.png"), "portrait-dark", (15, 16, 17))
 wipe(Path("design/stills/r3/windows/portrait-show.png"), "show-line", (15, 16, 17))
 wipe(Path("design/stills/r3/windows/settings-access.png"), "settings-access", (15, 16, 17))
+ax_off = Path("design/stills/r3/windows/settings-access-ax-off.png")
+if ax_off.exists():
+    wipe(ax_off, "settings-access-ax-off", (15, 16, 17))
+
 
 # 4) Light theme with invisible place (wash the whole place row to near-white).
 light_mock = Path("design/stills/r3/windows/portrait-light.png")
@@ -109,6 +113,7 @@ mock_dark=design/stills/r3/windows/portrait.png
 mock_light=design/stills/r3/windows/portrait-light.png
 mock_show=design/stills/r3/windows/portrait-show.png
 mock_access=design/stills/r3/windows/settings-access.png
+mock_access_ax_off=design/stills/r3/windows/settings-access-ax-off.png
 
 run_one blank-bg "$out/blank-bg.png" portrait-dark "$mock_dark" || fail=1
 run_one blank-black "$out/blank-black.png" portrait-dark "$mock_dark" || fail=1
@@ -128,6 +133,9 @@ while IFS= read -r real; do
       ;;
     erase-show-line-*)
       run_one "$base" "$real" show-line "$mock_show" || fail=1
+      ;;
+    erase-settings-access-ax-off-*)
+      run_one "$base" "$real" settings-access-ax-off "$mock_access_ax_off" || fail=1
       ;;
     erase-settings-access-*)
       run_one "$base" "$real" settings-access "$mock_access" || fail=1
