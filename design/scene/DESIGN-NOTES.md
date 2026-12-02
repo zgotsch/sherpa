@@ -7,7 +7,7 @@ Every element in `index.tsx` carries a `data-story` attribute naming the story n
 ## Rules applied
 - Only "Sherpa". Peer copy: useful tool for any experience level — no condescending product phrasing. No task manager: "Your place" is one editable line.
 - Colour is a signal: amber = you (your turns, a live mic, and "needs permission", which is your action); blue = Sherpa (its turns, line refs, the ring, selected states). Everything else is neutral. No red/green in the diff.
-- **Dashed key chip = proposed shortcut.** None of the keys exist in the build. Each still that shows one carries the line "Dashed keys are proposed shortcuts, not in the build." Proposed: `↵` Show line, `esc` Dismiss / Decline, `⌘↵` Allow, hold `Right ⌥` to talk (the build's stored default). The ladder's 1/2/3 and ⌘⇧A from r2 are gone.
+- **Dashed key chip = build shortcut.** The chips label shortcuts that ship in the build: `↵` Show line, `esc` Dismiss / Decline, `⌘↵` Allow, hold `Right ⌥` to talk (stored default). Each still that shows one carries "Dashed keys label the build shortcuts." The ladder's 1/2/3 and ⌘⇧A from r2 are gone.
 - Icons are only kept where a story needs the symbol (see "Icons").
 - Dark is primary. One light portrait (`portrait-light.png`). Inter stands in for SF Pro (Linux box); the detector's "overused font" flag is accepted for that reason.
 
@@ -24,10 +24,10 @@ Every element in `index.tsx` carries a `data-story` attribute naming the story n
 | Last 2–3 turns as one-liners (You amber, Sherpa blue) | 10 | Always visible | No timestamps, no route-line spine (cut) |
 | Open comment: author, tag, `day07.ml:8`, text | 4, 5 | Always visible when present | The only expanded row; replaces r1/r2's focal card |
 | Tag "Mistake ▾" | 4, 7 | Always visible on a proactive comment | Says why Sherpa spoke; opens the ladder menu (see ring) |
-| Show line `↵` (proposed) | 5 | On the current comment | Ring + editor jump |
-| Dismiss `esc` (proposed) | 5 | On the current comment | |
+| Show line `↵` | 5 | On the current comment | Ring + editor jump |
+| Dismiss `esc` | 5 | On the current comment | |
 | Composer "Ask Sherpa" | 3 | Always visible | Typed; no Mic button |
-| "Hold Right ⌥ to talk" hint (proposed) | 3 | Always visible, 11px | The voice entry point |
+| "Hold Right ⌥ to talk" hint | 3 | Always visible, 11px | On-device hold-to-talk entry point |
 | Reply-mode chips on portrait | 11 | Removed | Settings → Replies only (Zach) |
 
 ### Write-with-permission (`portrait-edit`)
@@ -37,7 +37,7 @@ Every element in `index.tsx` carries a `data-story` attribute naming the story n
 | Tag "Edit request" + ref | 9, 5 | On the open row | No ▾: this is not an interrupt |
 | One-sentence rationale + "edits line 8 only" | 9 | On the open row | Scope stated before Allow |
 | Two-line diff (− struck, + plain) | 9 | On the open row | Neutral, no red/green |
-| Allow `⌘↵` (proposed, filled), Decline `esc` (proposed) | 9 | On the open row | Nothing is written before Allow |
+| Allow `⌘↵` (filled), Decline `esc` | 9 | On the open row | Nothing is written before Allow |
 | Show line | 5, 9 | On the open row | Looks first, then allows |
 
 ### Listening (`portrait-listening`, added; not in the original surface list)
@@ -74,7 +74,7 @@ Every element in `index.tsx` carries a `data-story` attribute naming the story n
 | Access · Screen Recording Allowed + Recheck | 1, 2 | Settings | |
 | Access · Microphone "Not allowed" + Open System Settings + breadcrumb | 1, 3 | Settings | Row returns because voice is mocked; labeled "Needed for hold to talk." |
 | Input · Voice + typing / Typing only | 3 | Settings | Build's `InputModality` |
-| Input · Hold to talk `Right ⌥` | 3 | Settings | Labeled "Proposed. Voice is not in the build yet." |
+| Input · Hold to talk `Right ⌥` | 3 | Settings | Labeled "On-device. Stays on this Mac." (PR3 voice) |
 | Window · Always on top, four corners | — | Settings | Comfort, no core story (build has both) |
 
 ## Icons (each earns its place)

@@ -148,6 +148,10 @@ fn handle_event(
                 app.update(move |s, _| {
                     s.paused = next;
                     sync_privacy(s);
+                    if next {
+                        // Tray pause must halt STT / Listening chrome, not only TTS.
+                        crate::interactions::halt_in_flight_hold(&mut s.ix);
+                    }
                 });
             }
             "quit" => app.quit(),
@@ -163,6 +167,10 @@ fn show_portrait(status: &StatusTray, app: &AppHandle<State>, flags: &ControlFla
 }
 
 fn hide_portrait(status: &StatusTray, app: &AppHandle<State>, flags: &ControlFlags) {
+    app.update(|s, _| {
+        // Hide resigns the window — stop any in-flight hold (no key-up).
+        crate::interactions::halt_in_flight_hold(&mut s.ix);
+    });
     app.hide();
     status.set_portrait_visible(false, flags.paused());
 }

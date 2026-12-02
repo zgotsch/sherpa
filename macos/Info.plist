@@ -31,5 +31,10 @@
 	-->
 	<key>NSHumanReadableCopyright</key>
 	<string>Copyright © Zach Gotsch</string>
+	<!-- Hold-to-talk: on-device Speech + Microphone. Prompted only on first use. -->
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Sherpa listens while you hold Right Option so it can turn your words into an Ask. Speech stays on this Mac.</string>
+	<key>NSSpeechRecognitionUsageDescription</key>
+	<string>Sherpa turns hold-to-talk audio into text on this Mac so you can Ask without typing. Audio is not sent to the cloud for transcription.</string>
 </dict>
 </plist>

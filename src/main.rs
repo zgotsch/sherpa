@@ -21,6 +21,7 @@ mod secrets;
 mod settings;
 mod smoke_fake;
 mod speech;
+mod stt;
 mod store;
 mod test_mode;
 mod theme;
@@ -42,7 +43,7 @@ use crate::ui::{PrivacyStatus, State, view};
 
 fn on_portrait_key(s: &mut State, ev: &KeyEvent, _tx: &mut Tx) -> bool {
     // Hold-to-talk: Right Option press/release (gated by Input modality).
-    // Production: honest “not connected” — never invents transcript or queues Ask.
+    // Real path: on-device STT → queue_ask only for non-empty RealSpeech.
     // SHERPA_VOICE_DEMO=1: labelled demo listening that never sends.
     if let Key::Modifier {
         modifier: Modifier::AltRight,
@@ -52,31 +53,86 @@ fn on_portrait_key(s: &mut State, ev: &KeyEvent, _tx: &mut Tx) -> bool {
         let modality = prefs::current().input_modality;
         if *pressed {
             let blocked = s.flags.blocks_outbound() || s.privacy.permission_blocked();
-            if interactions::begin_hold(
+            match interactions::begin_hold(
                 &mut s.ix,
                 modality,
                 s.paused,
                 blocked,
                 interactions::voice_demo_enabled(),
             ) {
-                if s.ix.demo_preview {
+                interactions::HoldOutcome::Ignored => return false,
+                interactions::HoldOutcome::NoticeOnly => {
+                    if let Some(notice) = s.ix.voice_notice.clone() {
+                        s.set_notice(notice);
+                    }
+                    return true;
+                }
+                interactions::HoldOutcome::DemoListening => {
                     interactions::demo_hear_progress(&mut s.ix, 12);
+                    if let Some(notice) = s.ix.voice_notice.clone() {
+                        s.set_notice(notice);
+                    }
+                    return true;
                 }
-                if let Some(notice) = s.ix.voice_notice.clone() {
-                    s.set_notice(notice);
+                interactions::HoldOutcome::StartStt => {
+                    // Mic / speech prompt only on first use (undetermined).
+                    if stt::mic_permission().needs_permission() {
+                        stt::request_permissions_if_needed();
+                    }
+                    if !stt::on_device_available() {
+                        let notice = stt::StartError::OnDeviceUnavailable.notice();
+                        interactions::abort_hold_start(&mut s.ix, notice.clone());
+                        s.set_notice(notice);
+                        return true;
+                    }
+                    let handle = ui::portrait_app_handle();
+                    let start = stt::start_listening(Box::new(move |partial| {
+                        if let Some(handle) = handle.as_ref() {
+                            let text = partial;
+                            handle.update(move |s, _| {
+                                interactions::set_heard(&mut s.ix, text);
+                            });
+                        }
+                    }));
+                    match start {
+                        Ok(()) => {
+                            s.clear_notice();
+                        }
+                        Err(err) => {
+                            let notice = err.notice();
+                            interactions::abort_hold_start(&mut s.ix, notice.clone());
+                            s.set_notice(notice);
+                        }
+                    }
+                    return true;
                 }
-                return true;
             }
-            return false;
         }
-        let release = interactions::finish_listening(&mut s.ix);
-        // Hard rule: never queue_ask from hold-to-talk until real STT exists.
-        debug_assert!(!interactions::may_send_heard_as_ask(&release));
+        let stt_stop = if s.ix.stt_active || stt::is_listening() {
+            Some(stt::stop_listening())
+        } else {
+            None
+        };
+        let release = interactions::finish_listening(&mut s.ix, stt_stop);
         match release {
             interactions::ListenRelease::DemoPreview { .. } => {
                 s.set_notice("Voice demo ended — nothing was sent.");
             }
             interactions::ListenRelease::Nothing => {}
+            interactions::ListenRelease::RealSpeech { heard } => {
+                // Only real speech may Ask. queue_ask → force_speak → attempt_outbound_turn.
+                let release = interactions::ListenRelease::RealSpeech {
+                    heard: heard.clone(),
+                };
+                if interactions::may_send_heard_as_ask(&release) {
+                    if s.paused {
+                        s.set_notice(ui::ASK_PAUSED);
+                    } else {
+                        s.ask_draft = rune::TextEdit::new(heard);
+                        ui::queue_ask(s);
+                    }
+                }
+            }
         }
         return true;
     }
@@ -182,6 +238,7 @@ fn main() {
             ("show-line", ui::scene_show_line),
             ("voice-honest", ui::scene_voice_honest),
             ("voice-demo", ui::scene_voice_demo),
+            ("voice-listening", ui::scene_voice_listening),
         ],
         fonts: theme::FONTS,
         families: theme::FAMILIES,
@@ -243,7 +300,19 @@ fn main() {
     .titlebar(Titlebar::new(ui::TITLEBAR_H))
     // Tray keeps the process alive when the portrait is hidden or closed.
     .keep_running()
+    .on_focus(|s, focused, _| {
+        if !focused {
+            // Resign-key / deactivate: no AltRight key-up — stop STT + listening chrome.
+            interactions::halt_in_flight_hold(&mut s.ix);
+        }
+    })
+    .on_visibility(|s, visible, _| {
+        if !visible {
+            interactions::halt_in_flight_hold(&mut s.ix);
+        }
+    })
     .on_close(|s, _| {
+        interactions::halt_in_flight_hold(&mut s.ix);
         s.tray.set_portrait_visible(false, s.paused);
     })
     .on_ready(move |handle| {

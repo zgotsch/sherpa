@@ -5,12 +5,12 @@ import './v.css'
 
 // Round 3: built from USER-STORIES.md. Every element carries a data-story attribute; DESIGN-NOTES.md maps them.
 // Colour: amber = you (and "needs permission", an action for you), blue = Sherpa. Everything else neutral.
-// Dashed key chips = PROPOSED shortcuts (none exist in the build today).
+// Dashed key chips label the build's shortcuts (Show line / Dismiss / Allow / hold Right ⌥).
 const S0 = {}
 const NOOP = async () => {}
 const ic = (C: typeof Gear, s = 14) => <C size={s} strokeWidth={1.6} aria-hidden />
 const Kbd = ({ k }: { k: string }) => <kbd className="p-kbd">{k}</kbd>
-const Legend = () => <p className="p-legend">Dashed keys are proposed shortcuts, not in the build.</p>
+const Legend = () => <p className="p-legend">Dashed keys label the build shortcuts.</p>
 
 const PLACE = 'Day 7 · part 2, J as joker'
 const PTT = 'Right ⌥' // build default push_to_talk_key is "Right Option"
@@ -19,7 +19,7 @@ const STATES = [
   { k: 'idle', label: 'Idle', hint: 'No allowed editor in front. Nothing is captured.' },
   { k: 'watching', label: `Watching ${EDITOR}`, hint: 'Looking at day07.ml' },
   { k: 'thinking', label: 'Thinking', hint: 'Reading your last change' },
-  { k: 'listening', label: 'Listening', hint: 'Right ⌥ held. Proposed, with voice input.' },
+  { k: 'listening', label: 'Listening', hint: 'Right ⌥ held. On-device hold-to-talk.' },
   { k: 'paused', label: 'Paused', hint: 'No capture, network or comments' },
   { k: 'permission', label: 'Needs Screen Recording', hint: 'Turn on Sherpa in Screen Recording' },
   { k: 'mismatch', label: 'Fix Screen Recording', hint: 'On, but not working. Toggle off, then on.' },
@@ -225,7 +225,7 @@ const AccessAxOff = () => (
 const Input = () => (
   <Pane on="Input" h={226}>
     <Row label="Talk to Sherpa" help="Typing always works." story="3"><Seg items={['Voice + typing', 'Typing only']} on={0} /></Row>
-    <Row label="Hold to talk" help="Proposed. Voice is not in the build yet." story="3"><Kbd k={PTT} /></Row>
+    <Row label="Hold to talk" help="On-device. Stays on this Mac." story="3"><Kbd k={PTT} /></Row>
   </Pane>
 )
 const WindowPane = () => (

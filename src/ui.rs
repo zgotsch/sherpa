@@ -41,6 +41,10 @@ pub fn bind_portrait_app(handle: AppHandle<State>) {
     }
 }
 
+pub(crate) fn portrait_app_handle() -> Option<AppHandle<State>> {
+    portrait_app()
+}
+
 fn portrait_app() -> Option<AppHandle<State>> {
     PORTRAIT_APP.lock().ok().and_then(|g| g.clone())
 }
@@ -932,6 +936,8 @@ fn titlebar(s: &State, dark: bool, insets: ChromeInsets) -> El {
                         sync_privacy_from_toggles(s);
                         if s.paused {
                             crate::speech::speaker().stop();
+                            // Pause must stop in-flight hold — TTS alone leaves mic open.
+                            interactions::halt_in_flight_hold(&mut s.ix);
                         }
                     },
                 ))
@@ -1578,6 +1584,31 @@ fn composer(s: &State, dark: bool) -> El {
     let mode = interactions::composer_mode(modality, &s.ix);
 
     match mode {
+        ComposerMode::Listening { heard } => row()
+            .h(40.0)
+            .mx(10.0)
+            .mt(6.0)
+            .mb(10.0)
+            .px(12.0)
+            .gap(8.0)
+            .center_y()
+            .radius(7.0)
+            .border(1.0, t.you)
+            .child(status_mark("listening", dark))
+            .child(
+                text(heard)
+                    .font(ty::ROW)
+                    .color(t.t1)
+                    .grow(1.0)
+                    .min_w(0.0)
+                    .max_lines(1),
+            )
+            .child(
+                text("Release to send")
+                    .font(ty::META)
+                    .color(t.t3)
+                    .max_lines(1),
+            ),
         ComposerMode::DemoListening { heard } => row()
             .h(40.0)
             .mx(10.0)
@@ -1632,14 +1663,13 @@ fn composer(s: &State, dark: bool) -> El {
                         }),
                 );
             if show_hold_hint {
-                // Honest: gesture is reserved; speech is not connected in production.
                 row_el = row_el.child(
                     row()
                         .gap(0.0)
                         .center_y()
                         .child(text("Hold").font(ty::META).color(t.t3))
                         .child(kbd_chip("Right ⌥", dark))
-                        .child(text("to talk · not connected").font(ty::META).color(t.t3)),
+                        .child(text("to talk").font(ty::META).color(t.t3)),
                 );
             }
             row_el
@@ -1867,21 +1897,33 @@ fn scene_attach_mistake_ref(ix: &mut InteractionState) {
     }
 }
 
-/// Headless `--scene voice-honest` still: Voice+typing; honesty notice once.
+/// Headless `--scene voice-honest` still: mic needs permission (amber).
 pub fn scene_voice_honest(s: &mut State) {
     prefs::update(|p| p.input_modality = prefs::InputModality::VoiceAndTyping);
     scene_populated(s);
-    s.set_notice("Voice input not connected yet. Typing still works.");
+    s.set_notice("Needs Microphone — allow Sherpa, then hold Right ⌥ again.");
 }
 
-/// Headless `--scene voice-demo` still: labelled demo listening (SHERPA_VOICE_DEMO must be set by caller).
+/// Headless `--scene voice-demo` still: labelled demo listening (never sends).
 pub fn scene_voice_demo(s: &mut State) {
     prefs::update(|p| p.input_modality = prefs::InputModality::VoiceAndTyping);
     scene_populated(s);
     s.ix.listening = true;
     s.ix.demo_preview = true;
+    s.ix.stt_active = false;
     s.ix.heard = "Sort by a custom comparison".into();
-    // Keep the Mistake open card — listening mock only swaps the composer.
+    s.notice = None;
+}
+
+/// Headless `--scene voice-listening` still: real listening composer (mock match).
+pub fn scene_voice_listening(s: &mut State) {
+    prefs::update(|p| p.input_modality = prefs::InputModality::VoiceAndTyping);
+    scene_populated(s);
+    s.ix.listening = true;
+    s.ix.demo_preview = false;
+    s.ix.stt_active = true;
+    s.ix.heard = "Sort by a custom comparison".into();
+    // Keep the Mistake open card — listening chrome is composer-only (+ titlebar status).
     s.notice = None;
 }
 
