@@ -372,23 +372,32 @@ mod tests {
         assert!(state.listening);
         mock_hear_progress(&mut state, 8);
         assert!(!state.heard.is_empty());
-        let heard = finish_listening(&mut state).unwrap();
+        let Some(heard) = finish_listening(&mut state) else {
+            panic!("release after hear should yield text");
+        };
         assert!(heard.contains("Sort") || heard.contains("…") || !heard.is_empty());
     }
 
     #[test]
     fn show_line_and_back_round_trip() {
         let bridge = StubEditorBridge::new();
-        *bridge.simulated_was_line.lock().unwrap() = Some(13);
+        *bridge
+            .simulated_was_line
+            .lock()
+            .unwrap_or_else(|e| e.into_inner()) = Some(13);
         let mut state = InteractionState::from_history_tail(
             "Line 8 returns b1. See day07.ml:8.",
             true,
             SpeakTag::Mistake,
         );
-        let notice = show_line(&mut state, &bridge).unwrap();
+        let Some(notice) = show_line(&mut state, &bridge) else {
+            panic!("show_line should produce a notice");
+        };
         assert!(notice.contains("line 8"));
         assert!(notice.contains("was line 13"));
-        let back = back_from_jump(&mut state, &bridge).unwrap();
+        let Some(back) = back_from_jump(&mut state, &bridge) else {
+            panic!("back_from_jump should produce a notice");
+        };
         assert!(back.contains("13"));
     }
 
@@ -413,7 +422,9 @@ mod tests {
             shortcut_action(true, false, true, state.open.as_ref()),
             ShortcutAction::Allow
         );
-        let note = allow_edit(&mut state, &bridge).unwrap();
+        let Some(note) = allow_edit(&mut state, &bridge) else {
+            panic!("allow_edit should produce a note");
+        };
         assert!(note.contains("Applied to line 8"));
         assert!(matches!(state.open, Some(OpenCard::Applied { .. })));
 

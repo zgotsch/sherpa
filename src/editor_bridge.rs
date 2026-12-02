@@ -187,11 +187,17 @@ mod tests {
     #[test]
     fn stub_jump_reports_was_line_then_updates() {
         let b = StubEditorBridge::new();
-        *b.simulated_was_line.lock().unwrap() = Some(13);
-        let jump = b.jump_to_line("day07.ml", 8).unwrap();
+        *b.simulated_was_line
+            .lock()
+            .unwrap_or_else(|e| e.into_inner()) = Some(13);
+        let Ok(jump) = b.jump_to_line("day07.ml", 8) else {
+            panic!("jump to line 8 should succeed");
+        };
         assert_eq!(jump.line, 8);
         assert_eq!(jump.was_line, Some(13));
-        let back = b.jump_to_line("day07.ml", 13).unwrap();
+        let Ok(back) = b.jump_to_line("day07.ml", 13) else {
+            panic!("jump back to line 13 should succeed");
+        };
         assert_eq!(back.was_line, Some(8));
     }
 
@@ -206,10 +212,15 @@ mod tests {
             before: "if s1 <> s2 then b1".into(),
             after: "if s1 <> s2 then compare s1 s2".into(),
         };
-        let result = b.apply_edit(&proposal).unwrap();
+        let Ok(result) = b.apply_edit(&proposal) else {
+            panic!("apply_edit should succeed on stub");
+        };
         assert!(!result.applied);
         assert_eq!(b.last_apply().as_ref(), Some(&proposal));
-        b.undo_last_apply().unwrap();
+        assert!(
+            b.undo_last_apply().is_ok(),
+            "undo after apply should succeed"
+        );
         assert!(b.last_apply().is_none());
     }
 }
