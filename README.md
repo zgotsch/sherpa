@@ -26,8 +26,8 @@ Built with **[Rune](https://github.com/anomalyco/rune)** (Rust GPU UI). Not Swif
 | API key | Keychain (`com.zgotsch.sherpa`); `OPENAI_API_KEY` / `.env` fallback |
 | App bundle | `mise run app` → `dist/Sherpa.app` |
 | ScreenCaptureKit | Preferred via `objc2-screen-capture-kit`; sticky CG fallback on TCC/API hard fail |
-| CI | GitHub Actions on `macos-latest`: `cargo test` + `clippy -D warnings` + `smoke-fake` |
-| Feature map / tests | Tier A cargo tags (F5/F7/F11) + `mise run smoke-fake` (no live OpenAI) |
+| CI | GitHub Actions on `macos-latest`: `cargo test` + `clippy` + `smoke-fake` + sidecar `npm test` + signing stamp + Screen Recording CLI smoke |
+| Feature map / tests | `.cursor/skills/verify-sherpa/` + Tier A cargo tags + `mise run smoke-fake` / `mise run verify-headless` |
 
 Outside the allowlist: **no capture, no network**. Permission denied fails soft (no image upload).
 
@@ -59,7 +59,14 @@ Checks:
 cargo test
 cargo clippy --all-targets -- -D warnings
 mise run smoke-fake
+mise run sidecar-test
+mise run signing-check
+# or the full headless suite with evidence under dist/verify/:
+mise run verify-headless
 ```
+
+Agents: use project skill `.cursor/skills/verify-sherpa/` (feature map + doctor/drive/cleanup).
+For parallel runs set `SHERPA_TEST_MODE=1` plus ephemeral `SHERPA_PI_DURABLE_PORT` / `SHERPA_PI_DURABLE_DATA`.
 
 ## Allowlist (bundle IDs)
 

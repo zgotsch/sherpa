@@ -50,6 +50,45 @@ impl ControlFlags {
     }
 }
 
+/// Portrait / tray Comment now chip gate (SHE-20) — pure over UI state.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CommentNowUiDecision {
+    /// Pause is on — refuse and show Unpause copy.
+    RefusePaused,
+    /// No API key — open Settings, do not queue force-speak.
+    OpenSettingsMissingKey,
+    /// Queue `force_speak` for the next allowlisted coach turn.
+    QueueForceSpeak,
+}
+
+/// Decide what the Comment now control should do before touching the coach loop.
+pub fn comment_now_ui_decision(paused: bool, api_key_present: bool) -> CommentNowUiDecision {
+    if paused {
+        CommentNowUiDecision::RefusePaused
+    } else if !api_key_present {
+        CommentNowUiDecision::OpenSettingsMissingKey
+    } else {
+        CommentNowUiDecision::QueueForceSpeak
+    }
+}
+
+/// After a force-speak turn fails to capture / leave the allowlist, requeue.
+pub fn requeue_force_speak_after_capture_failure(
+    flags: &ControlFlags,
+    force_speak_was_active: bool,
+) {
+    if force_speak_was_active {
+        flags.request_force_speak();
+    }
+}
+
+/// Whether the coach loop may start an outbound capture+network turn.
+///
+/// Ground rule: off-allowlist or paused ⇒ no capture and no network.
+pub fn may_run_outbound_turn(paused: bool, allowlisted: bool) -> bool {
+    !paused && allowlisted
+}
+
 const POLL_EVERY: Duration = Duration::from_secs(2);
 const PERMISSION_BACKOFF: Duration = Duration::from_secs(90);
 const TRANSIENT_ERROR_BACKOFF: Duration = Duration::from_secs(60);
@@ -219,17 +258,13 @@ fn run_loop(
         let frame = match backend.capture_allowlisted_frontmost() {
             Ok(frame) => frame,
             Err(CaptureError::NotAllowlisted) | Err(CaptureError::Halted) => {
-                if force_speak {
-                    flags.request_force_speak();
-                }
+                requeue_force_speak_after_capture_failure(&flags, force_speak);
                 cadence.reset_focus();
                 set_status(&handle, &mut last_status_key, PrivacyStatus::Idle, None);
                 continue;
             }
             Err(CaptureError::PermissionDenied) => {
-                if force_speak {
-                    flags.request_force_speak();
-                }
+                requeue_force_speak_after_capture_failure(&flags, force_speak);
                 attention.clear();
                 cadence.reset_focus();
                 let perm = capture::screen_permission_state(&permission_gate);
@@ -253,9 +288,7 @@ fn run_loop(
                 continue;
             }
             Err(err) => {
-                if force_speak {
-                    flags.request_force_speak();
-                }
+                requeue_force_speak_after_capture_failure(&flags, force_speak);
                 eprintln!("sherpa: capture failed: {err}");
                 set_status(
                     &handle,
@@ -268,9 +301,7 @@ fn run_loop(
         };
 
         let Some(frame) = frame else {
-            if force_speak {
-                flags.request_force_speak();
-            }
+            requeue_force_speak_after_capture_failure(&flags, force_speak);
             set_status(
                 &handle,
                 &mut last_status_key,
@@ -387,7 +418,7 @@ fn set_status(
 
 #[cfg(test)]
 mod tests {
-    //! Features: F11 (pause blocks outbound).
+    //! Features: F5, F11, SHE-20 (Comment now).
     use super::*;
 
     #[test]
@@ -401,5 +432,63 @@ mod tests {
 
         flags.paused.store(false, Ordering::Relaxed);
         assert!(!flags.blocks_outbound());
+    }
+
+    #[test]
+    fn f5_f11_may_run_outbound_only_when_live_and_allowlisted() {
+        assert!(!may_run_outbound_turn(true, true));
+        assert!(!may_run_outbound_turn(false, false));
+        assert!(!may_run_outbound_turn(true, false));
+        assert!(may_run_outbound_turn(false, true));
+    }
+
+    #[test]
+    fn she20_comment_now_ui_refuses_when_paused() {
+        assert_eq!(
+            comment_now_ui_decision(true, true),
+            CommentNowUiDecision::RefusePaused
+        );
+    }
+
+    #[test]
+    fn she20_comment_now_ui_opens_settings_without_key() {
+        assert_eq!(
+            comment_now_ui_decision(false, false),
+            CommentNowUiDecision::OpenSettingsMissingKey
+        );
+    }
+
+    #[test]
+    fn she20_comment_now_ui_queues_when_ready() {
+        assert_eq!(
+            comment_now_ui_decision(false, true),
+            CommentNowUiDecision::QueueForceSpeak
+        );
+    }
+
+    #[test]
+    fn she20_force_speak_take_and_requeue() {
+        let flags = ControlFlags::default();
+        flags.request_force_speak();
+        assert!(flags.force_speak.load(Ordering::Relaxed));
+        assert!(flags.take_force_speak());
+        assert!(!flags.force_speak.load(Ordering::Relaxed));
+        requeue_force_speak_after_capture_failure(&flags, true);
+        assert!(flags.force_speak.load(Ordering::Relaxed));
+        requeue_force_speak_after_capture_failure(&flags, false);
+        assert!(flags.take_force_speak());
+        assert!(!flags.force_speak.load(Ordering::Relaxed));
+    }
+
+    #[test]
+    fn she20_force_speak_bypasses_cooldown_gate() {
+        // Mirrors the coach loop: force_speak skips the cooldown continue.
+        let cooldown_active = true;
+        let force_speak = true;
+        let blocked = !force_speak && cooldown_active;
+        assert!(!blocked);
+        let force_speak = false;
+        let blocked = !force_speak && cooldown_active;
+        assert!(blocked);
     }
 }

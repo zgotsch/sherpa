@@ -21,10 +21,13 @@ import { CodemodeSandbox } from "@earendil-works/pi-codemode";
 import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
 
 import { CoachTurn, SherpaCoach } from "./coach-extension.mjs";
+import { applyForceSpeakOverride } from "./force_speak.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, "..");
-const DATA = path.join(ROOT, "data");
+const DATA = process.env.SHERPA_PI_DURABLE_DATA
+  ? path.resolve(process.env.SHERPA_PI_DURABLE_DATA)
+  : path.join(ROOT, "data");
 const PORT = Number(process.env.SHERPA_PI_DURABLE_PORT || 8787);
 const HOST = process.env.SHERPA_PI_DURABLE_HOST || "127.0.0.1";
 const SQLITE = path.join(DATA, "sherpa-coach.sqlite");
@@ -113,17 +116,12 @@ async function coachTurn(body) {
   }
 
   let { gate, commentary } = outcome.result;
-  if (forceSpeak && gate && !gate.speak) {
+  const before = gate;
+  gate = applyForceSpeakOverride(gate, forceSpeak);
+  if (forceSpeak && before && !before.speak && gate?.speak) {
     console.log(
-      `sherpa-pi-durable: force_speak overriding Skip (${gate.reason || gate.situation})`,
+      `sherpa-pi-durable: force_speak overriding Skip (${before.reason || before.situation})`,
     );
-    gate = {
-      ...gate,
-      speak: true,
-      situation: gate.situation === "flow" ? "focus_change" : gate.situation,
-      reason: null,
-      forced: true,
-    };
     // Need commentary if classify skipped the comment phase.
     if (!commentary) {
       const { runCommentaryResponses } = await import("./openai.mjs");

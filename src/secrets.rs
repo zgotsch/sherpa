@@ -4,9 +4,15 @@ use std::path::PathBuf;
 
 use rune::credentials::Credentials;
 
-/// Keychain service — matches Sherpa.app bundle id so Keychain identity stays aligned.
+/// Product Keychain service — matches Sherpa.app bundle id.
+/// Prefer [`keychain_service`] so `SHERPA_TEST_MODE` / `SHERPA_KEYCHAIN_SERVICE` work.
 pub const KEYCHAIN_SERVICE: &str = "com.zgotsch.sherpa";
 pub const KEYCHAIN_ACCOUNT: &str = "openai_api_key";
+
+/// Effective Keychain service (honors minimal test-mode overrides).
+pub fn keychain_service() -> String {
+    crate::test_mode::keychain_service_override().unwrap_or_else(|| KEYCHAIN_SERVICE.to_string())
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ApiKeySource {
@@ -114,7 +120,7 @@ fn env_has_key() -> bool {
 }
 
 fn keychain_has_key() -> bool {
-    match Credentials::system().read(KEYCHAIN_SERVICE) {
+    match Credentials::system().read(&keychain_service()) {
         Ok(Some(cred)) => !cred.secret().is_empty(),
         Ok(None) | Err(_) => false,
     }
@@ -139,7 +145,7 @@ pub fn resolve_api_key() -> Option<String> {
 }
 
 fn keychain_get() -> Option<String> {
-    let cred = Credentials::system().read(KEYCHAIN_SERVICE).ok()??;
+    let cred = Credentials::system().read(&keychain_service()).ok()??;
     let secret = cred.secret();
     if secret.is_empty() {
         return None;
@@ -159,14 +165,14 @@ pub fn save_api_key(secret: &str) -> Result<(), String> {
         return Err("API key is empty".into());
     }
     Credentials::system()
-        .write(KEYCHAIN_SERVICE, KEYCHAIN_ACCOUNT, trimmed.as_bytes())
+        .write(&keychain_service(), KEYCHAIN_ACCOUNT, trimmed.as_bytes())
         .map_err(|e| e.to_string())
 }
 
 /// Remove the Keychain item (env fallback still works if set).
 pub fn clear_api_key() -> Result<(), String> {
     Credentials::system()
-        .delete(KEYCHAIN_SERVICE)
+        .delete(&keychain_service())
         .map_err(|e| e.to_string())
 }
 

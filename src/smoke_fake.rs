@@ -1,20 +1,53 @@
 //! Deterministic fake-backend smoke driver (Tier B).
 //!
-//! Features: F2, F5, F7, F11 — no live OpenAI, no Screen Recording required.
+//! Features: F2, F5, F7, F11, SHE-20 — no live OpenAI, no Screen Recording required.
 //!
 //! Run: `cargo run -- --smoke-fake` or `mise run smoke-fake`.
 
 use std::fs;
 use std::path::PathBuf;
-use std::sync::atomic::Ordering;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use crate::capture::backend::{CaptureBackend, CaptureError, CaptureFrame, FrontmostApp};
 use crate::capture::{is_allowed, AllowedApp};
-use crate::coach::ControlFlags;
+use crate::coach::{
+    comment_now_ui_decision, may_run_outbound_turn, CommentNowUiDecision, ControlFlags,
+};
 use crate::openai::commentary::parse_coach_reply;
 use crate::openai::SpeakDecision;
 use crate::ui::PrivacyStatus;
+
+/// Counts decide/network attempts — privacy gate must leave this at zero when
+/// paused or off-allowlist.
+#[derive(Default)]
+struct NetworkTrap {
+    calls: AtomicUsize,
+}
+
+impl NetworkTrap {
+    fn call(&self) {
+        self.calls.fetch_add(1, Ordering::SeqCst);
+    }
+
+    fn count(&self) -> usize {
+        self.calls.load(Ordering::SeqCst)
+    }
+}
+
+/// Simulate one coach outbound decision iff the privacy gate allows it.
+fn maybe_outbound(
+    trap: &NetworkTrap,
+    paused: bool,
+    allowlisted: bool,
+) -> Result<(), &'static str> {
+    if !may_run_outbound_turn(paused, allowlisted) {
+        return Err("blocked");
+    }
+    trap.call();
+    Ok(())
+}
 
 #[derive(Debug, Clone)]
 struct FakeCapture {
@@ -196,6 +229,56 @@ pub fn run() -> i32 {
         Err(CaptureError::Halted) => Check::pass("F11", "pause_halts_capture", "Halted"),
         other => Check::fail("F11", "pause_halts_capture", format!("{other:?}")),
     });
+
+    // F5 + F11 — network trap: off-list / paused never dial out
+    let trap = Arc::new(NetworkTrap::default());
+    let _ = maybe_outbound(&trap, true, true);
+    let _ = maybe_outbound(&trap, false, false);
+    checks.push(if trap.count() == 0 {
+        Check::pass(
+            "F5/F11",
+            "privacy_gate_no_network",
+            "paused + off-list produced 0 network calls",
+        )
+    } else {
+        Check::fail(
+            "F5/F11",
+            "privacy_gate_no_network",
+            format!("expected 0 network calls, got {}", trap.count()),
+        )
+    });
+    let _ = maybe_outbound(&trap, false, true);
+    checks.push(if trap.count() == 1 {
+        Check::pass(
+            "F5/F11",
+            "privacy_gate_allows_when_watching",
+            "allowlisted + unpaused dials once",
+        )
+    } else {
+        Check::fail(
+            "F5/F11",
+            "privacy_gate_allows_when_watching",
+            format!("expected 1 network call, got {}", trap.count()),
+        )
+    });
+
+    // SHE-20 — Comment now UI state machine
+    checks.push(
+        match comment_now_ui_decision(true, true) {
+            CommentNowUiDecision::RefusePaused => {
+                Check::pass("SHE-20", "comment_now_paused", "RefusePaused")
+            }
+            other => Check::fail("SHE-20", "comment_now_paused", format!("{other:?}")),
+        },
+    );
+    checks.push(
+        match comment_now_ui_decision(false, false) {
+            CommentNowUiDecision::OpenSettingsMissingKey => {
+                Check::pass("SHE-20", "comment_now_no_key", "OpenSettingsMissingKey")
+            }
+            other => Check::fail("SHE-20", "comment_now_no_key", format!("{other:?}")),
+        },
+    );
 
     // F7 — fake Decisions gate + commentary parse (no network)
     let gate = serde_json::json!({
