@@ -1,11 +1,11 @@
 ---
 name: sherpa-ui-copy
-description: Write or edit UI copy for the Sherpa macOS app: labels, buttons, help text, section names, menu items, empty states, permission rows, error and notice banners, tooltips, status text. Use for any user-visible string in Sherpa's interface. Not for Sherpa's own spoken or written messages.
+description: Write or edit UI copy for the Sherpa macOS app, including while creating or revising design mocks: labels, buttons, help text, section names, menu items, empty states, permission rows, error and notice banners, tooltips, status text. Use for any user-visible string in Sherpa's interface. Not for Sherpa's own spoken or written messages.
 ---
 
 # Sherpa UI copy
 
-Draft, for the Project's agents. Interface text only. Messages Sherpa sends to the person (replies, speak-ups, spoken output) get their own guidelines.
+Draft, for the Project's agents. Interface text only. Use it whenever a mock is created or revised, so copy is settled in the mock before code; the mock is then the source of truth for the strings. Messages Sherpa sends to the person (replies, speak-ups, spoken output) get their own guidelines.
 
 ## Voice
 
@@ -18,7 +18,7 @@ Sherpa is a tool for developers of every experience level, including veterans wh
 
 ## Workflow
 
-1. List the facts you may use: what the code does today and what the mock shows. Nothing else.
+1. List the facts you may use: what the feature actually does (or will do once built, per the approved pitch), and any mock that already exists. Nothing else.
 2. Draft each string. Every word earns its place. Lead with what the person acts on.
 3. Run the deletion pass on every string.
 4. Check vocabulary and honesty.
@@ -61,4 +61,4 @@ These show a principle. They are not strings to copy.
 ## Scope limits
 
 - UI copy only. Do not write Sherpa's replies, speak-ups, or spoken text.
-- Do not edit approved mocks to fit copy. If copy does not fit, shorten the copy.
+- When making a mock, write its copy with this skill. Once a mock is approved, do not edit it to fit new copy; shorten the copy instead.

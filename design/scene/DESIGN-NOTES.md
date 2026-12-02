@@ -5,6 +5,7 @@ Base: r2 main panel, r1 Settings structure (sidebar, five sections, form rows), 
 Every element in `index.tsx` carries a `data-story` attribute naming the story numbers below. Story numbers are those in `/workspace/sherpa-design/USER-STORIES.md`.
 
 ## Rules applied
+- All copy in a new or revised mock is written with `sherpa-ui-copy`.
 - Only "Sherpa". Peer copy: useful tool for any experience level — no condescending product phrasing. No task manager: "Your place" is one editable line.
 - Colour is a signal: amber = you (your turns, a live mic, and "needs permission", which is your action); blue = Sherpa (its turns, line refs, the ring, selected states). Everything else is neutral. No red/green in the diff.
 - **Dashed key chip = proposed shortcut.** None of the keys exist in the build. Each still that shows one carries the line "Dashed keys are proposed shortcuts, not in the build." Proposed: `↵` Show line, `esc` Dismiss / Decline, `⌘↵` Allow, hold `Right ⌥` to talk (the build's stored default). The ladder's 1/2/3 and ⌘⇧A from r2 are gone.

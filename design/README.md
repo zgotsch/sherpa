@@ -3,6 +3,8 @@
 Approved design-r3 Stageshow scene + stills. UI PRs must update the mock in the
 same PR **or** explain why the mock is already right.
 
+All copy in a new or revised mock is written with `sherpa-ui-copy`.
+
 | Path | Role |
 |---|---|
 | `scene/` | Stageshow scene (`v.css`, `index.tsx`, `content.ts`) |
