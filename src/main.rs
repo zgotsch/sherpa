@@ -58,6 +58,17 @@ fn main() {
         );
         std::process::exit(if granted { 0 } else { 1 });
     }
+    // Diagnose Settings-on / preflight-off without prompting.
+    if args.iter().any(|a| a == "--diagnose-screen-permission") {
+        let gate = capture::PermissionPromptGate::default();
+        print!("{}", capture::diagnose_screen_permission_report(&gate));
+        let state = capture::screen_permission_state(&gate);
+        std::process::exit(match state {
+            capture::ScreenPermissionState::Granted => 0,
+            capture::ScreenPermissionState::Missing => 1,
+            capture::ScreenPermissionState::SettingsOnPreflightOff => 2,
+        });
+    }
 
     // Local dogfood: load gitignored `.env` (never logged). Keychain still preferred.
     secrets::load_dotenv();

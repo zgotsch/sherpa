@@ -75,8 +75,8 @@ fn run_loop(
     let mut cadence = Cadence::default();
     let mut cooldown_until: Option<Instant> = None;
     let mut last_status_key = String::new();
-    let mut permission_prompted = false;
-    let mut permission_notice_sent = false;
+    let mut permission_gate = capture::PermissionPromptGate::default();
+    let mut permission_notice_key = String::new();
     // Bundle id we last raised the portrait for (allowlisted frontmost transition).
     let mut last_raised_bundle: Option<String> = None;
 
@@ -130,33 +130,39 @@ fn run_loop(
         }
 
         // Soft-fail Screen Recording before any capture/network work.
-        if !capture::screen_recording_granted() {
-            if !permission_prompted {
-                permission_prompted = true;
-                let _ = capture::request_screen_recording();
-            }
-            if !capture::screen_recording_granted() {
-                attention.clear();
-                cadence.reset_focus();
-                set_status(
-                    &handle,
-                    &mut last_status_key,
-                    PrivacyStatus::NeedsPermission,
-                    Some(allowed.display_name),
-                );
-                if !permission_notice_sent {
-                    permission_notice_sent = true;
-                    handle.update(|s, _| {
-                        s.comment = capture::PERMISSION_HINT.into();
-                    });
+        // Prompt at most once; Settings-on/preflight-off gets guided toggle UX.
+        let perm = capture::ensure_screen_permission(&mut permission_gate);
+        if perm.privacy_blocked() {
+            attention.clear();
+            cadence.reset_focus();
+            let privacy = match perm {
+                capture::ScreenPermissionState::SettingsOnPreflightOff => {
+                    PrivacyStatus::PermissionMismatch
                 }
-                cooldown_until = Some(now + PERMISSION_BACKOFF);
-                continue;
+                _ => PrivacyStatus::NeedsPermission,
+            };
+            set_status(
+                &handle,
+                &mut last_status_key,
+                privacy,
+                Some(allowed.display_name),
+            );
+            let notice_key = format!("{privacy:?}:{}", perm.hint());
+            if permission_notice_key != notice_key {
+                permission_notice_key = notice_key;
+                let hint = perm.hint().to_string();
+                handle.update(|s, _| {
+                    s.comment = hint;
+                });
+                // Open Settings once when we enter the mismatch repair path.
+                if matches!(privacy, PrivacyStatus::PermissionMismatch) {
+                    capture::open_screen_recording_settings();
+                }
             }
-            permission_notice_sent = false;
-        } else if permission_notice_sent {
-            permission_notice_sent = false;
+            cooldown_until = Some(now + PERMISSION_BACKOFF);
+            continue;
         }
+        permission_notice_key.clear();
 
         set_status(
             &handle,
@@ -226,14 +232,22 @@ fn run_loop(
                 }
                 attention.clear();
                 cadence.reset_focus();
+                let perm = capture::screen_permission_state(&permission_gate);
+                let privacy = match perm {
+                    capture::ScreenPermissionState::SettingsOnPreflightOff => {
+                        PrivacyStatus::PermissionMismatch
+                    }
+                    _ => PrivacyStatus::NeedsPermission,
+                };
                 set_status(
                     &handle,
                     &mut last_status_key,
-                    PrivacyStatus::NeedsPermission,
+                    privacy,
                     Some(allowed.display_name),
                 );
-                handle.update(|s, _| {
-                    s.comment = capture::PERMISSION_HINT.into();
+                let hint = perm.hint().to_string();
+                handle.update(move |s, _| {
+                    s.comment = hint;
                 });
                 cooldown_until = Some(now + PERMISSION_BACKOFF);
                 continue;
@@ -362,7 +376,10 @@ fn set_status(
         s.privacy = privacy;
         if let Some(name) = app_owned {
             s.last_frontmost = Some(name);
-        } else if !matches!(privacy, PrivacyStatus::NeedsPermission) {
+        } else if !matches!(
+            privacy,
+            PrivacyStatus::NeedsPermission | PrivacyStatus::PermissionMismatch
+        ) {
             s.last_frontmost = None;
         }
     });

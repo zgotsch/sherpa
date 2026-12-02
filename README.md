@@ -17,7 +17,7 @@ Built with **[Rune](https://github.com/anomalyco/rune)** (Rust GPU UI). Not Swif
 | Decisions speak/skip | **Pi Durable** `models.classify` (GPT-6 Luna / openai-decisions) |
 | Commentary when speak | GenerationTask inside Durable (Responses fallback) |
 | Attention highlight overlay | Works (transient click-through ring over normalized region) |
-| Screen Recording / TCC UX | Works (preflight + prompt, Needs Permission pill, Screen Recording… / Retry) |
+| Screen Recording / TCC UX | Works (preflight + one prompt; Settings-on/preflight-off → toggle+relaunch guidance) |
 | Comment cadence | Event triggers (focus / title / error-idle / 3m heartbeat) + ≥25s hard rate limit |
 | Comment now | Portrait / tray force-Speak (bypasses Decisions Skip) |
 | Spoken audio | macOS `say` when commentary is shown; Pause stops speech |
