@@ -63,6 +63,10 @@ impl ControlFlags {
         self.force_speak.swap(false, Ordering::Relaxed)
     }
 
+    pub fn force_speak_pending(&self) -> bool {
+        self.force_speak.load(Ordering::Relaxed)
+    }
+
     pub fn set_pending_ask(&self, question: Option<String>) {
         let mut guard = self.pending_ask.lock().unwrap_or_else(|e| e.into_inner());
         *guard = question.and_then(|q| {
@@ -166,11 +170,25 @@ pub fn attempt_outbound_turn(
     backend: &dyn CaptureBackend,
     decide: &DecideFn<'_>,
 ) -> OutboundTurnOutcome {
+    attempt_outbound_turn_for_pid(is_paused, allowlisted, backend, decide, None)
+}
+
+pub fn attempt_outbound_turn_for_pid(
+    is_paused: &dyn Fn() -> bool,
+    allowlisted: bool,
+    backend: &dyn CaptureBackend,
+    decide: &DecideFn<'_>,
+    editor_pid: Option<i32>,
+) -> OutboundTurnOutcome {
     if !may_run_outbound_turn(is_paused(), allowlisted) {
         return OutboundTurnOutcome::BlockedByPrivacyGate;
     }
 
-    let frame = match backend.capture_allowlisted_frontmost() {
+    let captured = match editor_pid {
+        Some(pid) => backend.capture_allowlisted_pid(pid),
+        None => backend.capture_allowlisted_frontmost(),
+    };
+    let frame = match captured {
         Ok(Some(frame)) => frame,
         Ok(None) => return OutboundTurnOutcome::NoFrame,
         Err(err) => return OutboundTurnOutcome::CaptureFailed(err),
@@ -282,7 +300,44 @@ fn run_loop(
 
         // Privacy gate reads the live allowlist from the SQLite state store.
         crate::store::refresh_live_allowlist_from_store();
-        let Some(allowed) = is_allowed(&front.bundle_id) else {
+        let ask_waiting = flags.force_speak_pending();
+        let allowed_front = is_allowed(&front.bundle_id);
+        let mut ask_editor_pid: Option<i32> = None;
+        let allowed = if let Some(app) = allowed_front {
+            app
+        } else if ask_waiting {
+            // Focusing Sherpa to Ask must not stall: capture the last allowlisted editor.
+            let pid_slot = Arc::new(Mutex::new(None));
+            {
+                let slot = Arc::clone(&pid_slot);
+                handle.update(move |s, _| {
+                    *slot.lock().unwrap_or_else(|e| e.into_inner()) = s.last_editor_pid;
+                });
+            }
+            let pid = pid_slot
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .to_owned();
+            let Some(pid) = pid.filter(|p| *p > 0) else {
+                let _ = flags.take_force_speak();
+                handle.update(|s, _| {
+                    s.set_notice("Focus an allowed editor, then Ask Sherpa.");
+                });
+                continue;
+            };
+            ask_editor_pid = Some(pid);
+            let label_slot = Arc::new(Mutex::new(String::from("Editor")));
+            {
+                let slot = Arc::clone(&label_slot);
+                handle.update(move |s, _| {
+                    if let Some(name) = s.last_frontmost.clone() {
+                        *slot.lock().unwrap_or_else(|e| e.into_inner()) = name;
+                    }
+                });
+            }
+            let label = label_slot.lock().unwrap_or_else(|e| e.into_inner()).clone();
+            crate::capture::AllowedApp::new(label, "ask.remembered.editor")
+        } else {
             cadence.reset_focus();
             last_raised_bundle = None;
             set_status(&handle, &mut last_status_key, PrivacyStatus::Idle, None);
@@ -291,7 +346,9 @@ fn run_loop(
 
         // Allowlisted editor just became (or switched to) frontmost → raise portrait
         // without stealing key focus from the editor (orderFrontRegardless).
-        if last_raised_bundle.as_deref() != Some(allowed.bundle_id.as_str()) {
+        if ask_editor_pid.is_none()
+            && last_raised_bundle.as_deref() != Some(allowed.bundle_id.as_str())
+        {
             last_raised_bundle = Some(allowed.bundle_id.clone());
             portrait::raise_without_focus(&handle);
         }
@@ -339,12 +396,14 @@ fn run_loop(
         );
 
         // Remember the allowlisted editor pid for Show line (Sherpa may become frontmost).
-        {
+        // Do not overwrite it with Sherpa's pid while Ask is capturing the remembered editor.
+        if ask_editor_pid.is_none() {
             let pid = front.pid;
             let app_label = allowed.display_name.clone();
             let title = front.window_title.clone();
             handle.update(move |s, _| {
                 s.last_editor_pid = pid;
+                s.last_frontmost = Some(app_label.clone());
                 s.consider_place_from_capture(&app_label, title.as_deref());
             });
         }
@@ -430,16 +489,21 @@ fn run_loop(
             )
         };
 
-        let Some(outbound) = continue_after_cadence_trigger(
-            force_speak,
-            interrupt,
-            trigger,
-            &is_paused,
-            true,
-            &backend,
-            &decide,
-        ) else {
-            continue;
+        let outbound = if let Some(pid) = ask_editor_pid {
+            attempt_outbound_turn_for_pid(&is_paused, true, &backend, &decide, Some(pid))
+        } else {
+            match continue_after_cadence_trigger(
+                force_speak,
+                interrupt,
+                trigger,
+                &is_paused,
+                true,
+                &backend,
+                &decide,
+            ) {
+                Some(outcome) => outcome,
+                None => continue,
+            }
         };
 
         match outbound {
@@ -538,9 +602,16 @@ fn run_loop(
                         // TTS / `say` deferred to v2 — Sherpa card text is the surface.
                         speech::speaker().stop();
                         let spoken = text.clone();
+                        let asked = force_speak;
+                        let situation_for_tag = situation.clone();
                         handle.update(move |s, _| {
                             s.privacy = PrivacyStatus::Watching;
                             s.last_frontmost = Some(label);
+                            let tag = crate::interactions::SpeakTag::from_speak(
+                                &situation_for_tag,
+                                has_attention,
+                                asked,
+                            );
                             if let Some(proposal) = edit {
                                 // Production edit-request UI — Allow is the only write path.
                                 let history_body = if spoken.is_empty() {
@@ -548,10 +619,10 @@ fn run_loop(
                                 } else {
                                     spoken
                                 };
-                                s.push_history(context, history_body, has_attention);
+                                s.push_history_tagged(context, history_body, has_attention, tag);
                                 s.offer_edit_request(proposal);
                             } else {
-                                s.push_history(context, spoken, has_attention);
+                                s.push_history_tagged(context, spoken, has_attention, tag);
                             }
                             s.api_key_source = secrets::api_key_source();
                             s.api_key_present = s.api_key_source.is_some();
@@ -563,9 +634,7 @@ fn run_loop(
                         eprintln!("sherpa: decisions skip ({reason})");
                         // Always refresh the Sherpa card so Skip isn't mistaken for a dead loop.
                         handle.update(move |s, _| {
-                            s.set_notice(format!(
-                                "Watching — quiet ({reason}). Ask Sherpa if you want a take."
-                            ));
+                            s.set_notice("Watching — quiet. Ask Sherpa if you want a take.");
                             s.api_key_source = secrets::api_key_source();
                             s.api_key_present = s.api_key_source.is_some();
                         });
@@ -593,6 +662,30 @@ fn run_loop(
     }
 }
 
+/// Pause forgets the editor. Leaving it for Sherpa or another app keeps the pid
+/// so Ask and Show line still target that editor.
+pub(crate) fn apply_privacy_to_editor_memory(
+    paused: bool,
+    privacy: PrivacyStatus,
+    app: Option<&str>,
+    last_frontmost: &mut Option<String>,
+    last_editor_pid: &mut Option<i32>,
+) {
+    if paused || matches!(privacy, PrivacyStatus::Paused) {
+        *last_frontmost = None;
+        *last_editor_pid = None;
+        return;
+    }
+    if let Some(name) = app {
+        *last_frontmost = Some(name.to_string());
+    } else if !matches!(
+        privacy,
+        PrivacyStatus::NeedsPermission | PrivacyStatus::PermissionMismatch
+    ) {
+        *last_frontmost = None;
+    }
+}
+
 fn set_status(
     handle: &AppHandle<State>,
     last_key: &mut String,
@@ -608,20 +701,23 @@ fn set_status(
     handle.update(move |s, _| {
         if s.paused {
             s.privacy = PrivacyStatus::Paused;
-            s.last_frontmost = None;
-            s.last_editor_pid = None;
+            apply_privacy_to_editor_memory(
+                true,
+                PrivacyStatus::Paused,
+                None,
+                &mut s.last_frontmost,
+                &mut s.last_editor_pid,
+            );
             return;
         }
         s.privacy = privacy;
-        if let Some(name) = app_owned {
-            s.last_frontmost = Some(name);
-        } else if !matches!(
+        apply_privacy_to_editor_memory(
+            false,
             privacy,
-            PrivacyStatus::NeedsPermission | PrivacyStatus::PermissionMismatch
-        ) {
-            s.last_frontmost = None;
-            s.last_editor_pid = None;
-        }
+            app_owned.as_deref(),
+            &mut s.last_frontmost,
+            &mut s.last_editor_pid,
+        );
     });
 }
 
@@ -735,6 +831,18 @@ mod tests {
                 return Ok(None);
             };
             if is_allowed(&front.bundle_id).is_none() {
+                return Err(CaptureError::NotAllowlisted);
+            }
+            Ok(self.frame.clone())
+        }
+
+        fn capture_allowlisted_pid(&self, pid: i32) -> Result<Option<CaptureFrame>, CaptureError> {
+            // Remembered editor capture ignores current frontmost (Ask while Sherpa is focused).
+            self.captures.fetch_add(1, Ordering::SeqCst);
+            if self.paused {
+                return Err(CaptureError::Halted);
+            }
+            if pid != 4242 {
                 return Err(CaptureError::NotAllowlisted);
             }
             Ok(self.frame.clone())
@@ -940,5 +1048,129 @@ mod tests {
         assert!(matches!(outcome, OutboundTurnOutcome::Decided { .. }));
         assert_eq!(backend.captures.load(Ordering::SeqCst), 1);
         assert_eq!(brain.calls.load(Ordering::SeqCst), 1);
+    }
+
+    #[test]
+    fn ask_while_sherpa_focused_captures_remembered_editor_pid() {
+        let backend = CountingCapture {
+            paused: false,
+            front: Some(FrontmostApp {
+                bundle_id: crate::capture::permission::SHERPA_BUNDLE_ID.into(),
+                name: "Sherpa".into(),
+                window_title: None,
+                pid: Some(9),
+            }),
+            frame: Some(tiny_frame()),
+            captures: AtomicUsize::new(0),
+        };
+        let brain = CountingBrain::new();
+        let is_paused = || false;
+        let decide = |frame: &CaptureFrame| {
+            brain.calls.fetch_add(1, Ordering::SeqCst);
+            let _ = frame;
+            Ok((
+                SpeakDecision::Skip {
+                    reason: "test".into(),
+                    highlight: false,
+                },
+                None::<SherpaReply>,
+            ))
+        };
+        // Current frontmost is Sherpa, so frontmost capture would refuse.
+        let frontmost = attempt_outbound_turn(&is_paused, false, &backend, &decide);
+        assert!(matches!(
+            frontmost,
+            OutboundTurnOutcome::BlockedByPrivacyGate
+        ));
+        assert_eq!(backend.captures.load(Ordering::SeqCst), 0);
+
+        let outcome =
+            attempt_outbound_turn_for_pid(&is_paused, true, &backend, &decide, Some(4242));
+        assert!(matches!(outcome, OutboundTurnOutcome::Decided { .. }));
+        assert_eq!(backend.captures.load(Ordering::SeqCst), 1);
+        assert_eq!(brain.calls.load(Ordering::SeqCst), 1);
+    }
+
+    #[test]
+    fn ask_after_sherpa_focus_poll_still_captures_remembered_editor() {
+        let mut last_frontmost = None;
+        let mut last_editor_pid = None;
+
+        apply_privacy_to_editor_memory(
+            false,
+            PrivacyStatus::Watching,
+            Some("Zed"),
+            &mut last_frontmost,
+            &mut last_editor_pid,
+        );
+        last_editor_pid = Some(4242);
+
+        // Sherpa focused, no Ask, for one poll: Idle must keep the editor pid.
+        apply_privacy_to_editor_memory(
+            false,
+            PrivacyStatus::Idle,
+            None,
+            &mut last_frontmost,
+            &mut last_editor_pid,
+        );
+        assert_eq!(last_editor_pid, Some(4242));
+        assert_eq!(
+            crate::editor_bridge::jump_preflight(crate::editor_bridge::JumpContext::new(
+                false,
+                last_editor_pid
+            )),
+            Ok(4242)
+        );
+
+        let backend = CountingCapture {
+            paused: false,
+            front: Some(FrontmostApp {
+                bundle_id: crate::capture::permission::SHERPA_BUNDLE_ID.into(),
+                name: "Sherpa".into(),
+                window_title: None,
+                pid: Some(9),
+            }),
+            frame: Some(tiny_frame()),
+            captures: AtomicUsize::new(0),
+        };
+        let brain = CountingBrain::new();
+        let is_paused = || false;
+        let decide = |frame: &CaptureFrame| {
+            brain.calls.fetch_add(1, Ordering::SeqCst);
+            let _ = frame;
+            Ok((
+                SpeakDecision::Skip {
+                    reason: "test".into(),
+                    highlight: false,
+                },
+                None::<SherpaReply>,
+            ))
+        };
+        let outcome = attempt_outbound_turn_for_pid(
+            &is_paused,
+            true,
+            &backend,
+            &decide,
+            last_editor_pid,
+        );
+        assert!(matches!(outcome, OutboundTurnOutcome::Decided { .. }));
+        assert_eq!(backend.captures.load(Ordering::SeqCst), 1);
+        assert_eq!(brain.calls.load(Ordering::SeqCst), 1);
+
+        apply_privacy_to_editor_memory(
+            true,
+            PrivacyStatus::Paused,
+            None,
+            &mut last_frontmost,
+            &mut last_editor_pid,
+        );
+        assert_eq!(last_editor_pid, None);
+        assert!(
+            crate::editor_bridge::jump_preflight(crate::editor_bridge::JumpContext::new(
+                true,
+                last_editor_pid
+            ))
+            .is_err()
+        );
     }
 }

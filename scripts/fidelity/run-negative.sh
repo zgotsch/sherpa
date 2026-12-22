@@ -63,6 +63,9 @@ wipe(Path("design/stills/r3/windows/settings-access.png"), "settings-access", (1
 ax_off = Path("design/stills/r3/windows/settings-access-ax-off.png")
 if ax_off.exists():
     wipe(ax_off, "settings-access-ax-off", (15, 16, 17))
+mismatch = Path("design/stills/r3/windows/settings-access-mismatch.png")
+if mismatch.exists():
+    wipe(mismatch, "settings-access-mismatch", (15, 16, 17))
 # Voice / Input surfaces — erase every element so fakes cannot coast on whole-image sim.
 voice = Path("design/stills/r3/windows/portrait-listening.png")
 if voice.exists():
@@ -166,6 +169,7 @@ mock_show=design/stills/r3/windows/portrait-show.png
 mock_applied=design/stills/r3/windows/portrait-applied.png
 mock_access=design/stills/r3/windows/settings-access.png
 mock_access_ax_off=design/stills/r3/windows/settings-access-ax-off.png
+mock_access_mismatch=design/stills/r3/windows/settings-access-mismatch.png
 mock_replies=design/stills/r3/windows/settings.png
 mock_voice=design/stills/r3/windows/portrait-listening.png
 mock_settings_input=design/stills/r3/windows/settings-input.png
@@ -213,6 +217,9 @@ while IFS= read -r real; do
       ;;
     erase-settings-access-ax-off-*)
       run_one "$base" "$real" settings-access-ax-off "$mock_access_ax_off" || fail=1
+      ;;
+    erase-settings-access-mismatch-*)
+      run_one "$base" "$real" settings-access-mismatch "$mock_access_mismatch" || fail=1
       ;;
     erase-settings-access-*)
       run_one "$base" "$real" settings-access "$mock_access" || fail=1

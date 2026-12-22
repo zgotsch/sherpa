@@ -126,6 +126,25 @@ fn keychain_has_key() -> bool {
     }
 }
 
+/// Honest Access preview: last four of the saved key, or a mask. Never the full secret.
+pub fn api_key_preview() -> String {
+    match resolve_api_key() {
+        Some(key) => mask_api_key(&key),
+        None => "sk-…".into(),
+    }
+}
+
+pub fn mask_api_key(key: &str) -> String {
+    let trimmed = key.trim();
+    let chars: Vec<char> = trimmed.chars().collect();
+    if chars.len() >= 4 {
+        let suffix: String = chars[chars.len() - 4..].iter().collect();
+        format!("sk-…{suffix}")
+    } else {
+        "sk-…".into()
+    }
+}
+
 /// Resolve an OpenAI API key without ever printing it.
 ///
 /// Order (prefer Keychain for daily `.app` use):
@@ -195,6 +214,13 @@ mod tests {
             "existing env must win"
         );
         unsafe { std::env::remove_var(marker) };
+    }
+
+    #[test]
+    fn mask_api_key_shows_suffix_or_honest_mask() {
+        assert_eq!(mask_api_key("sk-live-abcd1234"), "sk-…1234");
+        assert_eq!(mask_api_key("ab"), "sk-…");
+        assert_ne!(mask_api_key("sk-real-key-zzzz"), "sk-…3f9a");
     }
 
     #[test]

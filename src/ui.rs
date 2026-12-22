@@ -269,6 +269,7 @@ pub(crate) fn thread_view_model(
     expanded: bool,
     notice: Option<&str>,
     paused: bool,
+    open_card: bool,
 ) -> ThreadViewModel {
     if history.is_empty() {
         let empty = if notice.is_some() {
@@ -289,7 +290,7 @@ pub(crate) fn thread_view_model(
 
     let last = history.last();
     let (open_sherpa, open_attention, prior) = match last {
-        Some(entry) if history_who(entry) == HistoryWho::Sherpa => (
+        Some(entry) if open_card && history_who(entry) == HistoryWho::Sherpa => (
             Some(history_one_liner(entry)),
             entry.attention,
             &history[..history.len() - 1],
@@ -387,6 +388,29 @@ impl State {
             } else {
                 SpeakTag::Answer
             };
+            self.ix = InteractionState::from_history_tail(&entry.body, attention, tag);
+        }
+    }
+
+    pub fn push_history_tagged(
+        &mut self,
+        context: impl Into<String>,
+        body: impl Into<String>,
+        attention: bool,
+        tag: SpeakTag,
+    ) {
+        self.notice = None;
+        let entry = HistoryEntry {
+            context: context.into(),
+            body: body.into(),
+            attention,
+        };
+        self.history.push(entry.clone());
+        while self.history.len() > store::HISTORY_CAP {
+            self.history.remove(0);
+        }
+        store::append_history(&entry);
+        if !entry.body.starts_with("You asked:") && !entry.body.starts_with("You said:") {
             self.ix = InteractionState::from_history_tail(&entry.body, attention, tag);
         }
     }
@@ -525,7 +549,12 @@ fn decorate_show_line_notice(notice: String, ring_reshown: bool) -> String {
     }
 }
 
-fn apply_show_line_commit(s: &mut State, line: u32, result: Result<editor_bridge::JumpResult, String>, ring_reshown: bool) {
+fn apply_show_line_commit(
+    s: &mut State,
+    line: u32,
+    result: Result<editor_bridge::JumpResult, String>,
+    ring_reshown: bool,
+) {
     let notice = interactions::commit_show_line(&mut s.ix, line, result);
     let notice = decorate_show_line_notice(notice, ring_reshown);
     s.ix.jump_notice = Some(notice.clone());
@@ -644,9 +673,7 @@ pub(crate) fn action_allow_edit(s: &mut State) {
             });
             guard.armed = false;
         });
-    } else if let Some(note) =
-        interactions::allow_edit(&mut s.ix, editor_bridge::bridge(), ctx)
-    {
+    } else if let Some(note) = interactions::allow_edit(&mut s.ix, editor_bridge::bridge(), ctx) {
         s.set_notice(note);
     } else {
         // Applied success clears the strip; unavailable Allow is a no-op.
@@ -680,9 +707,7 @@ pub(crate) fn action_undo_applied(s: &mut State) {
             });
             guard.armed = false;
         });
-    } else if let Some(note) =
-        interactions::undo_applied(&mut s.ix, editor_bridge::bridge(), ctx)
-    {
+    } else if let Some(note) = interactions::undo_applied(&mut s.ix, editor_bridge::bridge(), ctx) {
         s.set_notice(note);
     }
 }
@@ -829,15 +854,11 @@ static CHEVRON_RIGHT_ICON: Icon = Icon {
 
 fn pause_glyph(color: Color) -> El {
     // Match mock Lucide Pause ~13pt / 1.6 stroke (reads heavier than prior thin).
-    icon(&PAUSE_ICON, 13.0)
-        .color(color)
-        .icon_stroke_scale(1.0)
+    icon(&PAUSE_ICON, 13.0).color(color).icon_stroke_scale(1.0)
 }
 
 fn gear_glyph(color: Color) -> El {
-    icon(&GEAR_ICON, 13.0)
-        .color(color)
-        .icon_stroke_scale(0.95)
+    icon(&GEAR_ICON, 13.0).color(color).icon_stroke_scale(0.95)
 }
 
 fn chevron_down(color: Color) -> El {
@@ -907,12 +928,7 @@ fn titlebar(s: &State, dark: bool, insets: ChromeInsets) -> El {
         // pl(14)+lights(52)+pr(8) ≈ 74pt to title (mock ~75).
         bar = bar.child(fidelity_traffic_lights().pr(8.0));
     }
-    bar.child(
-            text("Sherpa")
-                .font(ty::TITLE)
-                .color(t.t1)
-                .window_drag(),
-        )
+    bar.child(text("Sherpa").font(ty::TITLE).color(t.t1).window_drag())
         .child(el().grow(1.0).window_drag())
         .child(
             row()
@@ -941,15 +957,10 @@ fn titlebar(s: &State, dark: bool, insets: ChromeInsets) -> El {
                         }
                     },
                 ))
-                .child(icon_tool_button(
-                    "Settings",
-                    dark,
-                    gear_glyph(t.t2),
-                    |s| {
-                        refresh_api_key_presence(s);
-                        s.settings.open();
-                    },
-                )),
+                .child(icon_tool_button("Settings", dark, gear_glyph(t.t2), |s| {
+                    refresh_api_key_presence(s);
+                    s.settings.open();
+                })),
         )
 }
 
@@ -1020,6 +1031,7 @@ fn thread_panel(s: &State, dark: bool) -> El {
         s.history_expanded,
         s.notice.as_deref(),
         s.paused,
+        s.ix.open.is_some(),
     );
     // Mock thread sits ~2–3px higher; keep top padding tight.
     let mut thread = col().w_full().grow(1.0).pt(2.0).pb(4.0);
@@ -1043,11 +1055,7 @@ fn thread_panel(s: &State, dark: bool) -> El {
                         .gap(4.0)
                         .center_y()
                         .child(chevron_right(t.t3))
-                        .child(
-                            text(format!("{n} earlier"))
-                                .font(ty::META)
-                                .color(t.t3),
-                        ),
+                        .child(text(format!("{n} earlier")).font(ty::META).color(t.t3)),
                 ),
         );
     } else if s.history_expanded && s.history.len() > HISTORY_COLLAPSED_VISIBLE + 1 {
@@ -1069,11 +1077,10 @@ fn thread_panel(s: &State, dark: bool) -> El {
         thread = thread.child(one_liner_row(*who, line, dark));
     }
 
-    let jump_dup = s
-        .ix
-        .jump_notice
-        .as_deref()
-        .is_some_and(|j| s.notice.as_deref() == Some(j));
+    let jump_dup =
+        s.ix.jump_notice
+            .as_deref()
+            .is_some_and(|j| s.notice.as_deref() == Some(j));
     if let Some(notice) = s.notice.as_deref() {
         if !jump_dup {
             thread = thread.child(
@@ -1103,35 +1110,6 @@ fn thread_panel(s: &State, dark: bool) -> El {
 
     if let Some(card) = s.ix.open.as_ref() {
         thread = thread.child(open_card_panel(s, card, dark));
-    } else if let Some(open) = vm.open_sherpa.as_deref() {
-        // Fallback when history has a Sherpa turn but ix wasn't synced (e.g. cold load).
-        let open_col = col()
-            .w_full()
-            .gap(6.0)
-            .child(
-                row()
-                    .w_full()
-                    .gap(8.0)
-                    .center_y()
-                    .child(
-                        text("Sherpa")
-                            .font(ty::META)
-                            .color(theme::get(dark).sherpa),
-                    )
-                    .children(
-                        vm.open_attention
-                            .then(|| el().size(8.0, 8.0).radius(999.0).fill(theme::get(dark).sherpa)),
-                    ),
-            )
-            .child(body_copy(open, t.text).max_lines(12));
-        thread = thread.child(
-            el().w_full()
-                .px(14.0)
-                .py(10.0)
-                .border_sides([1.0, 0.0, 0.0, 0.0], t.hair)
-                .fill(t.hover)
-                .child(open_col),
-        );
     }
 
     thread
@@ -1184,7 +1162,10 @@ fn action_chip_with_key_enabled(
     } else {
         t.t2
     };
-    let mut row_el = row().gap(0.0).center_y().child(text(label).font(ty::META).color(fg));
+    let mut row_el = row()
+        .gap(0.0)
+        .center_y()
+        .child(text(label).font(ty::META).color(fg));
     if let Some(k) = key {
         row_el = row_el.child(kbd_chip_on(k, dark, filled && enabled));
     }
@@ -1197,7 +1178,11 @@ fn action_chip_with_key_enabled(
     } else {
         el().h(24.0).px(6.0).radius(5.0)
     };
-    let mut chip = chip.role("button").label(label).focusable(enabled).child(row_el);
+    let mut chip = chip
+        .role("button")
+        .label(label)
+        .focusable(enabled)
+        .child(row_el);
     if enabled {
         chip = chip.on_press(on_press);
     }
@@ -1206,7 +1191,7 @@ fn action_chip_with_key_enabled(
 
 fn tag_chip(label: &str, dark: bool) -> El {
     let t = theme::get(dark);
-    // Mock `.p-tag` for Edit request is Inter only (no chevron). Mistake uses mistake_tag_button.
+    // Mock `.p-tag` for Edit request is Inter only (no chevron). Comment tags use speak_tag_button.
     el().h(20.0)
         .px(7.0)
         .radius(4.0)
@@ -1215,15 +1200,16 @@ fn tag_chip(label: &str, dark: bool) -> El {
         .child(text(label).font(ty::TAG).color(t.t1))
 }
 
-fn mistake_tag_button(dark: bool) -> El {
+fn speak_tag_button(tag: SpeakTag, dark: bool) -> El {
     let t = theme::get(dark);
+    let label = tag.label();
     el().h(20.0)
         .px(7.0)
         .radius(4.0)
         .border(1.0, t.hair2)
         .center_y()
         .role("button")
-        .label("Mistake")
+        .label(label)
         .focusable(true)
         .on_press(|s: &mut State| {
             s.ix.interrupt_menu_open = !s.ix.interrupt_menu_open;
@@ -1232,19 +1218,26 @@ fn mistake_tag_button(dark: bool) -> El {
             row()
                 .gap(4.0)
                 .center_y()
-                .child(text("Mistake").font(ty::TAG).color(t.t1))
+                .child(text(label).font(ty::TAG).color(t.t1))
                 .child(chevron_down(t.t2)),
         )
 }
 
-fn inline_code_chip(code: &str, dark: bool) -> El {
-    let t = theme::get(dark);
-    // Compact chip so the edit rationale can still wrap like the mock (~2 lines).
-    el().px(3.0)
-        .py(1.0)
-        .radius(3.0)
-        .fill(t.hair)
-        .child(text(code).font(ty::MONO).color(t.t1))
+fn edit_preview_copy(proposal: &editor_bridge::EditProposal) -> String {
+    let rationale = proposal.rationale.trim();
+    let scope = proposal.scope.trim();
+    match (rationale.is_empty(), scope.is_empty()) {
+        (true, true) => format!("Edits line {} in {}.", proposal.line, proposal.file),
+        (true, false) => scope.to_string(),
+        (false, true) => rationale.to_string(),
+        (false, false) => {
+            if rationale.ends_with('.') {
+                format!("{rationale} {scope}")
+            } else {
+                format!("{rationale}. {scope}")
+            }
+        }
+    }
 }
 
 fn diff_box(before: &str, after: &str, dark: bool) -> El {
@@ -1257,7 +1250,7 @@ fn diff_box(before: &str, after: &str, dark: bool) -> El {
         .child(
             row()
                 .w_full()
-                .h(24.0)
+                .min_h(24.0)
                 .px(8.0)
                 .gap(8.0)
                 .center_y()
@@ -1269,13 +1262,13 @@ fn diff_box(before: &str, after: &str, dark: bool) -> El {
                         .color(t.t3)
                         .grow(1.0)
                         .min_w(0.0)
-                        .max_lines(1),
+                        .wrap(),
                 ),
         )
         .child(
             row()
                 .w_full()
-                .h(24.0)
+                .min_h(24.0)
                 .px(8.0)
                 .gap(8.0)
                 .center_y()
@@ -1287,7 +1280,7 @@ fn diff_box(before: &str, after: &str, dark: bool) -> El {
                         .color(t.t1)
                         .grow(1.0)
                         .min_w(0.0)
-                        .max_lines(1),
+                        .wrap(),
                 ),
         )
 }
@@ -1303,13 +1296,14 @@ fn open_card_panel(s: &State, card: &OpenCard, dark: bool) -> El {
             line_ref,
             has_attention,
         } => {
-            let mut meta_row = row().w_full().gap(8.0).center_y().h(20.0).child(
-                text("Sherpa")
-                    .font(ty::META)
-                    .color(t.sherpa),
-            );
+            let mut meta_row = row()
+                .w_full()
+                .gap(8.0)
+                .center_y()
+                .h(20.0)
+                .child(text("Sherpa").font(ty::META).color(t.sherpa));
             if tag.offers_interrupt_menu() {
-                meta_row = meta_row.child(mistake_tag_button(dark));
+                meta_row = meta_row.child(speak_tag_button(*tag, dark));
             } else {
                 meta_row = meta_row.child(tag_chip(tag.label(), dark));
             }
@@ -1343,12 +1337,11 @@ fn open_card_panel(s: &State, card: &OpenCard, dark: bool) -> El {
                 ));
             }
             if s.ix.jump_back.as_ref().and_then(|j| j.was_line).is_some() {
-                let back_n = s
-                    .ix
-                    .jump_back
-                    .as_ref()
-                    .and_then(|j| j.was_line)
-                    .unwrap_or(0);
+                let back_n =
+                    s.ix.jump_back
+                        .as_ref()
+                        .and_then(|j| j.was_line)
+                        .unwrap_or(0);
                 let back_label = format!("Back to Ln {back_n}");
                 // Same quiet text-button chrome / baseline as Show line + Dismiss.
                 acts = acts.child(action_chip_with_key(
@@ -1396,24 +1389,9 @@ fn open_card_panel(s: &State, card: &OpenCard, dark: bool) -> El {
                         ),
                 )
                 .child(
-                    // Match mock <p> flow: chip + "so …" stay a wrap unit; rest continues.
-                    col()
-                        .w_full()
-                        .gap(0.0)
-                        .child(
-                            row()
-                                .w_full()
-                                .gap(4.0)
-                                .center_y()
-                                .flex_wrap()
-                                .child(text("Change the branch to return").font(ty::BODY).color(t.t1))
-                                .child(inline_code_chip("compare s1 s2", dark))
-                                .child(
-                                    text("so List.sort gets an int. This edits line 8 only.")
-                                        .font(ty::BODY)
-                                        .color(t.t1),
-                                ),
-                        ),
+                    // Mock `.p-body` is two 18.85pt lines; keep that card height so the
+                    // bottom-packed edit still stays aligned.
+                    body_copy(edit_preview_copy(proposal), t.t1).min_h(42.0),
                 )
                 .child(diff_box(&proposal.before, &proposal.after, dark))
                 .child({
@@ -1575,7 +1553,10 @@ fn interrupt_menu(dark: bool) -> El {
 }
 
 fn muted_line(content: impl Into<String>, color: Color) -> El {
-    text(content.into()).font(ty::META).color(color).max_lines(4)
+    text(content.into())
+        .font(ty::META)
+        .color(color)
+        .max_lines(4)
 }
 
 fn composer(s: &State, dark: bool) -> El {
@@ -1757,8 +1738,7 @@ pub fn scene_edit_request(s: &mut State) {
     s.offer_edit_request(editor_bridge::EditProposal {
         file: "day07.ml".into(),
         line: 8,
-        rationale: "Change the branch to return compare s1 s2 so List.sort gets an int."
-            .into(),
+        rationale: "Change the branch to return compare s1 s2 so List.sort gets an int.".into(),
         scope: "This edits line 8 only.".into(),
         before: "if s1 <> s2 then b1".into(),
         after: "if s1 <> s2 then compare s1 s2".into(),
@@ -1834,9 +1814,8 @@ pub fn scene_show_line(s: &mut State) {
     // Real action path — recording bridge starts at line 13 so Back + notice are genuine.
     static SCENE_BRIDGE: std::sync::OnceLock<editor_bridge::RecordingEditorBridge> =
         std::sync::OnceLock::new();
-    let bridge = SCENE_BRIDGE.get_or_init(|| {
-        editor_bridge::RecordingEditorBridge::new(13).with_open_file("day07.ml")
-    });
+    let bridge = SCENE_BRIDGE
+        .get_or_init(|| editor_bridge::RecordingEditorBridge::new(13).with_open_file("day07.ml"));
     editor_bridge::set_bridge_override(Some(bridge));
     action_show_line(s);
     // Leave override installed for the snap process lifetime.
@@ -2016,7 +1995,7 @@ mod tests {
                 attention: true,
             },
         ];
-        let collapsed = thread_view_model(&history, false, None, false);
+        let collapsed = thread_view_model(&history, false, None, false, true);
         assert_eq!(collapsed.earlier_hidden, 2);
         assert_eq!(collapsed.one_liners.len(), 3);
         assert_eq!(
@@ -2027,9 +2006,60 @@ mod tests {
         assert_eq!(history_who(&history[0]), HistoryWho::You);
         assert_eq!(history_who(&history[1]), HistoryWho::Sherpa);
 
-        let expanded = thread_view_model(&history, true, None, false);
+        let expanded = thread_view_model(&history, true, None, false, true);
         assert_eq!(expanded.earlier_hidden, 0);
         assert_eq!(expanded.one_liners.len(), 5);
+
+        let dismissed = thread_view_model(&history, false, None, false, false);
+        assert!(dismissed.open_sherpa.is_none());
+        assert_eq!(
+            dismissed.one_liners.last().map(|(_, line)| line.as_str()),
+            Some("Line 8 returns the bid.")
+        );
+    }
+
+    #[test]
+    fn dismiss_and_decline_clear_the_open_card() {
+        let mut s = sample_state();
+        s.history = vec![HistoryEntry {
+            context: "Zed".into(),
+            body: "Line 8 returns the bid.".into(),
+            attention: true,
+        }];
+        s.ix =
+            InteractionState::from_history_tail("Line 8 returns the bid.", true, SpeakTag::Mistake);
+        action_dismiss_or_decline(&mut s);
+        assert!(s.ix.open.is_none());
+        let vm = thread_view_model(&s.history, false, None, false, s.ix.open.is_some());
+        assert!(vm.open_sherpa.is_none());
+
+        s.offer_edit_request(editor_bridge::EditProposal {
+            file: "day07.ml".into(),
+            line: 8,
+            rationale: "Return compare.".into(),
+            scope: "This edits line 8 only.".into(),
+            before: "if s1 <> s2 then b1".into(),
+            after: "if s1 <> s2 then compare s1 s2".into(),
+        });
+        action_dismiss_or_decline(&mut s);
+        assert!(s.ix.open.is_none());
+    }
+
+    #[test]
+    fn edit_preview_uses_proposal_rationale_not_demo_copy() {
+        let proposal = editor_bridge::EditProposal {
+            file: "auth.rs".into(),
+            line: 41,
+            rationale: "Return the token before the handler runs.".into(),
+            scope: "This edits line 41 only.".into(),
+            before: "let token = load();\nvalidate(token)".into(),
+            after: "let token = load()?;\nvalidate(token)".into(),
+        };
+        let copy = edit_preview_copy(&proposal);
+        assert!(copy.contains("Return the token before the handler runs."));
+        assert!(copy.contains("This edits line 41 only."));
+        assert!(!copy.contains("List.sort"));
+        assert!(!copy.contains("compare s1 s2"));
     }
 
     #[test]
@@ -2309,5 +2339,4 @@ mod tests {
         assert!((PORTRAIT_SIZE.0 - 372.0).abs() < f32::EPSILON);
         assert!(PORTRAIT_MIN.0 >= 320.0);
     }
-
 }

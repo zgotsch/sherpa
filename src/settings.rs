@@ -61,6 +61,8 @@ pub struct SettingsState {
     pub section: SettingsSection,
     pub api_key_present: bool,
     pub api_key_source: Option<ApiKeySource>,
+    /// Access preview (`sk-…` + last four, or mask). Never the full secret.
+    pub api_key_preview: String,
     pub api_key_draft: TextEdit,
     pub api_key_status: String,
     pub prefs: Prefs,
@@ -120,19 +122,14 @@ pub(crate) struct AccessInputViewModel {
 /// Projection the Settings view uses for Access/Input (behavior surface for tests).
 pub(crate) fn access_input_view_model(s: &SettingsState) -> AccessInputViewModel {
     let (input_note, _) = crate::interactions::input_settings_copy(s.prefs.input_modality);
-    let voice_on = matches!(
-        s.prefs.input_modality,
-        InputModality::VoiceAndTyping
-    );
-    let ax_ok = s.ax_status.contains(": on")
-        || s.ax_status.eq_ignore_ascii_case("allowed");
+    let voice_on = matches!(s.prefs.input_modality, InputModality::VoiceAndTyping);
+    let ax_ok = s.ax_status.contains(": on") || s.ax_status.eq_ignore_ascii_case("allowed");
     AccessInputViewModel {
         screen_status: s.screen_status.clone(),
         screen_fix: s.screen_fix.clone(),
         ax_status: s.ax_status.clone(),
         ax_ok,
-        show_microphone: voice_on
-            && (!s.mic_status.is_empty() || !s.mic_fix.is_empty()),
+        show_microphone: voice_on && (!s.mic_status.is_empty() || !s.mic_fix.is_empty()),
         input_note,
     }
 }
@@ -145,7 +142,9 @@ pub(crate) fn apply_access_status(s: &mut SettingsState, granted: bool, settings
         s.screen_fix = "Sherpa can capture allowlisted editors.".into();
     } else if settings_on {
         s.screen_status = "Screen Recording needs a reset".into();
-        s.screen_fix = "System Settings → Privacy & Security → Screen Recording → toggle Sherpa off, then on. Quit and reopen Sherpa, then Recheck.".into();
+        s.screen_fix =
+            "Turn Sherpa off and on in Screen Recording. Quit and reopen Sherpa, then Recheck."
+                .into();
     } else {
         s.screen_status = "Screen Recording: off".into();
         s.screen_fix = "System Settings → Privacy & Security → Screen Recording → enable Sherpa, then return and Recheck.".into();
@@ -198,6 +197,11 @@ pub(crate) fn apply_accessibility_status(s: &mut SettingsState, trusted: bool) {
 fn refresh_presence(s: &mut SettingsState) {
     s.api_key_source = secrets::api_key_source();
     s.api_key_present = s.api_key_source.is_some();
+    s.api_key_preview = if s.api_key_present {
+        secrets::api_key_preview()
+    } else {
+        "sk-…".into()
+    };
 }
 
 fn refresh_access(s: &mut SettingsState) {
@@ -225,11 +229,7 @@ fn key_hint(s: &SettingsState) -> String {
 }
 
 fn meta(content: impl Into<String>, color: Color) -> El {
-    text(content)
-        .font(ty::META)
-        .color(color)
-        .w_full()
-        .wrap()
+    text(content).font(ty::META).color(color).w_full().wrap()
 }
 
 fn action_chip(label: &str, dark: bool, on_press: impl Fn(&mut SettingsState) + 'static) -> El {
@@ -253,6 +253,14 @@ static PLUS_ICON: Icon = Icon {
     body: r#"<path d="M6 2.5v7M2.5 6h7" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>"#,
 };
 
+fn is_sherpa_front(front: &capture::backend::FrontmostApp) -> bool {
+    if front.pid == Some(std::process::id() as i32) {
+        return true;
+    }
+    let id = front.bundle_id.to_ascii_lowercase();
+    id == capture::permission::SHERPA_BUNDLE_ID || id.starts_with("com.zgotsch.sherpa")
+}
+
 fn add_app_button(dark: bool) -> El {
     let t = theme::get(dark);
     el().h(26.0)
@@ -263,9 +271,13 @@ fn add_app_button(dark: bool) -> El {
         .role("button")
         .label("Add frontmost app")
         .focusable(true)
-        .on_press(|s: &mut SettingsState| {
-            match capture::frontmost::frontmost_app() {
+        .on_press(
+            |s: &mut SettingsState| match capture::frontmost::frontmost_app() {
                 Ok(Some(front)) => {
+                    if is_sherpa_front(&front) {
+                        s.apps_status = "Focus the app you want to add, then try again.".into();
+                        return;
+                    }
                     let app = AllowedApp::new(front.name, front.bundle_id.clone());
                     let bundle = front.bundle_id;
                     let added = prefs::update(|p| {
@@ -281,8 +293,8 @@ fn add_app_button(dark: bool) -> El {
                 Err(err) => {
                     s.apps_status = format!("Frontmost probe failed: {err}");
                 }
-            }
-        })
+            },
+        )
         .child(
             row()
                 .gap(6.0)
@@ -355,9 +367,11 @@ fn switch_toggle(on: bool, dark: bool, on_press: impl Fn(&mut SettingsState) + '
 
 fn settings_row(label: &str, help: Option<&str>, dark: bool, control: El, hairline: bool) -> El {
     let t = theme::get(dark);
-    let mut left = col().gap(2.0).grow(1.0).min_w(0.0).child(
-        text(label).font(ty::BODY).color(t.t1),
-    );
+    let mut left = col()
+        .gap(2.0)
+        .grow(1.0)
+        .min_w(0.0)
+        .child(text(label).font(ty::BODY).color(t.t1));
     if let Some(h) = help {
         left = left.child(meta(h, t.t3));
     }
@@ -401,11 +415,11 @@ fn radio_row(
                 .radius(999.0)
                 .border(1.5, dot_border)
                 .center()
-                .child(
-                    el().size(6.0, 6.0)
-                        .radius(999.0)
-                        .fill(if on { t.sherpa } else { Color::TRANSPARENT }),
-                )
+                .child(el().size(6.0, 6.0).radius(999.0).fill(if on {
+                    t.sherpa
+                } else {
+                    Color::TRANSPARENT
+                }))
                 .a11y_hidden(),
         )
         .child(text(label).font(ty::BODY).color(color).max_lines(1))
@@ -580,12 +594,7 @@ fn replies_pane(s: &SettingsState, dark: bool) -> El {
                 .pt(10.0)
                 .gap(2.0)
                 .border_sides([1.0, 0.0, 0.0, 0.0], t.hair)
-                .child(
-                    text("Sherpa speaks up")
-                        .font(ty::META)
-                        .color(t.t2)
-                        .mb(2.0),
-                )
+                .child(text("Sherpa speaks up").font(ty::META).color(t.t2).mb(2.0))
                 .child(radio_row(
                     InterruptLevel::OnlyWhenAsked.label(),
                     interrupt == InterruptLevel::OnlyWhenAsked,
@@ -623,11 +632,7 @@ fn replies_pane(s: &SettingsState, dark: bool) -> El {
 fn apps_pane(s: &SettingsState, dark: bool) -> El {
     let t = theme::get(dark);
     let allowlist = s.prefs.allowlist.clone();
-    let mut apps_col = col()
-        .w_full()
-        .gap(0.0)
-        .radius(6.0)
-        .border(1.0, t.hair2);
+    let mut apps_col = col().w_full().gap(0.0).radius(6.0).border(1.0, t.hair2);
     for (i, app) in allowlist.iter().enumerate() {
         let bundle = app.bundle_id.clone();
         let name = app.display_name.clone();
@@ -694,9 +699,13 @@ fn access_pane(s: &SettingsState, dark: bool) -> El {
     let access = access_input_view_model(s);
     let hint = key_hint(s);
     let key_mono = if s.api_key_present {
-        "sk-…3f9a"
+        if s.api_key_preview.is_empty() {
+            secrets::api_key_preview()
+        } else {
+            s.api_key_preview.clone()
+        }
     } else {
-        "sk-…"
+        "sk-…".to_string()
     };
     let screen_ok = access.screen_status.contains(": on")
         || access.screen_status.eq_ignore_ascii_case("allowed");
@@ -802,6 +811,9 @@ fn access_pane(s: &SettingsState, dark: bool) -> El {
             })),
         true,
     ));
+    if !screen_ok && !access.screen_fix.is_empty() {
+        pane = pane.child(meta(access.screen_fix.as_str(), t.you));
+    }
 
     // Accessibility: amber when Show line cannot jump the caret.
     pane = pane.child(settings_row(
@@ -844,8 +856,7 @@ fn access_pane(s: &SettingsState, dark: bool) -> El {
     }
 
     if access.show_microphone {
-        let mic_ok = s.mic_status.eq_ignore_ascii_case("Allowed")
-            || s.mic_status.contains(": on");
+        let mic_ok = s.mic_status.eq_ignore_ascii_case("Allowed") || s.mic_status.contains(": on");
         let mic_needs = !mic_ok;
         let mic_label = if mic_ok {
             "Allowed"
@@ -870,11 +881,11 @@ fn access_pane(s: &SettingsState, dark: bool) -> El {
                                 .font(ty::META)
                                 .color(if mic_needs { t.you } else { t.t2 }),
                         )
-                        .child(
-                            text(mic_label)
-                                .font(ty::META)
-                                .color(if mic_needs { t.you } else { t.t2 }),
-                        ),
+                        .child(text(mic_label).font(ty::META).color(if mic_needs {
+                            t.you
+                        } else {
+                            t.t2
+                        })),
                 )
                 .child(action_chip("Open System Settings", dark, |_| {
                     crate::stt::open_microphone_settings();
@@ -892,7 +903,6 @@ fn access_pane(s: &SettingsState, dark: bool) -> El {
     }
     pane
 }
-
 
 fn input_pane(s: &SettingsState, dark: bool) -> El {
     let t = theme::get(dark);
@@ -953,11 +963,7 @@ fn input_pane(s: &SettingsState, dark: bool) -> El {
         ))
 }
 
-fn pos_cell(
-    value: WindowPosition,
-    selected: WindowPosition,
-    dark: bool,
-) -> El {
+fn pos_cell(value: WindowPosition, selected: WindowPosition, dark: bool) -> El {
     let t = theme::get(dark);
     let on = value == selected;
     let fill = if on { t.hair } else { Color::TRANSPARENT };
@@ -1167,6 +1173,11 @@ pub fn attach(
         section: SettingsSection::Replies,
         api_key_present,
         api_key_source,
+        api_key_preview: if api_key_present {
+            secrets::api_key_preview()
+        } else {
+            "sk-…".into()
+        },
         api_key_draft: blank_secure_draft(),
         api_key_status: if api_key_present {
             "Key visible to Sherpa.".into()
@@ -1191,35 +1202,39 @@ pub fn attach(
     // Headless `--window settings --snap` needs the window present; keep it hidden for normal launch.
     let args: Vec<String> = std::env::args().collect();
     let snap_settings = args.iter().any(|a| a == "--snap")
-        && args.windows(2).any(|w| w[0] == "--window" && w[1] == "settings");
+        && args
+            .windows(2)
+            .any(|w| w[0] == "--window" && w[1] == "settings");
     let settings_visible = snap_settings;
 
     let settings_app = App::new(AppSpec {
         fonts: theme::FONTS,
         families: theme::FAMILIES,
         ..AppSpec::new(
-        "Sherpa Settings",
-        SETTINGS_SIZE,
-        || SettingsState {
-            section: SettingsSection::Replies,
-            api_key_present: false,
-            api_key_source: None,
-            api_key_draft: blank_secure_draft(),
-            api_key_status: String::new(),
-            prefs: Prefs::default(),
-            screen_status: String::new(),
-            screen_fix: String::new(),
-            ax_status: String::new(),
-            ax_fix: String::new(),
-            mic_status: String::new(),
-            mic_fix: String::new(),
-            apps_status: String::new(),
-            portrait: None,
-            portrait_window: Arc::new(Mutex::new(None)),
-            settings_app: None,
-        },
-        view,
-    )})
+            "Sherpa Settings",
+            SETTINGS_SIZE,
+            || SettingsState {
+                section: SettingsSection::Replies,
+                api_key_present: false,
+                api_key_source: None,
+                api_key_preview: "sk-…".into(),
+                api_key_draft: blank_secure_draft(),
+                api_key_status: String::new(),
+                prefs: Prefs::default(),
+                screen_status: String::new(),
+                screen_fix: String::new(),
+                ax_status: String::new(),
+                ax_fix: String::new(),
+                mic_status: String::new(),
+                mic_fix: String::new(),
+                apps_status: String::new(),
+                portrait: None,
+                portrait_window: Arc::new(Mutex::new(None)),
+                settings_app: None,
+            },
+            view,
+        )
+    })
     .init(move || init_state)
     .color_scheme(scheme)
     .window_options(WindowOptions {
@@ -1245,16 +1260,19 @@ pub fn attach(
     bridge.bind(window);
     let settings_for_self = settings_handle.clone();
     let snap_seed = if snap_settings {
-        let seed = args.iter().find_map(|a| match a.to_ascii_lowercase().as_str() {
-            "replies" => Some(("replies", SettingsSection::Replies)),
-            "co\u{0061}ch" => Some(("replies", SettingsSection::Replies)),  // legacy snap alias
-            "apps" => Some(("apps", SettingsSection::Apps)),
-            "access" => Some(("access", SettingsSection::Access)),
-            "access-ax-off" => Some(("access-ax-off", SettingsSection::Access)),
-            "input" => Some(("input", SettingsSection::Input)),
-            "window" => Some(("window", SettingsSection::Window)),
-            _ => None,
-        });
+        let seed = args
+            .iter()
+            .find_map(|a| match a.to_ascii_lowercase().as_str() {
+                "replies" => Some(("replies", SettingsSection::Replies)),
+                "co\u{0061}ch" => Some(("replies", SettingsSection::Replies)), // legacy snap alias
+                "apps" => Some(("apps", SettingsSection::Apps)),
+                "access" => Some(("access", SettingsSection::Access)),
+                "access-ax-off" => Some(("access-ax-off", SettingsSection::Access)),
+                "access-mismatch" => Some(("access-mismatch", SettingsSection::Access)),
+                "input" => Some(("input", SettingsSection::Input)),
+                "window" => Some(("window", SettingsSection::Window)),
+                _ => None,
+            });
         Some(seed.unwrap_or(("window", SettingsSection::Window)))
     } else {
         None
@@ -1276,27 +1294,39 @@ pub fn attach(
                     s.prefs.input_modality = InputModality::VoiceAndTyping;
                     s.api_key_present = true;
                     s.api_key_source = Some(ApiKeySource::Keychain);
+                    s.api_key_preview = "sk-…".into();
                     s.api_key_status = "Saved to Keychain. Never logged.".into();
                     s.screen_status = "Screen Recording: on".into();
                     s.screen_fix.clear();
                     s.ax_status = "Accessibility: on".into();
                     s.ax_fix.clear();
                     s.mic_status = "Not allowed".into();
-                    s.mic_fix =
-                        "Privacy & Security › Microphone › turn on Sherpa".into();
+                    s.mic_fix = "Privacy & Security › Microphone › turn on Sherpa".into();
                 }
                 "access-ax-off" => {
                     // Amber Accessibility-off Access still.
                     s.prefs.input_modality = InputModality::VoiceAndTyping;
                     s.api_key_present = true;
                     s.api_key_source = Some(ApiKeySource::Keychain);
+                    s.api_key_preview = "sk-…".into();
                     s.api_key_status = "Saved to Keychain. Never logged.".into();
                     s.screen_status = "Screen Recording: on".into();
                     s.screen_fix.clear();
                     apply_accessibility_status(s, false);
                     s.mic_status = "Not allowed".into();
-                    s.mic_fix =
-                        "Privacy & Security › Microphone › turn on Sherpa".into();
+                    s.mic_fix = "Privacy & Security › Microphone › turn on Sherpa".into();
+                }
+                "access-mismatch" => {
+                    s.prefs.input_modality = InputModality::VoiceAndTyping;
+                    s.api_key_present = true;
+                    s.api_key_source = Some(ApiKeySource::Keychain);
+                    s.api_key_preview = "sk-…".into();
+                    s.api_key_status = "Saved to Keychain. Never logged.".into();
+                    apply_access_status(s, false, true);
+                    s.ax_status = "Accessibility: on".into();
+                    s.ax_fix.clear();
+                    s.mic_status = "Not allowed".into();
+                    s.mic_fix = "Privacy & Security › Microphone › turn on Sherpa".into();
                 }
                 _ => {}
             }
@@ -1314,6 +1344,7 @@ mod tests {
             section: SettingsSection::Replies,
             api_key_present: false,
             api_key_source: None,
+            api_key_preview: "sk-…".into(),
             api_key_draft: blank_secure_draft(),
             api_key_status: String::new(),
             prefs: Prefs::default(),
@@ -1322,9 +1353,8 @@ mod tests {
             ax_status: "Accessibility: on".into(),
             ax_fix: "Sherpa can move the editor caret for Show line.".into(),
             mic_status: "Needed for hold to talk.".into(),
-            mic_fix:
-                "Privacy & Security › Microphone › turn on Sherpa when you use hold-to-talk."
-                    .into(),
+            mic_fix: "Privacy & Security › Microphone › turn on Sherpa when you use hold-to-talk."
+                .into(),
             apps_status: String::new(),
             portrait: None,
             portrait_window: Arc::new(Mutex::new(None)),
@@ -1375,6 +1405,11 @@ mod tests {
         apply_access_status(&mut s, false, true);
         let mismatch = access_input_view_model(&s);
         assert_eq!(mismatch.screen_status, "Screen Recording needs a reset");
+        assert!(
+            mismatch.screen_fix.contains("Quit and reopen Sherpa"),
+            "{}",
+            mismatch.screen_fix
+        );
         assert!(
             !mismatch
                 .screen_status
@@ -1427,5 +1462,23 @@ mod tests {
         apply_accessibility_status(&mut s, true);
         let ax_on = access_input_view_model(&s);
         assert!(ax_on.ax_ok);
+    }
+
+    #[test]
+    fn add_focused_app_refuses_sherpa_itself() {
+        let sherpa = capture::backend::FrontmostApp {
+            bundle_id: capture::permission::SHERPA_BUNDLE_ID.into(),
+            name: "Sherpa".into(),
+            window_title: None,
+            pid: Some(std::process::id() as i32),
+        };
+        assert!(is_sherpa_front(&sherpa));
+        let zed = capture::backend::FrontmostApp {
+            bundle_id: "dev.zed.Zed".into(),
+            name: "Zed".into(),
+            window_title: None,
+            pid: Some(4242),
+        };
+        assert!(!is_sherpa_front(&zed));
     }
 }

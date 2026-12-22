@@ -34,6 +34,7 @@ SETTINGS_NAMES = (
     "settings-apps.png",
     "settings-access.png",
     "settings-access-ax-off.png",
+    "settings-access-mismatch.png",
     "settings-input.png",
     "settings-window.png",
 )

@@ -66,7 +66,7 @@ function Portrait({ mode = 'default' }: { mode?: Mode }) {
             {mode === 'edit' ? (
               <>
                 <div className="p-meta"><span className="p-who p-who-s">Sherpa</span><span className="p-tag" data-story="9">Edit request</span><span className="p-ref">{R2_LATEST.ref}</span></div>
-                <p className="p-body">Change the branch to return <code>compare s1 s2</code> so List.sort gets an int. This edits line 8 only.</p>
+                <p className="p-body">Change the branch to return compare s1 s2 so List.sort gets an int. This edits line 8 only.</p>
                 <div className="p-diff" data-story="9">
                   <div className="p-del"><span>−</span><code>if s1 &lt;&gt; s2 then b1</code></div>
                   <div className="p-add"><span>+</span><code>if s1 &lt;&gt; s2 then compare s1 s2</code></div>
@@ -204,8 +204,19 @@ const Apps = () => (
 const Access = () => (
   // Accessibility added with Show line (hands/ears PR1); amber when off.
   <Pane on="Access" h={280}>
-    <Row label="OpenAI API key" help="Saved to Keychain. Never logged." story="1"><span className="g-mono">sk-…3f9a</span><button className="p-act">Replace</button><button className="p-act">Clear</button></Row>
+    <Row label="OpenAI API key" help="Saved to Keychain. Never logged." story="1"><span className="g-mono">sk-…</span><button className="p-act">Replace</button><button className="p-act">Clear</button></Row>
     <Row label="Screen Recording" story="1,2"><span className="g-ok">{ic(Check, 12)}Allowed</span><button className="p-act">Recheck</button></Row>
+    <Row label="Accessibility" help="Needed for Show line." story="5"><span className="g-ok">{ic(Check, 12)}Allowed</span><button className="p-act">Open System Settings</button><button className="p-act">Recheck</button></Row>
+    <Row label="Microphone" help="Needed for hold to talk." story="1,3"><span className="g-warn"><Mark k="permission" />Not allowed</span><button className="p-act">Open System Settings</button></Row>
+    <p className="g-tip" data-story="1">Privacy &amp; Security › Microphone › turn on Sherpa</p>
+  </Pane>
+)
+const AccessMismatch = () => (
+  // Settings-on / capture-off: wire the existing reset steps, including quit and reopen.
+  <Pane on="Access" h={308}>
+    <Row label="OpenAI API key" help="Saved to Keychain. Never logged." story="1"><span className="g-mono">sk-…</span><button className="p-act">Replace</button><button className="p-act">Clear</button></Row>
+    <Row label="Screen Recording" story="1,2"><span className="g-warn"><Mark k="permission" />Screen Recording needs a reset</span><button className="p-act">Recheck</button></Row>
+    <p className="g-tip" style={{ color: 'var(--you)' }} data-story="1,2">Turn Sherpa off and on in Screen Recording. Quit and reopen Sherpa, then Recheck.</p>
     <Row label="Accessibility" help="Needed for Show line." story="5"><span className="g-ok">{ic(Check, 12)}Allowed</span><button className="p-act">Open System Settings</button><button className="p-act">Recheck</button></Row>
     <Row label="Microphone" help="Needed for hold to talk." story="1,3"><span className="g-warn"><Mark k="permission" />Not allowed</span><button className="p-act">Open System Settings</button></Row>
     <p className="g-tip" data-story="1">Privacy &amp; Security › Microphone › turn on Sherpa</p>
@@ -214,7 +225,7 @@ const Access = () => (
 const AccessAxOff = () => (
   // Amber Accessibility-off Access state (Show line cannot jump).
   <Pane on="Access" h={308}>
-    <Row label="OpenAI API key" help="Saved to Keychain. Never logged." story="1"><span className="g-mono">sk-…3f9a</span><button className="p-act">Replace</button><button className="p-act">Clear</button></Row>
+    <Row label="OpenAI API key" help="Saved to Keychain. Never logged." story="1"><span className="g-mono">sk-…</span><button className="p-act">Replace</button><button className="p-act">Clear</button></Row>
     <Row label="Screen Recording" story="1,2"><span className="g-ok">{ic(Check, 12)}Allowed</span><button className="p-act">Recheck</button></Row>
     <Row label="Accessibility" help="Needed for Show line." story="5"><span className="g-warn"><Mark k="permission" />Accessibility: off</span><button className="p-act">Open System Settings</button><button className="p-act">Recheck</button></Row>
     <p className="g-tip" style={{ color: 'var(--you)' }} data-story="5">Privacy &amp; Security › Accessibility › turn on Sherpa, then Recheck. Needed for Show line.</p>
@@ -254,6 +265,7 @@ export default function R3() {
       <section id="settings-apps" data-still="settings-apps"><Stage {...mk('dark')} width={720} height={490}>{() => <Apps />}</Stage></section>
       <section id="settings-access" data-still="settings-access"><Stage {...mk('dark')} width={720} height={490}>{() => <Access />}</Stage></section>
       <section id="settings-access-ax-off" data-still="settings-access-ax-off"><Stage {...mk('dark')} width={720} height={490}>{() => <AccessAxOff />}</Stage></section>
+      <section id="settings-access-mismatch" data-still="settings-access-mismatch"><Stage {...mk('dark')} width={720} height={490}>{() => <AccessMismatch />}</Stage></section>
       <section id="settings-input" data-still="settings-input"><Stage {...mk('dark')} width={720} height={490}>{() => <><Input /><Legend /></>}</Stage></section>
       <section id="settings-window" data-still="settings-window"><Stage {...mk('dark')} width={720} height={490}>{() => <WindowPane />}</Stage></section>
     </div>

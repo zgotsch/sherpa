@@ -30,13 +30,15 @@ capture window "$out/settings-window.png"
 capture apps "$out/settings-apps.png"
 capture access "$out/settings-access.png"
 capture access-ax-off "$out/settings-access-ax-off.png"
+capture access-mismatch "$out/settings-access-mismatch.png"
 
 surfaces="settings-replies|design/stills/r3/windows/settings.png
 settings-input|design/stills/r3/windows/settings-input.png
 settings-window|design/stills/r3/windows/settings-window.png
 settings-apps|design/stills/r3/windows/settings-apps.png
 settings-access|design/stills/r3/windows/settings-access.png
-settings-access-ax-off|design/stills/r3/windows/settings-access-ax-off.png"
+settings-access-ax-off|design/stills/r3/windows/settings-access-ax-off.png
+settings-access-mismatch|design/stills/r3/windows/settings-access-mismatch.png"
 
 failed=0
 blocked_fail=0
