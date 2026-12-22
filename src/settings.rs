@@ -1,5 +1,5 @@
-//! Dedicated Settings window — r1 sidebar, five sections:
-//! Replies · Apps · Access · Input · Window (Appearance lives under Window).
+//! Dedicated Settings window — three sections:
+//! Replies · Apps & Access · General (Input + Window absorbed).
 //!
 //! Opened from the portrait **Settings** control or the menu-bar tray.
 //! Always-on-top and Appearance live here. Reply modes only here
@@ -22,8 +22,8 @@ use crate::theme::{self, ty};
 use crate::ui;
 
 /// Mock ss-window width is 672 (Stageshow stage 720 with 24pt pad each side).
-pub const SETTINGS_SIZE: (f32, f32) = (672.0, 420.0);
-pub const SETTINGS_MIN: (f32, f32) = (560.0, 360.0);
+pub const SETTINGS_SIZE: (f32, f32) = (672.0, 560.0);
+pub const SETTINGS_MIN: (f32, f32) = (560.0, 420.0);
 
 const TITLEBAR_H: f32 = 38.0;
 const SIDEBAR_W: f32 = 168.0;
@@ -31,28 +31,18 @@ const SIDEBAR_W: f32 = 168.0;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SettingsSection {
     Replies,
-    Apps,
-    Access,
-    Input,
-    Window,
+    AppsAccess,
+    General,
 }
 
 impl SettingsSection {
-    const ALL: [SettingsSection; 5] = [
-        Self::Replies,
-        Self::Apps,
-        Self::Access,
-        Self::Input,
-        Self::Window,
-    ];
+    const ALL: [SettingsSection; 3] = [Self::Replies, Self::AppsAccess, Self::General];
 
     fn label(self) -> &'static str {
         match self {
             Self::Replies => "Replies",
-            Self::Apps => "Apps",
-            Self::Access => "Access",
-            Self::Input => "Input",
-            Self::Window => "Window",
+            Self::AppsAccess => "Apps & Access",
+            Self::General => "General",
         }
     }
 }
@@ -72,7 +62,13 @@ pub struct SettingsState {
     pub ax_fix: String,
     pub mic_status: String,
     pub mic_fix: String,
+    pub speech_status: String,
+    pub speech_fix: String,
+    pub input_monitor_status: String,
+    pub input_monitor_fix: String,
     pub apps_status: String,
+    pub clear_key_armed: bool,
+    pub last_app_pid: Option<i32>,
     pub portrait: Option<AppHandle<ui::State>>,
     pub portrait_window: Arc<Mutex<Option<WindowHandle>>>,
     pub settings_app: Option<AppHandle<SettingsState>>,
@@ -82,6 +78,8 @@ pub struct SettingsState {
 #[derive(Clone, Default)]
 pub struct SettingsBridge {
     window: Arc<Mutex<Option<WindowHandle>>>,
+    app: Arc<Mutex<Option<AppHandle<SettingsState>>>>,
+    last_app_pid: Arc<Mutex<Option<i32>>>,
 }
 
 impl SettingsBridge {
@@ -95,12 +93,66 @@ impl SettingsBridge {
         }
     }
 
+    pub fn bind_app(&self, handle: AppHandle<SettingsState>) {
+        if let Ok(mut slot) = self.app.lock() {
+            *slot = Some(handle);
+        }
+    }
+
+    fn remember_last_app(&self) {
+        let pid = match capture::frontmost::frontmost_app() {
+            Ok(Some(front)) if front.pid != Some(std::process::id() as i32) => front.pid,
+            _ => None,
+        };
+        if let Ok(mut slot) = self.last_app_pid.lock()
+            && pid.is_some()
+        {
+            *slot = pid;
+        }
+        if let Ok(guard) = self.app.lock()
+            && let Some(app) = guard.as_ref()
+        {
+            let stored = self.last_app_pid.lock().ok().and_then(|g| *g);
+            app.update(move |s, _| {
+                s.last_app_pid = stored;
+            });
+        }
+    }
+
     pub fn open(&self) {
+        self.remember_last_app();
         if let Ok(guard) = self.window.lock()
             && let Some(handle) = guard.as_ref()
         {
             handle.open();
         }
+    }
+
+    pub fn open_apps_access(&self) {
+        if let Ok(guard) = self.app.lock()
+            && let Some(app) = guard.as_ref()
+        {
+            app.update(|s, _| {
+                s.section = SettingsSection::AppsAccess;
+                refresh_access(s);
+            });
+        }
+        self.open();
+    }
+
+}
+
+fn restore_app_pid(pid: i32) {
+    #[cfg(target_os = "macos")]
+    {
+        use objc2_app_kit::{NSApplicationActivationOptions, NSRunningApplication};
+        if let Some(app) = NSRunningApplication::runningApplicationWithProcessIdentifier(pid) {
+            let _ = app.activateWithOptions(NSApplicationActivationOptions::ActivateAllWindows);
+        }
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = pid;
     }
 }
 
@@ -218,11 +270,34 @@ fn refresh_access(s: &mut SettingsState) {
     {
         apply_accessibility_status(s, false);
     }
+    apply_speech_status(s, crate::stt::speech_permission());
+    apply_input_monitor_status(s, crate::input_monitor::granted());
+}
+
+fn apply_speech_status(s: &mut SettingsState, perm: crate::stt::MicPermission) {
+    if perm.is_granted() {
+        s.speech_status = "Allowed".into();
+        s.speech_fix.clear();
+        return;
+    }
+    s.speech_status = "Not allowed".into();
+    s.speech_fix = "Privacy & Security › Speech Recognition › turn on Sherpa.".into();
+}
+
+fn apply_input_monitor_status(s: &mut SettingsState, granted: bool) {
+    if granted {
+        s.input_monitor_status = "Allowed".into();
+        s.input_monitor_fix.clear();
+    } else {
+        s.input_monitor_status = "Not allowed".into();
+        s.input_monitor_fix =
+            "Privacy & Security › Input Monitoring › turn on Sherpa, then Recheck.".into();
+    }
 }
 
 fn key_hint(s: &SettingsState) -> String {
     match s.api_key_source {
-        Some(ApiKeySource::Keychain) => "Saved to Keychain. Never logged.".into(),
+        Some(ApiKeySource::Keychain) => "Saved to Keychain.".into(),
         Some(ApiKeySource::Env) => "API key: env / .env OPENAI_API_KEY".into(),
         None => "Paste an OpenAI API key and Save to Keychain.".into(),
     }
@@ -269,12 +344,15 @@ fn add_app_button(dark: bool) -> El {
         .border(1.0, t.hair2)
         .center()
         .role("button")
-        .label("Add frontmost app")
+        .label("Add focused app")
         .focusable(true)
         .on_press(
             |s: &mut SettingsState| match capture::frontmost::frontmost_app() {
                 Ok(Some(front)) => {
                     if is_sherpa_front(&front) {
+                        if let Some(pid) = s.last_app_pid {
+                            restore_app_pid(pid);
+                        }
                         s.apps_status = "Focus the app you want to add, then try again.".into();
                         return;
                     }
@@ -288,10 +366,10 @@ fn add_app_button(dark: bool) -> El {
                     s.apps_status = format!("Allowlist includes {bundle}");
                 }
                 Ok(None) => {
-                    s.apps_status = "No frontmost app to add.".into();
+                    s.apps_status = "Focus the app you want to add, then try again.".into();
                 }
-                Err(err) => {
-                    s.apps_status = format!("Frontmost probe failed: {err}");
+                Err(_) => {
+                    s.apps_status = "Couldn't read the focused app.".into();
                 }
             },
         )
@@ -300,7 +378,7 @@ fn add_app_button(dark: bool) -> El {
                 .gap(6.0)
                 .center_y()
                 .child(icon(&PLUS_ICON, 12.0).color(t.t2))
-                .child(text("Add frontmost app").font(ty::META).color(t.t2)),
+                .child(text("Add focused app").font(ty::META).color(t.t2)),
         )
 }
 
@@ -345,7 +423,7 @@ fn segmented(dark: bool, children: impl IntoIterator<Item = El>) -> El {
 /// Mock Stageshow `<Toggle />` — track + thumb, not a labelled chip.
 fn switch_toggle(on: bool, dark: bool, on_press: impl Fn(&mut SettingsState) + 'static) -> El {
     let t = theme::get(dark);
-    let track = if on { t.sherpa } else { t.hair2 };
+    let track = if on { t.t1 } else { t.hair2 };
     let thumb_x = if on { 18.0 } else { 2.0 };
     el().w(36.0)
         .h(20.0)
@@ -359,7 +437,7 @@ fn switch_toggle(on: bool, dark: bool, on_press: impl Fn(&mut SettingsState) + '
         .child(
             el().size(16.0, 16.0)
                 .radius(999.0)
-                .fill(t.t1)
+                .fill(if on { t.bg } else { t.t1 })
                 .ml(thumb_x)
                 .mt(2.0),
         )
@@ -371,9 +449,10 @@ fn settings_row(label: &str, help: Option<&str>, dark: bool, control: El, hairli
         .gap(2.0)
         .grow(1.0)
         .min_w(0.0)
-        .child(text(label).font(ty::BODY).color(t.t1));
+        .child(text(label).font(ty::ROW).color(t.t1));
     if let Some(h) = help {
-        left = left.child(meta(h, t.t3));
+        // Mock `.g-help` is 11.5; TAG matches that size so row density stays on the still.
+        left = left.child(text(h).font(ty::TAG).color(t.t3).w_full().wrap());
     }
     let mut row_el = row()
         .w_full()
@@ -397,7 +476,7 @@ fn radio_row(
     on_press: impl Fn(&mut SettingsState) + 'static,
 ) -> El {
     let t = theme::get(dark);
-    let dot_border = if on { t.sherpa } else { t.hair2 };
+    let dot_border = if on { t.t1 } else { t.hair2 };
     let color = if on { t.t1 } else { t.t2 };
     // Mock `.g-radio` is 30pt; keep exact density so the third option is not clipped.
     row()
@@ -416,7 +495,7 @@ fn radio_row(
                 .border(1.5, dot_border)
                 .center()
                 .child(el().size(6.0, 6.0).radius(999.0).fill(if on {
-                    t.sherpa
+                    t.t1
                 } else {
                     Color::TRANSPARENT
                 }))
@@ -502,7 +581,7 @@ fn nav_item(
         .focusable(true)
         .on_press(move |s: &mut SettingsState| {
             s.section = section;
-            if section == SettingsSection::Access {
+            if section == SettingsSection::AppsAccess {
                 refresh_access(s);
             }
         })
@@ -531,7 +610,7 @@ fn sidebar(s: &SettingsState, dark: bool) -> El {
             section,
             s.section,
             dark,
-            section == SettingsSection::Access && access_attention,
+            section == SettingsSection::AppsAccess && access_attention,
         ));
     }
     // Width/border owned by the outer chrome column so this fills under the lights.
@@ -544,11 +623,12 @@ fn sidebar(s: &SettingsState, dark: bool) -> El {
         .child(nav.grow(1.0))
         .child(
             text(PRIVACY_STATEMENT)
-                .font(ty::META)
+                .font(ty::TAG)
                 .color(t.t3)
                 .w_full()
                 .wrap()
-                .px(8.0),
+                .px(8.0)
+                .pb(4.0),
         )
 }
 
@@ -560,7 +640,7 @@ fn replies_pane(s: &SettingsState, dark: bool) -> El {
         .w_full()
         .child(settings_row(
             "Mode",
-            Some(CoachMode::MODE_ROW_HELP),
+            None,
             dark,
             segmented(
                 dark,
@@ -674,7 +754,7 @@ fn apps_pane(s: &SettingsState, dark: bool) -> El {
         .w_full()
         .gap(10.0)
         .child(meta(
-            "Sherpa only watches these, and only while one is in front.",
+            "Sherpa only watches these, and only while one is focused.",
             t.text_secondary,
         ))
         .child(apps_col)
@@ -684,14 +764,24 @@ fn apps_pane(s: &SettingsState, dark: bool) -> El {
                 .gap(8.0)
                 .flex_wrap()
                 .child(add_app_button(dark))
-                .child(action_chip("Reset to the six editors", dark, |s| {
-                    s.prefs = prefs::update(|p| {
-                        p.allowlist = capture::allowlist::default_allowlist_entries();
-                    });
-                    s.apps_status = "Restored the six default editors.".into();
-                })),
+                .children(
+                    (allowlist != capture::allowlist::default_allowlist_entries()).then(|| {
+                        action_chip("Reset to the six editors", dark, |s| {
+                            s.prefs = prefs::update(|p| {
+                                p.allowlist = capture::allowlist::default_allowlist_entries();
+                            });
+                            s.apps_status = "Restored the six default editors.".into();
+                        })
+                    }),
+                ),
         )
         .child(meta(s.apps_status.as_str(), t.text_secondary))
+}
+
+fn apps_access_pane(s: &SettingsState, dark: bool) -> El {
+    let apps = apps_pane(s, dark);
+    let access = access_pane(s, dark);
+    col().w_full().gap(14.0).child(apps).child(access)
 }
 
 fn access_pane(s: &SettingsState, dark: bool) -> El {
@@ -722,6 +812,12 @@ fn access_pane(s: &SettingsState, dark: bool) -> El {
                 s.api_key_status = "Paste a new key, then Save to Keychain.".into();
             }))
             .child(action_chip("Clear", dark, |s| {
+                if !s.clear_key_armed {
+                    s.clear_key_armed = true;
+                    s.api_key_status = "Clear the saved API key?".into();
+                    return;
+                }
+                s.clear_key_armed = false;
                 s.api_key_draft = blank_secure_draft();
                 match secrets::clear_api_key() {
                     Ok(()) => {
@@ -806,8 +902,10 @@ fn access_pane(s: &SettingsState, dark: bool) -> El {
                         .color(if screen_ok { t.t2 } else { t.you }),
                     ),
             )
-            .child(action_chip("Recheck", dark, |s| {
-                refresh_access(s);
+            .children((!screen_ok).then(|| {
+                action_chip("Recheck", dark, |s| {
+                    refresh_access(s);
+                })
             })),
         true,
     ));
@@ -842,12 +940,16 @@ fn access_pane(s: &SettingsState, dark: bool) -> El {
                         .color(if access.ax_ok { t.t2 } else { t.you }),
                     ),
             )
-            .child(action_chip("Open System Settings", dark, |_| {
-                #[cfg(target_os = "macos")]
-                crate::editor_ax::open_accessibility_settings();
+            .children((!access.ax_ok).then(|| {
+                action_chip("Open System Settings", dark, |_| {
+                    #[cfg(target_os = "macos")]
+                    crate::editor_ax::open_accessibility_settings();
+                })
             }))
-            .child(action_chip("Recheck", dark, |s| {
-                refresh_access(s);
+            .children((!access.ax_ok).then(|| {
+                action_chip("Recheck", dark, |s| {
+                    refresh_access(s);
+                })
             })),
         true,
     ));
@@ -887,18 +989,93 @@ fn access_pane(s: &SettingsState, dark: bool) -> El {
                             t.t2
                         })),
                 )
-                .child(action_chip("Open System Settings", dark, |_| {
-                    crate::stt::open_microphone_settings();
+                .children(mic_needs.then(|| {
+                    action_chip("Open System Settings", dark, |_| {
+                        crate::stt::open_microphone_settings();
+                    })
                 })),
             true,
         ));
-        // Footer tip matches mock only when present; Access still omits it.
-        if !s.mic_fix.is_empty() {
-            pane = pane.child(meta(s.mic_fix.as_str(), t.t3));
-        }
     }
 
-    if !s.api_key_status.is_empty() && !s.api_key_present {
+    if access.show_microphone {
+        let speech_ok = s.speech_status.eq_ignore_ascii_case("Allowed");
+        pane = pane.child(settings_row(
+            "Speech Recognition",
+            Some("Needed for on-device hold to talk."),
+            dark,
+            row()
+                .gap(8.0)
+                .center_y()
+                .child(
+                    row()
+                        .gap(6.0)
+                        .center_y()
+                        .child(
+                            text(if speech_ok { "✓" } else { "⚠" })
+                                .font(ty::META)
+                                .color(if speech_ok { t.t2 } else { t.you }),
+                        )
+                        .child(
+                            text(if speech_ok {
+                                "Allowed"
+                            } else if s.speech_status.is_empty() {
+                                "Not allowed"
+                            } else {
+                                s.speech_status.as_str()
+                            })
+                            .font(ty::META)
+                            .color(if speech_ok { t.t2 } else { t.you }),
+                        ),
+                )
+                .children((!speech_ok).then(|| {
+                    action_chip("Open System Settings", dark, |_| {
+                        crate::input_monitor::open_speech_settings();
+                    })
+                })),
+            true,
+        ));
+    }
+
+    let input_ok = s.input_monitor_status.eq_ignore_ascii_case("Allowed");
+    pane = pane.child(settings_row(
+        "Input Monitoring",
+        Some("Needed for global shortcuts."),
+        dark,
+        row()
+            .gap(8.0)
+            .center_y()
+            .child(
+                row()
+                    .gap(6.0)
+                    .center_y()
+                    .child(
+                        text(if input_ok { "✓" } else { "⚠" })
+                            .font(ty::META)
+                            .color(if input_ok { t.t2 } else { t.you }),
+                    )
+                    .child(
+                        text(if input_ok {
+                            "Allowed"
+                        } else if s.input_monitor_status.is_empty() {
+                            "Not allowed"
+                        } else {
+                            s.input_monitor_status.as_str()
+                        })
+                        .font(ty::META)
+                        .color(if input_ok { t.t2 } else { t.you }),
+                    ),
+            )
+            .children((!input_ok).then(|| {
+                action_chip("Open System Settings", dark, |_| {
+                    crate::input_monitor::request();
+                    crate::input_monitor::open_settings();
+                })
+            })),
+        true,
+    ));
+
+    if !s.api_key_status.is_empty() && (!s.api_key_present || s.clear_key_armed) {
         pane = pane.child(meta(s.api_key_status.as_str(), t.t3));
     }
     pane
@@ -1011,13 +1188,26 @@ fn position_grid(selected: WindowPosition, dark: bool) -> El {
         )
 }
 
-fn window_pane(s: &SettingsState, dark: bool) -> El {
+fn general_pane(s: &SettingsState, dark: bool) -> El {
+    let t = theme::get(dark);
     let appearance = appearance_view_model(&s.prefs);
     let position = s.prefs.window_position;
     let always_on_top = s.prefs.always_on_top;
-    // Window pane always shows Always on top + Position + Appearance (no chrome gating).
+    let input = input_pane(s, dark);
     col()
         .w_full()
+        .child(input)
+        .child(settings_row(
+            "Shortcuts",
+            Some("Show line ⌘⌥L · Dismiss ⌘⌥. · Allow ⌘↵. Global; they do not take editor keys."),
+            dark,
+            el().h(18.0)
+                .px(5.0)
+                .radius(4.0)
+                .border(1.0, t.hair2)
+                .child(text(crate::hotkeys::SHOW_LINE_KEY).font(ty::MONO).color(t.t2)),
+            true,
+        ))
         .child(settings_row(
             "Always on top",
             None,
@@ -1027,7 +1217,7 @@ fn window_pane(s: &SettingsState, dark: bool) -> El {
                 persist(s);
                 apply_window_prefs(s);
             }),
-            false,
+            true,
         ))
         .child(settings_row(
             "Position",
@@ -1038,7 +1228,7 @@ fn window_pane(s: &SettingsState, dark: bool) -> El {
         ))
         .child(settings_row(
             "Appearance",
-            Some("Dark, Light, or follow macOS."),
+            None,
             dark,
             segmented(
                 dark,
@@ -1075,10 +1265,8 @@ fn appearance_chip(value: Appearance, selected: Appearance, dark: bool) -> El {
 fn pane_for(s: &SettingsState, dark: bool) -> El {
     match s.section {
         SettingsSection::Replies => replies_pane(s, dark),
-        SettingsSection::Apps => apps_pane(s, dark),
-        SettingsSection::Access => access_pane(s, dark),
-        SettingsSection::Input => input_pane(s, dark),
-        SettingsSection::Window => window_pane(s, dark),
+        SettingsSection::AppsAccess => apps_access_pane(s, dark),
+        SettingsSection::General => general_pane(s, dark),
     }
 }
 
@@ -1191,7 +1379,13 @@ pub fn attach(
         ax_fix: String::new(),
         mic_status: String::new(),
         mic_fix: String::new(),
+        speech_status: String::new(),
+        speech_fix: String::new(),
+        input_monitor_status: String::new(),
+        input_monitor_fix: String::new(),
         apps_status: String::new(),
+        clear_key_armed: false,
+        last_app_pid: None,
         portrait: Some(portrait_handle),
         portrait_window: portrait_window_for_init,
         settings_app: None,
@@ -1227,7 +1421,13 @@ pub fn attach(
                 ax_fix: String::new(),
                 mic_status: String::new(),
                 mic_fix: String::new(),
+                speech_status: String::new(),
+                speech_fix: String::new(),
+                input_monitor_status: String::new(),
+                input_monitor_fix: String::new(),
                 apps_status: String::new(),
+                clear_key_armed: false,
+                last_app_pid: None,
                 portrait: None,
                 portrait_window: Arc::new(Mutex::new(None)),
                 settings_app: None,
@@ -1246,6 +1446,13 @@ pub fn attach(
     .titlebar(rune::Titlebar::new(TITLEBAR_H))
     .on_ready(move |handle| {
         bridge_for_ready.bind(handle.clone());
+    })
+    .on_visibility(|s, visible, _| {
+        if !visible
+            && let Some(pid) = s.last_app_pid
+        {
+            restore_app_pid(pid);
+        }
     });
 
     let (settings_handle, window) = app.window(
@@ -1258,6 +1465,7 @@ pub fn attach(
     );
     // Bind immediately too — on_ready may race tray/portrait presses.
     bridge.bind(window);
+    bridge.bind_app(settings_handle.clone());
     let settings_for_self = settings_handle.clone();
     let snap_seed = if snap_settings {
         let seed = args
@@ -1265,15 +1473,16 @@ pub fn attach(
             .find_map(|a| match a.to_ascii_lowercase().as_str() {
                 "replies" => Some(("replies", SettingsSection::Replies)),
                 "co\u{0061}ch" => Some(("replies", SettingsSection::Replies)), // legacy snap alias
-                "apps" => Some(("apps", SettingsSection::Apps)),
-                "access" => Some(("access", SettingsSection::Access)),
-                "access-ax-off" => Some(("access-ax-off", SettingsSection::Access)),
-                "access-mismatch" => Some(("access-mismatch", SettingsSection::Access)),
-                "input" => Some(("input", SettingsSection::Input)),
-                "window" => Some(("window", SettingsSection::Window)),
+                "apps" => Some(("apps", SettingsSection::AppsAccess)),
+                "access" => Some(("access", SettingsSection::AppsAccess)),
+                "access-ax-off" => Some(("access-ax-off", SettingsSection::AppsAccess)),
+                "access-mismatch" => Some(("access-mismatch", SettingsSection::AppsAccess)),
+                "input" => Some(("input", SettingsSection::General)),
+                "window" => Some(("window", SettingsSection::General)),
+                "general" => Some(("general", SettingsSection::General)),
                 _ => None,
             });
-        Some(seed.unwrap_or(("window", SettingsSection::Window)))
+        Some(seed.unwrap_or(("general", SettingsSection::General)))
     } else {
         None
     };
@@ -1283,25 +1492,28 @@ pub fn attach(
             s.section = section;
             // Seed mock-matching prefs so fidelity stills aren't empty defaults.
             match seed {
-                "window" => {
+                "window" | "input" | "general" => {
                     s.prefs.always_on_top = true;
+                    s.prefs.input_modality = InputModality::VoiceAndTyping;
                 }
-                "co\u{0061}ch" => {
+                "co\u{0061}ch" | "replies" => {
                     s.prefs.interrupt_level = InterruptLevel::AlsoWhenIErr;
                 }
-                "access" => {
+                "apps" | "access" => {
                     // Match Access still: key present, screen + AX allowed, mic not + tip.
                     s.prefs.input_modality = InputModality::VoiceAndTyping;
                     s.api_key_present = true;
                     s.api_key_source = Some(ApiKeySource::Keychain);
                     s.api_key_preview = "sk-…".into();
-                    s.api_key_status = "Saved to Keychain. Never logged.".into();
+                    s.api_key_status = "Saved to Keychain.".into();
                     s.screen_status = "Screen Recording: on".into();
                     s.screen_fix.clear();
                     s.ax_status = "Accessibility: on".into();
                     s.ax_fix.clear();
                     s.mic_status = "Not allowed".into();
-                    s.mic_fix = "Privacy & Security › Microphone › turn on Sherpa".into();
+                    s.mic_fix.clear();
+                    s.speech_status = "Allowed".into();
+                    s.input_monitor_status = "Allowed".into();
                 }
                 "access-ax-off" => {
                     // Amber Accessibility-off Access still.
@@ -1309,24 +1521,28 @@ pub fn attach(
                     s.api_key_present = true;
                     s.api_key_source = Some(ApiKeySource::Keychain);
                     s.api_key_preview = "sk-…".into();
-                    s.api_key_status = "Saved to Keychain. Never logged.".into();
+                    s.api_key_status = "Saved to Keychain.".into();
                     s.screen_status = "Screen Recording: on".into();
                     s.screen_fix.clear();
                     apply_accessibility_status(s, false);
                     s.mic_status = "Not allowed".into();
-                    s.mic_fix = "Privacy & Security › Microphone › turn on Sherpa".into();
+                    s.mic_fix.clear();
+                    s.speech_status = "Allowed".into();
+                    s.input_monitor_status = "Allowed".into();
                 }
                 "access-mismatch" => {
                     s.prefs.input_modality = InputModality::VoiceAndTyping;
                     s.api_key_present = true;
                     s.api_key_source = Some(ApiKeySource::Keychain);
                     s.api_key_preview = "sk-…".into();
-                    s.api_key_status = "Saved to Keychain. Never logged.".into();
+                    s.api_key_status = "Saved to Keychain.".into();
                     apply_access_status(s, false, true);
                     s.ax_status = "Accessibility: on".into();
                     s.ax_fix.clear();
                     s.mic_status = "Not allowed".into();
-                    s.mic_fix = "Privacy & Security › Microphone › turn on Sherpa".into();
+                    s.mic_fix.clear();
+                    s.speech_status = "Allowed".into();
+                    s.input_monitor_status = "Allowed".into();
                 }
                 _ => {}
             }
@@ -1355,7 +1571,13 @@ mod tests {
             mic_status: "Needed for hold to talk.".into(),
             mic_fix: "Privacy & Security › Microphone › turn on Sherpa when you use hold-to-talk."
                 .into(),
+            speech_status: String::new(),
+            speech_fix: String::new(),
+            input_monitor_status: String::new(),
+            input_monitor_fix: String::new(),
             apps_status: String::new(),
+            clear_key_armed: false,
+            last_app_pid: None,
             portrait: None,
             portrait_window: Arc::new(Mutex::new(None)),
             settings_app: None,
@@ -1372,7 +1594,7 @@ mod tests {
     fn settings_sections_are_sidebar_order() {
         assert_eq!(
             SettingsSection::ALL.map(SettingsSection::label),
-            ["Replies", "Apps", "Access", "Input", "Window"]
+            ["Replies", "Apps & Access", "General"]
         );
     }
 

@@ -5,11 +5,11 @@
 //! portrait width (Sherpa card).
 //! SHE-18: single Pause control (no separate Mute).
 //! SHE-20/21: Settings lives in its own window; Ask Sherpa force-speaks.
-//! Design r3 shell: status + Pause + Settings in the titlebar; one "Your place"
-//! row; history as one-liners with “N earlier” collapse and latest Sherpa
+//! Design r3 shell: status + Pause + Settings in the titlebar; a correctable
+//! place line; history as one-liners with “N earlier” collapse and latest Sherpa
 //! comment expanded; always-visible Ask composer. No mode chips, timestamps,
 //! or route-line spine. Reply modes live in Settings → Replies only.
-//! Always-on-top + Appearance live in Settings → Window. TTS / `say` deferred.
+//! Always-on-top + Appearance live in Settings → General. TTS / `say` deferred.
 //! Agent name is only ever "Sherpa".
 
 use std::sync::{Arc, Mutex};
@@ -58,26 +58,24 @@ pub const PORTRAIT_MAX: (f32, f32) = (420.0, 900.0);
 pub const TITLEBAR_H: f32 = 38.0;
 
 /// First-run / empty Sherpa card copy — peer tone, no Decisions jargon.
-pub const FIRST_RUN_COPY: &str = "Sherpa. Principal-engineer peer on allowlisted editors. Ask Sherpa — or ask what you're missing.";
+pub const FIRST_RUN_COPY: &str = "Ask Sherpa if you want a take.";
 
 /// Idle Sherpa card when history is empty after first run.
 pub const IDLE_COPY: &str = "Watching the editor. Ask Sherpa if you want a take.";
 
 pub const ASK_QUEUED: &str = "Looking at the editor…";
-pub const ASK_PAUSED: &str = "Unpause to Ask Sherpa.";
-pub const ASK_MISSING_KEY: &str = "Add an API key in Settings, then Ask Sherpa.";
+pub const ASK_PAUSED: &str = "Resume to Ask Sherpa.";
+pub const ASK_MISSING_KEY: &str = "Add an API key in Settings → Apps & Access.";
 
 /// Composer placeholder (r3).
 pub const ASK_PLACEHOLDER: &str = "Ask Sherpa";
 
-/// Quiet ask when Sherpa is not confident about the current goal.
-pub const PLACE_ASK: &str = "What are you working on?";
+/// Placeholder for the correctable place line. Never a visible label.
+pub const PLACE_PLACEHOLDER: &str = "Your place";
 
-/// Label for the correctable your-place row.
-pub const PLACE_LABEL: &str = "Your place";
-
-/// Brief ack after Zach tells Sherpa the goal.
-pub const PLACE_GOT_IT: &str = "Got it.";
+pub const CAPTURE_FAILED: &str = "Couldn't capture the editor window.";
+pub const NETWORK_FAILED: &str = "Couldn't reach OpenAI. Ask Sherpa again.";
+pub const REQUEST_FAILED: &str = "Couldn't finish that request.";
 
 /// How many prior turns stay visible when history is collapsed.
 pub const HISTORY_COLLAPSED_VISIBLE: usize = 3;
@@ -333,6 +331,8 @@ pub struct State {
     pub history: Vec<HistoryEntry>,
     /// When true, show all earlier turns (not just the last few).
     pub history_expanded: bool,
+    /// Expanded one-liner index in the current thread projection.
+    pub history_row_expanded: Option<usize>,
     /// Quiet correctable "your place" line (persisted in SQLite; empty is fine).
     pub place_edit: TextEdit,
     /// Once we asked "What are you working on?" — don't nag.
@@ -457,10 +457,6 @@ impl State {
             PlaceGuess::Unsure if !self.place_prompted => {
                 self.place_prompted = true;
                 self.persist_place();
-                // Quiet peer ask — not a setup wizard.
-                if self.notice.is_none() {
-                    self.set_notice(PLACE_ASK);
-                }
             }
             PlaceGuess::Unsure => {}
         }
@@ -549,13 +545,25 @@ fn decorate_show_line_notice(notice: String, ring_reshown: bool) -> String {
     }
 }
 
+fn show_line_succeeded(result: &Result<editor_bridge::JumpResult, String>) -> bool {
+    result.is_ok()
+}
+
 fn apply_show_line_commit(
     s: &mut State,
     line: u32,
     result: Result<editor_bridge::JumpResult, String>,
     ring_reshown: bool,
 ) {
+    let ok = show_line_succeeded(&result);
     let notice = interactions::commit_show_line(&mut s.ix, line, result);
+    if ok {
+        // Success is the Back control. Drop redundant show-line copy.
+        s.ix.jump_notice = None;
+        s.clear_notice();
+        let _ = (ring_reshown, notice);
+        return;
+    }
     let notice = decorate_show_line_notice(notice, ring_reshown);
     s.ix.jump_notice = Some(notice.clone());
     s.set_notice(notice);
@@ -588,10 +596,9 @@ pub(crate) fn action_show_line(s: &mut State) {
         });
     } else {
         // Headless scenes: no AppHandle — bridge on this thread is fine.
-        if let Some(notice) = interactions::show_line(&mut s.ix, editor_bridge::bridge(), ctx) {
-            let notice = decorate_show_line_notice(notice, ring_reshown);
-            s.ix.jump_notice = Some(notice.clone());
-            s.set_notice(notice);
+        if let Some((file, line)) = interactions::show_line_target(s.ix.open.as_ref()) {
+            let result = editor_bridge::bridge().jump_to_line(&file, line, ctx);
+            apply_show_line_commit(s, line, result, ring_reshown);
         }
     }
 }
@@ -683,6 +690,14 @@ pub(crate) fn action_allow_edit(s: &mut State) {
     }
 }
 
+pub(crate) fn cancel_listening_from_key(s: &mut State) {
+    if s.ix.stt_active || crate::stt::is_listening() {
+        let _ = crate::stt::stop_listening();
+    }
+    interactions::cancel_listening(&mut s.ix);
+    s.clear_notice();
+}
+
 pub(crate) fn action_undo_applied(s: &mut State) {
     let ctx = jump_ctx(s);
     if let Some(handle) = portrait_app() {
@@ -721,7 +736,7 @@ pub(crate) fn queue_ask(s: &mut State) {
         }
         crate::coach::CommentNowUiDecision::OpenSettingsMissingKey => {
             s.set_notice(ASK_MISSING_KEY);
-            s.settings.open();
+            s.settings.open_apps_access();
         }
         crate::coach::CommentNowUiDecision::QueueForceSpeak => {
             let draft = s.ask_draft.text.trim().to_string();
@@ -735,7 +750,7 @@ pub(crate) fn queue_ask(s: &mut State) {
                     );
                     s.ask_draft = blank_ask_draft();
                     s.flags.set_pending_ask(None);
-                    s.set_notice(PLACE_GOT_IT);
+                    s.clear_notice();
                     // Place-only tell — no forced decide turn required.
                     return;
                 }
@@ -828,6 +843,13 @@ static PAUSE_ICON: Icon = Icon {
     body: r#"<path d="M8 5v14M16 5v14" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round"/>"#,
 };
 
+/// Lucide Play — Resume while paused.
+static PLAY_ICON: Icon = Icon {
+    name: "play",
+    view: 24.0,
+    body: r#"<path d="M8 5.5v13l11-6.5z" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linejoin="round"/>"#,
+};
+
 /// Lucide `settings` (24 viewBox) — thin continuous gear outline.
 static GEAR_ICON: Icon = Icon {
     name: "gear",
@@ -855,6 +877,10 @@ static CHEVRON_RIGHT_ICON: Icon = Icon {
 fn pause_glyph(color: Color) -> El {
     // Match mock Lucide Pause ~13pt / 1.6 stroke (reads heavier than prior thin).
     icon(&PAUSE_ICON, 13.0).color(color).icon_stroke_scale(1.0)
+}
+
+fn play_glyph(color: Color) -> El {
+    icon(&PLAY_ICON, 13.0).color(color).icon_stroke_scale(1.0)
 }
 
 fn gear_glyph(color: Color) -> El {
@@ -905,7 +931,7 @@ fn titlebar(s: &State, dark: bool, insets: ChromeInsets) -> El {
             s.privacy.label(s.last_frontmost.as_deref()),
         )
     };
-    let pause_label = if s.paused { "Go" } else { "Pause" };
+    let pause_label = if s.paused { "Resume" } else { "Pause" };
     let paint_lights = theme::fidelity_chrome();
     // After lights (~14+12*3+8*2 ≈ 66) + 12pt gap ≈ 78pt to title — matches mock.
     let leading = if paint_lights {
@@ -946,7 +972,11 @@ fn titlebar(s: &State, dark: bool, insets: ChromeInsets) -> El {
                 .child(icon_tool_button(
                     pause_label,
                     dark,
-                    pause_glyph(t.t2),
+                    if s.paused {
+                        play_glyph(t.t2)
+                    } else {
+                        pause_glyph(t.t2)
+                    },
                     |s| {
                         s.paused = !s.paused;
                         sync_privacy_from_toggles(s);
@@ -976,7 +1006,6 @@ fn place_row(s: &State, dark: bool) -> El {
         .gap(8.0)
         .center_y()
         .border_sides([0.0, 0.0, 1.0, 0.0], t.hair)
-        .child(text(PLACE_LABEL).font(ty::META).color(t.t2))
         .child(
             // Mock: shrink-wrap + dotted underline; ink follows theme (light must stay visible).
             col()
@@ -987,8 +1016,8 @@ fn place_row(s: &State, dark: bool) -> El {
                         .single_line()
                         .min_w(0.0)
                         .color(t.t1)
-                        .placeholder("…", t.t3)
-                        .label(PLACE_LABEL)
+                        .placeholder(PLACE_PLACEHOLDER, t.t3)
+                        .label(PLACE_PLACEHOLDER)
                         .on_edit(|s: &mut State| &mut s.place_edit)
                         .on_input_change(|s: &mut State, _tx| {
                             s.commit_place_edit();
@@ -1001,27 +1030,43 @@ fn place_row(s: &State, dark: bool) -> El {
         )
 }
 
-fn one_liner_row(who: HistoryWho, text_body: &str, dark: bool) -> El {
+fn one_liner_row(index: usize, who: HistoryWho, text_body: &str, expanded: bool, dark: bool) -> El {
     let t = theme::get(dark);
     let who_color = match who {
         HistoryWho::You => t.you,
         HistoryWho::Sherpa => t.sherpa,
     };
-    row()
+    let mut line = text(text_body)
+        .font(ty::ROW)
+        .color(t.t2)
+        .grow(1.0)
+        .min_w(0.0);
+    if !expanded {
+        line = line.max_lines(1);
+    }
+    let mut row_el = row()
         .w_full()
-        .h(30.0)
         .px(14.0)
         .gap(6.0)
         .center_y()
+        .role("button")
+        .label(text_body)
+        .focusable(true)
+        .on_press(move |s: &mut State| {
+            s.history_row_expanded = if s.history_row_expanded == Some(index) {
+                None
+            } else {
+                Some(index)
+            };
+        })
         .child(text(who.label()).font(ty::META).color(who_color).w(52.0))
-        .child(
-            text(text_body)
-                .font(ty::ROW)
-                .color(t.t2)
-                .grow(1.0)
-                .min_w(0.0)
-                .max_lines(1),
-        )
+        .child(line);
+    if expanded {
+        row_el = row_el.min_h(30.0).py(4.0);
+    } else {
+        row_el = row_el.h(30.0);
+    }
+    row_el
 }
 
 fn thread_panel(s: &State, dark: bool) -> El {
@@ -1073,8 +1118,9 @@ fn thread_panel(s: &State, dark: bool) -> El {
         );
     }
 
-    for (who, line) in &vm.one_liners {
-        thread = thread.child(one_liner_row(*who, line, dark));
+    for (i, (who, line)) in vm.one_liners.iter().enumerate() {
+        let expanded = s.history_row_expanded == Some(i);
+        thread = thread.child(one_liner_row(i, *who, line, expanded, dark));
     }
 
     let jump_dup =
@@ -1102,8 +1148,8 @@ fn thread_panel(s: &State, dark: bool) -> El {
     }
 
     // Push the open card to the bottom of the thread so the composer sits tight under it.
-    // Applied fidelity snaps at content height (356pt) so this grow collapses — a taller
-    // snap left a ~22pt blank band above the short Applied card.
+    // Applied fidelity snaps at content height (387pt) with the diff kept, so this
+    // grow collapses and the card stays packed above the composer.
     if s.ix.open.is_some() || vm.open_sherpa.is_some() || s.notice.is_some() {
         thread = thread.child(el().grow(1.0).min_h(0.0));
     }
@@ -1330,7 +1376,7 @@ fn open_card_panel(s: &State, card: &OpenCard, dark: bool) -> El {
             if interactions::open_has_line(Some(card)) {
                 acts = acts.child(action_chip_with_key(
                     "Show line",
-                    Some("↵"),
+                    Some(crate::hotkeys::SHOW_LINE_KEY),
                     dark,
                     false,
                     action_show_line,
@@ -1354,7 +1400,7 @@ fn open_card_panel(s: &State, card: &OpenCard, dark: bool) -> El {
             }
             acts = acts.child(action_chip_with_key(
                 "Dismiss",
-                Some("esc"),
+                Some(crate::hotkeys::DISMISS_KEY),
                 dark,
                 false,
                 action_dismiss_or_decline,
@@ -1403,7 +1449,7 @@ fn open_card_panel(s: &State, card: &OpenCard, dark: bool) -> El {
                         .center_y()
                         .child(action_chip_with_key_enabled(
                             "Allow",
-                            Some("⌘↵"),
+                            Some(crate::hotkeys::ALLOW_KEY),
                             dark,
                             true,
                             allow_on,
@@ -1411,24 +1457,20 @@ fn open_card_panel(s: &State, card: &OpenCard, dark: bool) -> El {
                         ))
                         .child(action_chip_with_key_enabled(
                             "Decline",
-                            Some("esc"),
+                            Some(crate::hotkeys::DISMISS_KEY),
                             dark,
                             false,
                             allow_on,
                             action_dismiss_or_decline,
                         ))
                         .child(el().grow(1.0))
-                        .child(
-                            el().h(24.0)
-                                .px(6.0)
-                                .radius(5.0)
-                                .center()
-                                .role("button")
-                                .label("Show line")
-                                .focusable(true)
-                                .on_press(action_show_line)
-                                .child(text("Show line").font(ty::META).color(t.t2)),
-                        )
+                        .child(action_chip_with_key(
+                            "Show line",
+                            Some(crate::hotkeys::SHOW_LINE_KEY),
+                            dark,
+                            false,
+                            action_show_line,
+                        ))
                 });
             if let Some(notice) = s.ix.jump_notice.as_deref() {
                 let color = if editor_bridge::notice_needs_accessibility(notice) {
@@ -1442,7 +1484,13 @@ fn open_card_panel(s: &State, card: &OpenCard, dark: bool) -> El {
                 open_col = open_col.child(muted_line(note, t.t3));
             }
         }
-        OpenCard::Applied { line, file, note } => {
+        OpenCard::Applied {
+            line,
+            file,
+            note: _,
+            before,
+            after,
+        } => {
             let undo_on = interactions::undo_is_available(&s.ix);
             open_col = open_col
                 .child(
@@ -1459,13 +1507,14 @@ fn open_card_panel(s: &State, card: &OpenCard, dark: bool) -> El {
                                 .color(t.sherpa),
                         ),
                 )
-                .child(text(note.as_str()).font(ty::BODY).color(t.t1))
+                .child(diff_box(before, after, dark))
                 .child(
-                    // Match mock `.p-acts` margin-top (8) — open_col gap is 6 elsewhere.
+                    // Mock `.p-acts` margin-top 8. Extra 6pt here is offset by a
+                    // shorter Applied bottom pad so the card stays packed.
                     row()
                         .w_full()
                         .h(24.0)
-                        .mt(2.0)
+                        .mt(8.0)
                         .gap(4.0)
                         .center_y()
                         .ml(-6.0)
@@ -1474,15 +1523,16 @@ fn open_card_panel(s: &State, card: &OpenCard, dark: bool) -> El {
                             dark,
                             undo_on,
                             action_undo_applied,
-                        )),
+                        ))
+                        .child(el().grow(1.0)),
                 );
         }
     }
 
-    // Applied: +4pt bottom pad packs the top hairline up to the mock (~y=198), matching
-    // mock `.p-open` depth without tuning the fidelity rect to the real capture.
+    // Applied Undo uses mt(8) on top of the 6pt column gap. Drop 6pt of bottom
+    // pad so the packed card hairline stays on the mock (~y=198).
     let (pt, pb) = match card {
-        OpenCard::Applied { .. } => (9.0, 12.0),
+        OpenCard::Applied { .. } => (9.0, 6.0),
         _ => (9.0, 11.0),
     };
     el().w_full()
@@ -1561,8 +1611,21 @@ fn muted_line(content: impl Into<String>, color: Color) -> El {
 
 fn composer(s: &State, dark: bool) -> El {
     let t = theme::get(dark);
+    if s.paused {
+        return row()
+            .h(40.0)
+            .mx(10.0)
+            .mt(6.0)
+            .mb(10.0)
+            .px(12.0)
+            .center_y()
+            .radius(7.0)
+            .border(1.0, t.hair2)
+            .child(text("Paused").font(ty::BODY).color(t.t3));
+    }
     let modality = prefs::current().input_modality;
-    let mode = interactions::composer_mode(modality, &s.ix);
+    let draft_nonempty = !s.ask_draft.text.trim().is_empty();
+    let mode = interactions::composer_mode(modality, &s.ix, draft_nonempty);
 
     match mode {
         ComposerMode::Listening { heard } => row()
@@ -1575,7 +1638,6 @@ fn composer(s: &State, dark: bool) -> El {
             .center_y()
             .radius(7.0)
             .border(1.0, t.you)
-            .child(status_mark("listening", dark))
             .child(
                 text(heard)
                     .font(ty::ROW)
@@ -1585,8 +1647,8 @@ fn composer(s: &State, dark: bool) -> El {
                     .max_lines(1),
             )
             .child(
-                text("Release to send")
-                    .font(ty::META)
+                text("Release to send · esc cancels")
+                    .font(ty::HOLD)
                     .color(t.t3)
                     .max_lines(1),
             ),
@@ -1600,7 +1662,6 @@ fn composer(s: &State, dark: bool) -> El {
             .center_y()
             .radius(7.0)
             .border(1.0, t.you)
-            .child(status_mark("listening", dark))
             .child(
                 text(format!("Demo: {heard}"))
                     .font(ty::ROW)
@@ -1658,39 +1719,13 @@ fn composer(s: &State, dark: bool) -> El {
     }
 }
 
-fn permission_actions(dark: bool, mismatch: bool) -> El {
+fn permission_actions(dark: bool, _mismatch: bool) -> El {
     row()
         .w_full()
         .px(14.0)
         .gap(8.0)
         .flex_wrap()
         .child(action_chip("Open System Settings", dark, |_| {
-            capture::open_screen_recording_settings();
-        }))
-        .child(action_chip("Recheck", dark, move |s| {
-            let granted = if mismatch {
-                capture::screen_recording_granted()
-            } else {
-                capture::request_screen_recording()
-            };
-            if granted {
-                s.privacy = if s.last_frontmost.is_some() {
-                    PrivacyStatus::Watching
-                } else {
-                    PrivacyStatus::Idle
-                };
-                s.clear_notice();
-                return;
-            }
-            let settings_on = capture::running_as_packaged_sherpa()
-                && capture::settings_appears_granted_for_sherpa() == Some(true);
-            if mismatch || settings_on {
-                s.privacy = PrivacyStatus::PermissionMismatch;
-                s.set_notice(capture::PERMISSION_HINT_MISMATCH);
-            } else {
-                s.privacy = PrivacyStatus::NeedsPermission;
-                s.set_notice(capture::PERMISSION_HINT_MISSING);
-            }
             capture::open_screen_recording_settings();
         }))
 }
@@ -1820,6 +1855,34 @@ pub fn scene_show_line(s: &mut State) {
     action_show_line(s);
     // Leave override installed for the snap process lifetime.
     s.notice = None;
+    s.ix.jump_notice = None;
+}
+
+/// Headless `--scene paused` still: Play + Resume, composer Paused, open card kept.
+pub fn scene_paused(s: &mut State) {
+    scene_populated(s);
+    s.paused = true;
+    s.privacy = PrivacyStatus::Paused;
+    s.notice = None;
+}
+
+/// Headless `--scene missing-key` still.
+pub fn scene_missing_key(s: &mut State) {
+    scene_populated(s);
+    s.api_key_present = false;
+    s.set_notice(ASK_MISSING_KEY);
+}
+
+/// Headless `--scene network` still.
+pub fn scene_network(s: &mut State) {
+    scene_populated(s);
+    s.set_notice(NETWORK_FAILED);
+}
+
+/// Headless `--scene capture` still.
+pub fn scene_capture(s: &mut State) {
+    scene_populated(s);
+    s.set_notice(CAPTURE_FAILED);
 }
 
 /// Headless `--scene populated` still: mock thread density (history + open Mistake).
@@ -1914,6 +1977,16 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     let mut body = col().w_full().grow(1.0).child(place_row(s, dark));
 
     if s.privacy.permission_blocked() {
+        if s.notice.is_none() {
+            let hint = if s.privacy == PrivacyStatus::PermissionMismatch {
+                capture::PERMISSION_HINT_MISMATCH
+            } else {
+                capture::PERMISSION_HINT_MISSING
+            };
+            body = body.child(
+                el().w_full().px(14.0).py(10.0).child(body_copy(hint, t.t1)),
+            );
+        }
         body = body.child(permission_actions(
             dark,
             s.privacy == PrivacyStatus::PermissionMismatch,
@@ -1944,6 +2017,7 @@ mod tests {
             notice: Some(FIRST_RUN_COPY.into()),
             history: Vec::new(),
             history_expanded: false,
+            history_row_expanded: None,
             place_edit: TextEdit::new(""),
             place_prompted: false,
             place_user_set: false,
@@ -2099,7 +2173,8 @@ mod tests {
 
     #[test]
     fn she15_portrait_copy_is_long_enough_to_need_wrap() {
-        assert!(FIRST_RUN_COPY.len() > 80);
+        assert!(!FIRST_RUN_COPY.is_empty());
+        assert!(!FIRST_RUN_COPY.to_ascii_lowercase().contains("principal"));
         assert!(IDLE_COPY.len() > 40);
         assert!(capture::PERMISSION_HINT_MISSING.len() > 40);
         assert!(capture::PERMISSION_HINT_MISMATCH.len() > 40);
@@ -2233,7 +2308,7 @@ mod tests {
             queue_ask(&mut s);
             assert_eq!(s.your_place(), "auth middleware");
             assert!(s.place_user_set);
-            assert_eq!(s.notice.as_deref(), Some(PLACE_GOT_IT));
+            assert!(s.notice.is_none());
             assert!(
                 !s.flags
                     .force_speak
@@ -2338,5 +2413,48 @@ mod tests {
     fn portrait_default_width_matches_mock_372() {
         assert!((PORTRAIT_SIZE.0 - 372.0).abs() < f32::EPSILON);
         assert!(PORTRAIT_MIN.0 >= 320.0);
+        assert!((PORTRAIT_SIZE.1 - 640.0).abs() < f32::EPSILON);
+    }
+
+    #[test]
+    fn newest_listening_words_stay_visible() {
+        let long = "please sort this list by a custom comparison function now";
+        let tail = interactions::newest_words(long);
+        assert!(tail.ends_with("function now"));
+        assert!(tail.chars().count() <= 20);
+        assert_eq!(
+            interactions::newest_words("Sort by a custom comparison"),
+            "a custom comparison"
+        );
+        assert_eq!(interactions::newest_words("Listening…"), "Listening…");
+    }
+
+    #[test]
+    fn hold_hint_hides_once_typing() {
+        let state = InteractionState::default();
+        let idle = interactions::composer_mode(
+            crate::prefs::InputModality::VoiceAndTyping,
+            &state,
+            false,
+        );
+        assert!(matches!(
+            idle,
+            ComposerMode::Typing {
+                show_hold_hint: true,
+                ..
+            }
+        ));
+        let typing = interactions::composer_mode(
+            crate::prefs::InputModality::VoiceAndTyping,
+            &state,
+            true,
+        );
+        assert!(matches!(
+            typing,
+            ComposerMode::Typing {
+                show_hold_hint: false,
+                ..
+            }
+        ));
     }
 }

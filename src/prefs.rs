@@ -33,11 +33,7 @@ impl CoachMode {
         }
     }
 
-    /// Combined Mode-row help (Settings → Replies). Signed-off copy.
-    pub const MODE_ROW_HELP: &'static str =
-        "Explain as we go adds context when you're in unfamiliar code. Just the answer stays brief.";
-
-    /// One-line gloss parts of [`Self::MODE_ROW_HELP`] (tests / future per-mode UI).
+    /// Per-mode gloss kept for tests. Settings → Replies shows labels only.
     #[allow(dead_code)]
     pub fn help(self) -> &'static str {
         match self {
@@ -280,15 +276,9 @@ mod tests {
     }
 
     #[test]
-    fn mode_row_help_matches_signed_off_copy() {
-        assert_eq!(
-            format!("{} {}", CoachMode::ExplainAsWeGo.help(), CoachMode::JustTheAnswer.help()),
-            CoachMode::MODE_ROW_HELP
-        );
-        assert_eq!(
-            CoachMode::MODE_ROW_HELP,
-            "Explain as we go adds context when you're in unfamiliar code. Just the answer stays brief."
-        );
+    fn mode_labels_stand_alone() {
+        assert_eq!(CoachMode::ExplainAsWeGo.label(), "Explain as we go");
+        assert_eq!(CoachMode::JustTheAnswer.label(), "Just the answer");
     }
 
     #[test]

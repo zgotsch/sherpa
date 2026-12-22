@@ -12,6 +12,8 @@ mod editor_bridge;
 #[cfg(target_os = "macos")]
 mod editor_ax;
 mod harness;
+mod hotkeys;
+mod input_monitor;
 mod interactions;
 mod openai;
 mod overlay;
@@ -137,10 +139,33 @@ fn on_portrait_key(s: &mut State, ev: &KeyEvent, _tx: &mut Tx) -> bool {
         return true;
     }
 
-    let enter = matches!(ev.key, Key::Enter);
     let escape = matches!(ev.key, Key::Escape);
+    if escape && s.ix.listening {
+        ui::cancel_listening_from_key(s);
+        return true;
+    }
+    // Bare ↵ / esc never fire Show line or Dismiss — those chords are global.
+    let enter = matches!(ev.key, Key::Enter);
+    let (letter_l, period) = match &ev.key {
+        Key::Command(ch) => (ch.eq_ignore_ascii_case(&'l'), *ch == '.'),
+        Key::Text(t) => (t.eq_ignore_ascii_case("l"), t == "."),
+        _ => (false, false),
+    };
     let cmd = ev.mods.cmd;
-    match interactions::shortcut_action(enter, escape, cmd, s.ix.open.as_ref()) {
+    let alt = ev.mods.alt;
+    let shift = ev.mods.shift;
+    match interactions::shortcut_action(
+        hotkeys::ShortcutKeys {
+            enter,
+            escape,
+            period,
+            letter_l,
+            cmd,
+            alt,
+            shift,
+        },
+        s.ix.open.as_ref(),
+    ) {
         ShortcutAction::ShowLine => {
             ui::action_show_line(s);
             true
@@ -165,6 +190,7 @@ fn placeholder_state() -> State {
         notice: Some(ui::FIRST_RUN_COPY.to_string()),
         history: Vec::new(),
         history_expanded: false,
+        history_row_expanded: None,
         place_edit: rune::TextEdit::new(""),
         place_prompted: false,
         place_user_set: false,
@@ -239,6 +265,10 @@ fn main() {
             ("voice-honest", ui::scene_voice_honest),
             ("voice-demo", ui::scene_voice_demo),
             ("voice-listening", ui::scene_voice_listening),
+            ("paused", ui::scene_paused),
+            ("missing-key", ui::scene_missing_key),
+            ("network", ui::scene_network),
+            ("capture", ui::scene_capture),
         ],
         fonts: theme::FONTS,
         families: theme::FAMILIES,
@@ -268,6 +298,7 @@ fn main() {
             notice: first_run_notice,
             history: saved_history,
             history_expanded: false,
+        history_row_expanded: None,
             place_edit: rune::TextEdit::new(saved_place.place.clone()),
             place_prompted: saved_place.prompted,
             place_user_set: saved_place.user_set,
@@ -316,6 +347,7 @@ fn main() {
         s.tray.set_portrait_visible(false, s.paused);
     })
     .on_ready(move |handle| {
+        hotkeys::install_global_monitor();
         handle.set_always_on_top(always_on_top);
         handle.place(
             rune::DisplayTarget::Primary,
@@ -335,7 +367,7 @@ fn main() {
         s.settings = settings_for_state;
         // Missing key → open Settings on first launch so dogfood isn't stuck Idle.
         if !s.api_key_present {
-            s.settings.open();
+            s.settings.open_apps_access();
         }
     });
 

@@ -9,7 +9,7 @@
     },
     "settings": {
       "w": 672,
-      "h": 420,
+      "h": 560,
       "sidebar_w": 168
     }
   },
@@ -93,7 +93,12 @@
       "settings-access-ax-off",
       "settings-access-mismatch"
     ],
-    "advisory_surfaces": [],
+    "advisory_surfaces": [
+      "portrait-paused",
+      "portrait-missing-key",
+      "portrait-network",
+      "portrait-capture"
+    ],
     "surface_size_pt": {
       "portrait-dark": [
         372,
@@ -105,7 +110,7 @@
       ],
       "show-line": [
         372,
-        397
+        375
       ],
       "voice-composer": [
         372,
@@ -117,35 +122,51 @@
       ],
       "settings-replies": [
         672,
-        420
+        560
       ],
       "settings-input": [
         672,
-        420
+        560
       ],
       "settings-window": [
         672,
-        420
+        560
       ],
       "settings-apps": [
         672,
-        420
+        560
       ],
       "settings-access": [
         672,
-        420
+        560
       ],
       "settings-access-ax-off": [
         672,
-        420
+        560
       ],
       "settings-access-mismatch": [
         672,
-        420
+        560
       ],
       "applied": [
         372,
-        356
+        387
+      ],
+      "portrait-paused": [
+        372,
+        375
+      ],
+      "portrait-missing-key": [
+        372,
+        375
+      ],
+      "portrait-network": [
+        372,
+        375
+      ],
+      "portrait-capture": [
+        372,
+        375
       ]
     },
     "color_roles": {
@@ -414,20 +435,10 @@
           "min": 88.0,
           "require_ink": true
         },
-        "jump_notice": {
-          "rect_pt": [
-            14,
-            308,
-            300,
-            20
-          ],
-          "min": 88.0,
-          "require_ink": true
-        },
         "composer": {
           "rect_pt": [
             10,
-            350,
+            335,
             352,
             40
           ],
@@ -477,10 +488,10 @@
         },
         "release_to_send": {
           "rect_pt": [
-            204,
-            338,
-            92,
-            16
+            198,
+            335,
+            164,
+            24
           ],
           "min": 94.0,
           "require_ink": true
@@ -563,7 +574,7 @@
             0,
             0,
             168,
-            420
+            560
           ],
           "min": 92.0,
           "require_ink": true
@@ -581,9 +592,9 @@
         "sidebar_footer": {
           "rect_pt": [
             8,
-            360,
+            498,
             152,
-            48
+            56
           ],
           "min": 88.0,
           "require_ink": true
@@ -645,7 +656,7 @@
             0,
             0,
             168,
-            420
+            560
           ],
           "min": 92.0,
           "require_ink": true
@@ -697,7 +708,7 @@
             0,
             0,
             168,
-            420
+            560
           ],
           "min": 92.0,
           "require_ink": true
@@ -749,7 +760,7 @@
             0,
             0,
             168,
-            420
+            560
           ],
           "min": 92.0,
           "require_ink": true
@@ -791,7 +802,7 @@
             0,
             0,
             168,
-            420
+            560
           ],
           "min": 92.0,
           "require_ink": true
@@ -863,7 +874,7 @@
             0,
             0,
             168,
-            420
+            560
           ],
           "min": 92.0,
           "require_ink": true
@@ -941,42 +952,82 @@
       },
       "settings-access-mismatch": {
         "sidebar": {
-          "rect_pt": [0, 0, 168, 420],
+          "rect_pt": [
+            0,
+            0,
+            168,
+            560
+          ],
           "min": 92.0,
           "require_ink": true
         },
         "title": {
-          "rect_pt": [168, 0, 200, 38],
+          "rect_pt": [
+            168,
+            0,
+            200,
+            38
+          ],
           "min": 90.0,
           "require_ink": true
         },
         "api_key": {
-          "rect_pt": [188, 52, 460, 48],
+          "rect_pt": [
+            188,
+            52,
+            460,
+            48
+          ],
           "min": 90.0,
           "require_ink": true
         },
         "screen": {
-          "rect_pt": [188, 100, 460, 40],
+          "rect_pt": [
+            188,
+            100,
+            460,
+            40
+          ],
           "min": 90.0,
           "require_ink": true
         },
         "screen_fix": {
-          "rect_pt": [188, 140, 460, 36],
+          "rect_pt": [
+            188,
+            140,
+            460,
+            36
+          ],
           "min": 88.0,
           "require_ink": true
         },
         "accessibility": {
-          "rect_pt": [188, 176, 460, 40],
+          "rect_pt": [
+            188,
+            176,
+            460,
+            40
+          ],
           "min": 90.0,
           "require_ink": true
         },
         "microphone": {
-          "rect_pt": [188, 220, 460, 40],
+          "rect_pt": [
+            188,
+            220,
+            460,
+            40
+          ],
           "min": 88.0,
           "require_ink": true
         },
         "mic_tip": {
-          "rect_pt": [188, 260, 460, 28],
+          "rect_pt": [
+            188,
+            260,
+            460,
+            28
+          ],
           "min": 88.0,
           "require_ink": true
         }
@@ -1024,9 +1075,9 @@
         "actions": {
           "rect_pt": [
             8,
-            255,
+            292,
             90,
-            32
+            24
           ],
           "min": 86.0,
           "require_ink": true
@@ -1034,9 +1085,9 @@
         "notice_gap": {
           "rect_pt": [
             14,
-            297,
+            314,
             340,
-            8
+            16
           ],
           "min": 96.0,
           "forbid_ink": true
@@ -1044,9 +1095,9 @@
         "card_divider": {
           "rect_pt": [
             0,
-            198,
+            197,
             372,
-            2
+            4
           ],
           "min": 92.0,
           "require_ink": true
@@ -1064,7 +1115,7 @@
         "composer": {
           "rect_pt": [
             10,
-            306,
+            347,
             352,
             40
           ],

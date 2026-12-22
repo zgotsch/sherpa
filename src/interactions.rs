@@ -33,9 +33,9 @@ impl SpeakTag {
         }
     }
 
-    /// Spec shows a tag menu on comment tags (not on Edit request).
+    /// Portrait tags are plain labels. Speak-up lives in Settings only.
     pub fn offers_interrupt_menu(self) -> bool {
-        !matches!(self, Self::EditRequest)
+        false
     }
 
     /// Label a live comment from why Sherpa spoke.
@@ -72,6 +72,8 @@ pub enum OpenCard {
         line: u32,
         file: String,
         note: String,
+        before: String,
+        after: String,
     },
 }
 
@@ -173,12 +175,16 @@ pub fn hold_to_talk_enabled(modality: InputModality) -> bool {
     matches!(modality, InputModality::VoiceAndTyping)
 }
 
-pub fn composer_mode(modality: InputModality, state: &InteractionState) -> ComposerMode {
+pub fn composer_mode(
+    modality: InputModality,
+    state: &InteractionState,
+    draft_nonempty: bool,
+) -> ComposerMode {
     if state.listening && hold_to_talk_enabled(modality) {
         let heard = if state.heard.is_empty() {
-            "listening…".into()
+            "Listening…".into()
         } else {
-            state.heard.clone()
+            newest_words(&state.heard)
         };
         if state.demo_preview {
             // Demo label is required honesty; UI prefixes "Demo:" and never sends on release.
@@ -188,7 +194,7 @@ pub fn composer_mode(modality: InputModality, state: &InteractionState) -> Compo
     }
     let demo = voice_demo_enabled();
     ComposerMode::Typing {
-        show_hold_hint: hold_to_talk_enabled(modality),
+        show_hold_hint: hold_to_talk_enabled(modality) && !draft_nonempty,
         hold_hint: if !hold_to_talk_enabled(modality) {
             String::new()
         } else if demo {
@@ -231,7 +237,7 @@ pub fn begin_hold(
         state.demo_preview = false;
         state.stt_active = false;
         state.voice_notice = Some(if paused {
-            "Unpause to use hold-to-talk.".into()
+            "Resume to use hold-to-talk.".into()
         } else {
             "Hold-to-talk is blocked while capture is gated.".into()
         });
@@ -399,6 +405,7 @@ pub fn commit_show_line(
     }
 }
 
+#[cfg_attr(not(test), allow(dead_code))]
 pub fn show_line(
     state: &mut InteractionState,
     bridge: &dyn editor_bridge::EditorBridge,
@@ -492,6 +499,8 @@ pub fn commit_allow_edit(
                 line: result.line,
                 file: result.file,
                 note,
+                before: proposal.before.clone(),
+                after: proposal.after.clone(),
             });
             // No portrait notice strip — Applied card is the surface.
             state.jump_notice = None;
@@ -564,7 +573,7 @@ pub fn commit_undo_applied(
     match result {
         Ok(()) => {
             state.open = None;
-            Some("Undo applied.".into())
+            Some("Edit undone.".into())
         }
         Err(err) => Some(err),
     }
@@ -596,38 +605,37 @@ pub enum ShortcutAction {
 }
 
 pub fn shortcut_action(
-    enter: bool,
-    escape: bool,
-    cmd: bool,
+    keys: crate::hotkeys::ShortcutKeys,
     open: Option<&OpenCard>,
 ) -> ShortcutAction {
-    match open {
-        Some(OpenCard::EditRequest { .. }) => {
-            if cmd && enter {
-                ShortcutAction::Allow
-            } else if escape {
-                ShortcutAction::DismissOrDecline
-            } else {
-                ShortcutAction::None
-            }
-        }
-        Some(OpenCard::Comment { .. }) => {
-            if enter && !cmd && open_has_line(open) {
-                ShortcutAction::ShowLine
-            } else if escape {
-                ShortcutAction::DismissOrDecline
-            } else {
-                ShortcutAction::None
-            }
-        }
-        Some(OpenCard::Applied { .. }) | None => {
-            if escape {
-                ShortcutAction::DismissOrDecline
-            } else {
-                ShortcutAction::None
-            }
-        }
+    crate::hotkeys::shortcut_action(keys, open)
+}
+
+/// Keep the newest heard words visible in the listening composer.
+/// The "Release to send · esc cancels" hint leaves room for about this many
+/// characters; longer transcripts clip from the start so the latest words stay.
+pub fn newest_words(heard: &str) -> String {
+    const MAX: usize = 20;
+    let trimmed = heard.trim();
+    let count = trimmed.chars().count();
+    if count <= MAX {
+        return trimmed.to_string();
     }
+    trimmed
+        .chars()
+        .skip(count - MAX)
+        .collect::<String>()
+        .trim_start()
+        .to_string()
+}
+
+/// Cancel an in-flight hold without sending.
+pub fn cancel_listening(state: &mut InteractionState) {
+    let _ = halt_in_flight_hold(state);
+    state.listening = false;
+    state.heard.clear();
+    state.stt_active = false;
+    state.demo_preview = false;
 }
 
 /// Settings → Input copy. Hold help is honest about on-device speech.
@@ -664,7 +672,7 @@ mod tests {
         );
         assert!(!state.listening);
         assert!(matches!(
-            composer_mode(InputModality::TypingOnly, &state),
+            composer_mode(InputModality::TypingOnly, &state, false),
             ComposerMode::Typing {
                 show_hold_hint: false,
                 ..
@@ -772,7 +780,7 @@ mod tests {
             state
                 .voice_notice
                 .as_deref()
-                .is_some_and(|n| n.contains("Unpause"))
+                .is_some_and(|n| n.contains("Resume"))
         );
 
         let mut gated = InteractionState::default();
@@ -939,7 +947,7 @@ mod tests {
         assert!(state.jump_back.is_none());
         assert!(state.jump_notice.is_none());
         assert_eq!(
-            shortcut_action(true, false, false, state.open.as_ref()),
+            shortcut_action(crate::hotkeys::ShortcutKeys { enter: true, ..Default::default() }, state.open.as_ref()),
             ShortcutAction::None
         );
     }
@@ -1175,6 +1183,11 @@ mod tests {
             panic!("expected Applied card");
         };
         assert!(note.starts_with("Applied to line 8"));
+        let Some(OpenCard::Applied { before, after, .. }) = state.open.clone() else {
+            panic!("applied keeps the diff");
+        };
+        assert!(!before.is_empty());
+        assert!(!after.is_empty());
         assert_eq!(
             bridge
                 .lines
@@ -1187,7 +1200,7 @@ mod tests {
         let Some(undone) = undo_applied(&mut state, &bridge, ctx(3)) else {
             panic!("undo");
         };
-        assert!(undone.contains("Undo"));
+        assert_eq!(undone, "Edit undone.");
         assert!(state.open.is_none());
         assert_eq!(
             bridge
@@ -1379,9 +1392,9 @@ mod tests {
 
     #[test]
     fn interrupt_menu_on_all_comment_tags() {
-        assert!(SpeakTag::Mistake.offers_interrupt_menu());
-        assert!(SpeakTag::Answer.offers_interrupt_menu());
-        assert!(SpeakTag::Nudge.offers_interrupt_menu());
+        assert!(!SpeakTag::Mistake.offers_interrupt_menu());
+        assert!(!SpeakTag::Answer.offers_interrupt_menu());
+        assert!(!SpeakTag::Nudge.offers_interrupt_menu());
         assert!(!SpeakTag::EditRequest.offers_interrupt_menu());
     }
 
@@ -1437,7 +1450,7 @@ mod tests {
         assert!(!undo_is_available(&state));
         assert!(!begin_undo(&mut state));
         let note = commit_undo_applied(&mut state, Ok(()));
-        assert_eq!(note.as_deref(), Some("Undo applied."));
+        assert_eq!(note.as_deref(), Some("Edit undone."));
         assert_eq!(state.edit_flight, EditFlight::Idle);
         assert!(state.open.is_none());
     }

@@ -51,14 +51,14 @@ export const SETTINGS = {
   replies: {
     modes: ['Explain as we go', 'Just the answer'],
     modeHelp: {
-      'Explain as we go': "Explain as we go adds context when you're in unfamiliar code.",
-      'Just the answer': 'Just the answer stays brief.',
+      'Explain as we go': '',
+      'Just the answer': '',
     },
     speak: ['When I ask', 'When I seem stuck', 'When I make a mistake'],
   },
   apps: ['Zed', 'Zed Preview', 'Visual Studio Code', 'VS Code Insiders', 'Cursor'],
   access: {
-    key: { label: 'OpenAI API key', value: 'sk-…', status: 'Saved to Keychain', note: 'Never logged.' },
+    key: { label: 'OpenAI API key', value: 'sk-…', status: 'Saved to Keychain', note: '' },
     screen: { label: 'Screen Recording', ok: true, status: 'Allowed' },
     mic: { label: 'Microphone', ok: false, status: 'Not allowed', fix: 'Open Privacy & Security, choose Microphone, and turn on Sherpa.' },
   },

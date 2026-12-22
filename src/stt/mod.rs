@@ -320,6 +320,11 @@ pub fn mic_permission() -> MicPermission {
     with_backend(|b| b.access_mic_permission())
 }
 
+/// Speech Recognition TCC only (Settings Access row).
+pub fn speech_permission() -> MicPermission {
+    with_backend(|b| b.speech_permission())
+}
+
 pub fn on_device_available() -> bool {
     with_backend(|b| b.on_device_available())
 }

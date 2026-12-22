@@ -1,47 +1,10 @@
-// Sherpa ships one product demo. Extra example folders under examples/ still
-// appear via the glob below if added later.
+// Living product mock is design/scene (sherpa-design-r3). Stale sherpa-* scenes were removed.
 const curated = [
   {
-    id: 'sherpa-demo',
-    name: 'Sherpa portrait',
+    id: 'sherpa-design-r3',
+    name: 'Sherpa design r3',
     kind: 'Scene',
-    note: 'Ask Sherpa → Thinking → conversation history; quiet your-place line; Pause. Explain-as-we-go reply style (Settings → Replies).',
-  },
-  {
-    id: 'sherpa-first-run',
-    name: 'First run',
-    kind: 'Scene',
-    note: 'First-run Sherpa copy: peer tone, Ask Sherpa, no Decisions jargon.',
-  },
-  {
-    id: 'sherpa-paused',
-    name: 'Paused',
-    kind: 'Scene',
-    note: 'Paused status — no capture or asks.',
-  },
-  {
-    id: 'sherpa-thinking',
-    name: 'Thinking',
-    kind: 'Scene',
-    note: 'Ask queued / Thinking with conversation history + your-place line.',
-  },
-  {
-    id: 'sherpa-needs-permission',
-    name: 'Needs permission',
-    kind: 'Scene',
-    note: 'Screen Recording steps as plain numbered copy.',
-  },
-  {
-    id: 'sherpa-settings',
-    name: 'Settings',
-    kind: 'Scene',
-    note: 'Five Settings sections from #7 — Access / Input follow-up is separate.',
-  },
-  {
-    id: 'sherpa-reference',
-    name: 'Just the answer',
-    kind: 'Scene',
-    note: 'Just-the-answer conversation history; attention mark on the latest note.',
+    note: 'Portrait, listening, paused, errors, and Settings → Replies / Apps & Access / General.',
   },
 ] as const
 

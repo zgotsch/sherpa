@@ -71,8 +71,8 @@ pub const EDITOR_NOT_CONNECTED: &str = "Editor control not connected yet";
 #[cfg(test)]
 pub const EDIT_NOT_APPLIED: &str =
     "Allow recorded. Editor write is not connected yet — nothing was changed in the buffer.";
-pub const PAUSED_NO_JUMP: &str = "Unpause Sherpa to use Show line.";
-pub const PAUSED_NO_APPLY: &str = "Unpause Sherpa to apply an edit.";
+pub const PAUSED_NO_JUMP: &str = "Resume Sherpa to use Show line.";
+pub const PAUSED_NO_APPLY: &str = "Resume Sherpa to apply an edit.";
 pub const FILE_NOT_OPEN: &str =
     "That file isn't open in the editor. Open it, then Show line.";
 pub const NO_EDITOR: &str =

@@ -558,6 +558,9 @@ fn run_loop(
                     PrivacyStatus::Watching,
                     Some(allowed.display_name.as_str()),
                 );
+                handle.update(|s, _| {
+                    s.set_notice(crate::ui::CAPTURE_FAILED);
+                });
             }
             OutboundTurnOutcome::NoFrame => {
                 requeue_force_speak_after_capture_failure(&flags, force_speak);
@@ -567,6 +570,9 @@ fn run_loop(
                     PrivacyStatus::Watching,
                     Some(allowed.display_name.as_str()),
                 );
+                handle.update(|s, _| {
+                    s.set_notice(crate::ui::CAPTURE_FAILED);
+                });
             }
             OutboundTurnOutcome::Decided {
                 decision,
@@ -650,7 +656,18 @@ fn run_loop(
             }
             OutboundTurnOutcome::DecideFailed(err) => {
                 eprintln!("sherpa: decide turn failed: {err}");
-                let msg = format!("Something went wrong: {err}");
+                let lower = err.to_ascii_lowercase();
+                let msg = if lower.contains("network")
+                    || lower.contains("timeout")
+                    || lower.contains("connect")
+                    || lower.contains("openai")
+                    || lower.contains("dns")
+                    || lower.contains("http")
+                {
+                    crate::ui::NETWORK_FAILED.to_string()
+                } else {
+                    crate::ui::REQUEST_FAILED.to_string()
+                };
                 handle.update(move |s, _| {
                     s.privacy = PrivacyStatus::Watching;
                     s.set_notice(msg);

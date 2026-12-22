@@ -115,6 +115,8 @@ pub mod ty {
     pub const MONO: TextStyle = TextStyle::new(11.5, 400.0).mono();
     /// Key chips — 10.5 mono.
     pub const KBD: TextStyle = TextStyle::new(10.5, 400.0).mono();
+    /// Composer hold / release hints — mock `.p-hold` is 11px.
+    pub const HOLD: TextStyle = TextStyle::new(11.0, 400.0).features(FEATURES);
 }
 
 /// macOS traffic-light colours for fidelity chrome (Stageshow stills paint these
@@ -155,7 +157,7 @@ mod tests {
         assert_hex(t.panel, "#141516ff");
         assert_hex(t.t1, "#e8e9ebff");
         assert_hex(t.t2, "#8b8f97ff");
-        assert_hex(t.t3, "#5f636bff");
+        assert_hex(t.t3, "#80848cff");
         assert_hex(t.you, "#e3a94fff");
         assert_hex(t.sherpa, "#7c8cf2ff");
         assert_hex(t.sherpa_ring, "#3a4170ff");
@@ -167,7 +169,8 @@ mod tests {
         assert_hex(t.bg, "#fcfcfdff");
         assert_hex(t.panel, "#f5f5f6ff");
         assert_hex(t.t1, "#1c1d20ff");
-        assert_hex(t.you, "#a86a0cff");
+        assert_hex(t.t3, "#6a6e76ff");
+        assert_hex(t.you, "#9a5e0aff");
         assert_hex(t.sherpa, "#4f5fd0ff");
     }
 
@@ -179,5 +182,6 @@ mod tests {
         assert!((ty::META.weight - 400.0).abs() < f32::EPSILON);
         assert!((ty::MONO.size - 11.5).abs() < f32::EPSILON);
         assert!((ty::KBD.size - 10.5).abs() < f32::EPSILON);
+        assert!((ty::HOLD.size - 11.0).abs() < f32::EPSILON);
     }
 }
