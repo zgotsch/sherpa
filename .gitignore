@@ -15,6 +15,10 @@ harness/pi-durable/data/
 dist/fidelity/
 
 # Agent skill installs (Stageshow lives globally; demo is under stageshow/)
-.agents/
+**/*/.agents/
+/.agents/*
+!/.agents/skills/
+/.agents/skills/*
+!/.agents/skills/sherpa-ui-copy
 skills-lock.json
 __pycache__/
