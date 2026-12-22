@@ -54,6 +54,12 @@ pub trait CaptureBackend {
     /// Capture only when the frontmost app is allowlisted. Returns `Ok(None)` when
     /// there is no frontmost window, not when the app is disallowed (`NotAllowlisted`).
     fn capture_allowlisted_frontmost(&self) -> Result<Option<CaptureFrame>, CaptureError>;
+
+    /// Capture a remembered allowlisted editor pid (Ask Sherpa while Sherpa is focused).
+    fn capture_allowlisted_pid(&self, pid: i32) -> Result<Option<CaptureFrame>, CaptureError> {
+        let _ = pid;
+        self.capture_allowlisted_frontmost()
+    }
 }
 
 #[cfg(target_os = "macos")]
@@ -73,6 +79,10 @@ impl CaptureBackend for super::macos_cg::MacCaptureBackend {
 
     fn capture_allowlisted_frontmost(&self) -> Result<Option<CaptureFrame>, CaptureError> {
         self.capture_frame()
+    }
+
+    fn capture_allowlisted_pid(&self, pid: i32) -> Result<Option<CaptureFrame>, CaptureError> {
+        self.capture_pid(pid)
     }
 }
 

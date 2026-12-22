@@ -70,7 +70,35 @@ impl MacCaptureBackend {
                 "frontmost app has no process id".into(),
             ));
         };
+        self.capture_allowed(app, front, pid)
+    }
 
+    /// Image an allowlisted editor by pid even when Sherpa is focused for Ask.
+    pub fn capture_pid(&self, pid: i32) -> Result<Option<CaptureFrame>, CaptureError> {
+        if self.paused {
+            return Err(CaptureError::Halted);
+        }
+        if !super::permission::screen_recording_granted() {
+            return Err(CaptureError::PermissionDenied);
+        }
+        if pid <= 0 {
+            return Ok(None);
+        }
+        let Some(front) = app_for_pid(pid)? else {
+            return Ok(None);
+        };
+        let Some(app) = is_allowed(&front.bundle_id) else {
+            return Err(CaptureError::NotAllowlisted);
+        };
+        self.capture_allowed(app, front, pid)
+    }
+
+    fn capture_allowed(
+        &self,
+        app: crate::capture::allowlist::AllowedApp,
+        front: FrontmostApp,
+        pid: i32,
+    ) -> Result<Option<CaptureFrame>, CaptureError> {
         if !SCK_DISABLED.load(Ordering::Relaxed) {
             match macos_sck::capture_window_for_pid(pid) {
                 Ok(frame) => {
@@ -93,6 +121,33 @@ impl MacCaptureBackend {
 
         capture_frame_cg(app, front, pid)
     }
+}
+
+fn app_for_pid(pid: i32) -> Result<Option<FrontmostApp>, CaptureError> {
+    use objc2_app_kit::NSRunningApplication;
+    use objc2_foundation::NSString;
+
+    let Some(app) = NSRunningApplication::runningApplicationWithProcessIdentifier(pid) else {
+        return Ok(None);
+    };
+    let bundle_id = app
+        .bundleIdentifier()
+        .map(|s: objc2::rc::Retained<NSString>| s.to_string())
+        .filter(|s| !s.is_empty());
+    let Some(bundle_id) = bundle_id else {
+        return Ok(None);
+    };
+    let name = app
+        .localizedName()
+        .map(|s: objc2::rc::Retained<NSString>| s.to_string())
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| bundle_id.clone());
+    Ok(Some(FrontmostApp {
+        bundle_id,
+        name,
+        window_title: window_title_for_pid(pid),
+        pid: Some(pid),
+    }))
 }
 
 fn capture_frame_cg(

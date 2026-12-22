@@ -58,7 +58,7 @@ export const SETTINGS = {
   },
   apps: ['Zed', 'Zed Preview', 'Visual Studio Code', 'VS Code Insiders', 'Cursor'],
   access: {
-    key: { label: 'OpenAI API key', value: 'sk-…3f9a', status: 'Saved to Keychain', note: 'Never logged.' },
+    key: { label: 'OpenAI API key', value: 'sk-…', status: 'Saved to Keychain', note: 'Never logged.' },
     screen: { label: 'Screen Recording', ok: true, status: 'Allowed' },
     mic: { label: 'Microphone', ok: false, status: 'Not allowed', fix: 'Open Privacy & Security, choose Microphone, and turn on Sherpa.' },
   },

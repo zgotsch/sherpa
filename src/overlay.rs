@@ -7,8 +7,8 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
 use rune::{
-    Color, Cx, DisplayTarget, El, KeyPolicy, NativeDisplayId, OverlayHandle, OverlayInput,
-    OverlayLevel, OverlayOptions, OverlayPlacement, OverlaySpec, el,
+    Cx, DisplayTarget, El, KeyPolicy, NativeDisplayId, OverlayHandle, OverlayInput, OverlayLevel,
+    OverlayOptions, OverlayPlacement, OverlaySpec, el,
 };
 
 use crate::attention::{ATTENTION_TTL, OverlayTarget, ScreenRect, active_displays};
@@ -24,8 +24,10 @@ fn attention_view(s: &AttentionOverlayState, _: &mut Cx<AttentionOverlayState>) 
         return el().w_full().h_full();
     }
     // Transparent fill so only the ring reads; clicks pass through (OverlayInput::None).
-    let ring = Color::p3a(1.0, 0.82, 0.18, 0.95);
-    let glow = Color::p3a(1.0, 0.82, 0.18, 0.28);
+    // Indigo is Sherpa (design --sherpa #7C8CF2), not amber.
+    let sherpa = crate::theme::get(true).sherpa;
+    let ring = sherpa.alpha(0.95);
+    let glow = sherpa.alpha(0.28);
     el().w_full()
         .h_full()
         .child(el().w_full().h_full().radius(14.0).border(10.0, glow))

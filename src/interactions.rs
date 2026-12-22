@@ -37,6 +37,20 @@ impl SpeakTag {
     pub fn offers_interrupt_menu(self) -> bool {
         !matches!(self, Self::EditRequest)
     }
+
+    /// Label a live comment from why Sherpa spoke.
+    pub fn from_speak(situation: &str, attention: bool, asked: bool) -> Self {
+        if asked {
+            return Self::Answer;
+        }
+        match situation {
+            "stuck" if attention => Self::Mistake,
+            "stuck" => Self::Nudge,
+            "error" => Self::Mistake,
+            _ if attention => Self::Mistake,
+            _ => Self::Answer,
+        }
+    }
 }
 
 /// Focused open card on the portrait (latest Sherpa turn chrome).
@@ -1369,6 +1383,15 @@ mod tests {
         assert!(SpeakTag::Answer.offers_interrupt_menu());
         assert!(SpeakTag::Nudge.offers_interrupt_menu());
         assert!(!SpeakTag::EditRequest.offers_interrupt_menu());
+    }
+
+    #[test]
+    fn speak_tag_is_answer_unless_the_comment_is_a_mistake_or_nudge() {
+        assert_eq!(SpeakTag::from_speak("exploring", false, true), SpeakTag::Answer);
+        assert_eq!(SpeakTag::from_speak("stuck", true, false), SpeakTag::Mistake);
+        assert_eq!(SpeakTag::from_speak("stuck", false, false), SpeakTag::Nudge);
+        assert_eq!(SpeakTag::from_speak("exploring", false, false), SpeakTag::Answer);
+        assert_ne!(SpeakTag::from_speak("focus_change", false, false).label(), "Mistake");
     }
 
     #[test]

@@ -90,7 +90,8 @@
       "settings-replies",
       "settings-apps",
       "settings-access",
-      "settings-access-ax-off"
+      "settings-access-ax-off",
+      "settings-access-mismatch"
     ],
     "advisory_surfaces": [],
     "surface_size_pt": {
@@ -135,6 +136,10 @@
         420
       ],
       "settings-access-ax-off": [
+        672,
+        420
+      ],
+      "settings-access-mismatch": [
         672,
         420
       ],
@@ -930,6 +935,48 @@
             460,
             28
           ],
+          "min": 88.0,
+          "require_ink": true
+        }
+      },
+      "settings-access-mismatch": {
+        "sidebar": {
+          "rect_pt": [0, 0, 168, 420],
+          "min": 92.0,
+          "require_ink": true
+        },
+        "title": {
+          "rect_pt": [168, 0, 200, 38],
+          "min": 90.0,
+          "require_ink": true
+        },
+        "api_key": {
+          "rect_pt": [188, 52, 460, 48],
+          "min": 90.0,
+          "require_ink": true
+        },
+        "screen": {
+          "rect_pt": [188, 100, 460, 40],
+          "min": 90.0,
+          "require_ink": true
+        },
+        "screen_fix": {
+          "rect_pt": [188, 140, 460, 36],
+          "min": 88.0,
+          "require_ink": true
+        },
+        "accessibility": {
+          "rect_pt": [188, 176, 460, 40],
+          "min": 90.0,
+          "require_ink": true
+        },
+        "microphone": {
+          "rect_pt": [188, 220, 460, 40],
+          "min": 88.0,
+          "require_ink": true
+        },
+        "mic_tip": {
+          "rect_pt": [188, 260, 460, 28],
           "min": 88.0,
           "require_ink": true
         }
