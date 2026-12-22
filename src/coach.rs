@@ -662,6 +662,30 @@ fn run_loop(
     }
 }
 
+/// Pause forgets the editor. Leaving it for Sherpa or another app keeps the pid
+/// so Ask and Show line still target that editor.
+pub(crate) fn apply_privacy_to_editor_memory(
+    paused: bool,
+    privacy: PrivacyStatus,
+    app: Option<&str>,
+    last_frontmost: &mut Option<String>,
+    last_editor_pid: &mut Option<i32>,
+) {
+    if paused || matches!(privacy, PrivacyStatus::Paused) {
+        *last_frontmost = None;
+        *last_editor_pid = None;
+        return;
+    }
+    if let Some(name) = app {
+        *last_frontmost = Some(name.to_string());
+    } else if !matches!(
+        privacy,
+        PrivacyStatus::NeedsPermission | PrivacyStatus::PermissionMismatch
+    ) {
+        *last_frontmost = None;
+    }
+}
+
 fn set_status(
     handle: &AppHandle<State>,
     last_key: &mut String,
@@ -677,20 +701,23 @@ fn set_status(
     handle.update(move |s, _| {
         if s.paused {
             s.privacy = PrivacyStatus::Paused;
-            s.last_frontmost = None;
-            s.last_editor_pid = None;
+            apply_privacy_to_editor_memory(
+                true,
+                PrivacyStatus::Paused,
+                None,
+                &mut s.last_frontmost,
+                &mut s.last_editor_pid,
+            );
             return;
         }
         s.privacy = privacy;
-        if let Some(name) = app_owned {
-            s.last_frontmost = Some(name);
-        } else if !matches!(
+        apply_privacy_to_editor_memory(
+            false,
             privacy,
-            PrivacyStatus::NeedsPermission | PrivacyStatus::PermissionMismatch
-        ) {
-            s.last_frontmost = None;
-            s.last_editor_pid = None;
-        }
+            app_owned.as_deref(),
+            &mut s.last_frontmost,
+            &mut s.last_editor_pid,
+        );
     });
 }
 
@@ -810,11 +837,13 @@ mod tests {
         }
 
         fn capture_allowlisted_pid(&self, pid: i32) -> Result<Option<CaptureFrame>, CaptureError> {
-            let _ = pid;
             // Remembered editor capture ignores current frontmost (Ask while Sherpa is focused).
             self.captures.fetch_add(1, Ordering::SeqCst);
             if self.paused {
                 return Err(CaptureError::Halted);
+            }
+            if pid != 4242 {
+                return Err(CaptureError::NotAllowlisted);
             }
             Ok(self.frame.clone())
         }
@@ -1060,5 +1089,88 @@ mod tests {
         assert!(matches!(outcome, OutboundTurnOutcome::Decided { .. }));
         assert_eq!(backend.captures.load(Ordering::SeqCst), 1);
         assert_eq!(brain.calls.load(Ordering::SeqCst), 1);
+    }
+
+    #[test]
+    fn ask_after_sherpa_focus_poll_still_captures_remembered_editor() {
+        let mut last_frontmost = None;
+        let mut last_editor_pid = None;
+
+        apply_privacy_to_editor_memory(
+            false,
+            PrivacyStatus::Watching,
+            Some("Zed"),
+            &mut last_frontmost,
+            &mut last_editor_pid,
+        );
+        last_editor_pid = Some(4242);
+
+        // Sherpa focused, no Ask, for one poll: Idle must keep the editor pid.
+        apply_privacy_to_editor_memory(
+            false,
+            PrivacyStatus::Idle,
+            None,
+            &mut last_frontmost,
+            &mut last_editor_pid,
+        );
+        assert_eq!(last_editor_pid, Some(4242));
+        assert_eq!(
+            crate::editor_bridge::jump_preflight(crate::editor_bridge::JumpContext::new(
+                false,
+                last_editor_pid
+            )),
+            Ok(4242)
+        );
+
+        let backend = CountingCapture {
+            paused: false,
+            front: Some(FrontmostApp {
+                bundle_id: crate::capture::permission::SHERPA_BUNDLE_ID.into(),
+                name: "Sherpa".into(),
+                window_title: None,
+                pid: Some(9),
+            }),
+            frame: Some(tiny_frame()),
+            captures: AtomicUsize::new(0),
+        };
+        let brain = CountingBrain::new();
+        let is_paused = || false;
+        let decide = |frame: &CaptureFrame| {
+            brain.calls.fetch_add(1, Ordering::SeqCst);
+            let _ = frame;
+            Ok((
+                SpeakDecision::Skip {
+                    reason: "test".into(),
+                    highlight: false,
+                },
+                None::<SherpaReply>,
+            ))
+        };
+        let outcome = attempt_outbound_turn_for_pid(
+            &is_paused,
+            true,
+            &backend,
+            &decide,
+            last_editor_pid,
+        );
+        assert!(matches!(outcome, OutboundTurnOutcome::Decided { .. }));
+        assert_eq!(backend.captures.load(Ordering::SeqCst), 1);
+        assert_eq!(brain.calls.load(Ordering::SeqCst), 1);
+
+        apply_privacy_to_editor_memory(
+            true,
+            PrivacyStatus::Paused,
+            None,
+            &mut last_frontmost,
+            &mut last_editor_pid,
+        );
+        assert_eq!(last_editor_pid, None);
+        assert!(
+            crate::editor_bridge::jump_preflight(crate::editor_bridge::JumpContext::new(
+                true,
+                last_editor_pid
+            ))
+            .is_err()
+        );
     }
 }
