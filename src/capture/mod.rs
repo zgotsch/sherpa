@@ -19,6 +19,6 @@ pub use backend::{CaptureBackend, CaptureError, CaptureFrame, PlatformCaptureBac
 pub use permission::{
     PERMISSION_HINT_MISMATCH, PERMISSION_HINT_MISSING, PermissionPromptGate, ScreenPermissionState,
     diagnose_exit_code, diagnose_screen_permission_report, ensure_screen_permission,
-    open_screen_recording_settings, request_screen_recording, running_as_packaged_sherpa,
+    open_screen_recording_settings, running_as_packaged_sherpa,
     screen_permission_state, screen_recording_granted, settings_appears_granted_for_sherpa,
 };

@@ -123,13 +123,14 @@ fn handle_event(
                             s.api_key_source = None;
                             s.set_notice(crate::ui::ASK_MISSING_KEY);
                         });
-                        settings.open();
+                        settings.open_apps_access();
                     }
                     crate::coach::CommentNowUiDecision::QueueForceSpeak => {
-                        flags.request_force_speak();
+                        // Show the portrait so the person can Ask Sherpa. Empty
+                        // tray Ask must not fire a blank force-speak.
                         app.update(|s, _| {
                             s.api_key_present = true;
-                            s.set_notice(crate::ui::ASK_QUEUED);
+                            s.clear_notice();
                         });
                     }
                 }
@@ -193,9 +194,9 @@ fn sync_privacy(s: &mut State) {
 /// Flat menu: show/hide, Ask Sherpa, Settings, pause, quit.
 pub fn menu_items(portrait_visible: bool, paused: bool) -> Vec<TrayItem> {
     let show_hide = if portrait_visible {
-        TrayItem::action("hide", "Hide Portrait")
+        TrayItem::action("hide", "Hide Sherpa")
     } else {
-        TrayItem::action("show", "Show Portrait")
+        TrayItem::action("show", "Show Sherpa")
     };
     vec![
         show_hide,

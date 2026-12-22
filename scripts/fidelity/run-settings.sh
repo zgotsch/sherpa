@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Capture every Settings pane at SETTINGS_SIZE (672×420) and diff vs full-height mocks.
+# Capture every Settings pane at SETTINGS_SIZE (672×560) and diff vs full-height mocks.
 set -euo pipefail
 root="$(cd "$(dirname "$0")/../.." && pwd)"
 cd "$root"
@@ -21,7 +21,7 @@ capture() {
   local section="$1" dest="$2"
   # Must target the settings window — bare `settings` positional snaps portrait.
   # Always SETTINGS_SIZE; never crop to pane content height.
-  cargo run --quiet -- --window settings --snap "$dest" --size 672x420 --settle "$section"
+  cargo run --quiet -- --window settings --snap "$dest" --size 672x560 --settle "$section"
 }
 
 capture replies "$out/settings-replies.png"

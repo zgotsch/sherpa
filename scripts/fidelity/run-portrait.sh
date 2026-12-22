@@ -24,13 +24,17 @@ capture() {
   cargo run --quiet -- --scene "$scene" --snap "$dest" --size "$size" --settle "$@"
 }
 
-# Mock window heights (pt): portrait 375, applied 356 (content-packed), edit 433.
+# Mock window heights (pt): portrait/show 375, applied 387 (diff kept), edit 433.
 capture populated "$out/portrait-dark.png" 372x375
 capture populated "$out/portrait-light.png" 372x375 --theme light
 capture edit-request "$out/edit-request.png" 372x433
-capture applied "$out/applied.png" 372x356
-capture show-line "$out/show-line.png" 372x397
+capture applied "$out/applied.png" 372x387
+capture show-line "$out/show-line.png" 372x375
 capture voice-listening "$out/voice-composer.png" 372x375
+capture paused "$out/portrait-paused.png" 372x375
+capture missing-key "$out/portrait-missing-key.png" 372x375
+capture network "$out/portrait-network.png" 372x375
+capture capture "$out/portrait-capture.png" 372x375
 
 # surface|mock_path
 surfaces="portrait-dark|design/stills/r3/windows/portrait.png
@@ -38,7 +42,11 @@ portrait-light|design/stills/r3/windows/portrait-light.png
 edit-request|design/stills/r3/windows/portrait-edit.png
 applied|design/stills/r3/windows/portrait-applied.png
 show-line|design/stills/r3/windows/portrait-show.png
-voice-composer|design/stills/r3/windows/portrait-listening.png"
+voice-composer|design/stills/r3/windows/portrait-listening.png
+portrait-paused|design/stills/r3/windows/portrait-paused.png
+portrait-missing-key|design/stills/r3/windows/portrait-missing-key.png
+portrait-network|design/stills/r3/windows/portrait-network.png
+portrait-capture|design/stills/r3/windows/portrait-capture.png"
 
 failed=0
 blocked_fail=0

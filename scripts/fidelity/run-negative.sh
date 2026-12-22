@@ -122,8 +122,8 @@ if coach_src.exists() and replies_mock.exists():
 applied_mock = Path("design/stills/r3/windows/portrait-applied.png")
 if applied_mock.exists():
     notice = np.asarray(Image.open(applied_mock).convert("RGB")).copy()
-    # metrics applied.notice_gap: [14, 297, 340, 8] pt → @2×
-    x0, y0, w, h = 14 * 2, 297 * 2, 340 * 2, 8 * 2
+    # metrics applied.notice_gap: [14, 314, 340, 16] pt → @2×
+    x0, y0, w, h = 14 * 2, 314 * 2, 340 * 2, 16 * 2
     notice[y0 : y0 + h, x0 : x0 + w] = (200, 200, 210)
     Image.fromarray(notice).save(out / "applied-extra-notice.png")
     print("wrote applied-extra-notice.png")

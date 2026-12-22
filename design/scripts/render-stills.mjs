@@ -36,7 +36,11 @@ const shots = [
   { name: "portrait-applied", select: '[data-still="portrait-applied"]', width: 420 },
   { name: "portrait-listening", select: '[data-still="portrait-listening"]', width: 420 },
   { name: "portrait-show", select: '[data-still="portrait-show"]', width: 420 },
-  // Settings stages are 720×490 around fixed 672×420 SETTINGS_SIZE windows.
+  { name: "portrait-paused", select: '[data-still="portrait-paused"]', width: 420 },
+  { name: "portrait-missing-key", select: '[data-still="portrait-missing-key"]', width: 420 },
+  { name: "portrait-network", select: '[data-still="portrait-network"]', width: 420 },
+  { name: "portrait-capture", select: '[data-still="portrait-capture"]', width: 420 },
+  // Settings stages are 720×630 around fixed 672×560 SETTINGS_SIZE windows.
   { name: "settings", select: '[data-still="settings"]', width: 760 },
   { name: "settings-input", select: '[data-still="settings-input"]', width: 760 },
   { name: "settings-window", select: '[data-still="settings-window"]', width: 760 },
