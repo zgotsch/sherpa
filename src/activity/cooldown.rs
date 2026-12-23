@@ -1,4 +1,4 @@
-//! Cooldown / dedupe hooks for judged batches. Speak-up ladder wiring is PR2.
+//! Cooldown / dedupe for judged batches and stuck comments.
 
 use super::batch::{BatchKind, ClosedBatch};
 use super::config::ActivityConfig;
@@ -44,6 +44,7 @@ impl CooldownGate {
         )
     }
 
+    #[cfg(test)]
     pub fn allow_candidate(
         &self,
         now_ms: u64,
@@ -54,12 +55,27 @@ impl CooldownGate {
         if !batch.candidate {
             return false;
         }
+        self.allow_judge(now_ms, cfg, batch, presence)
+    }
+
+    /// Cooldown / dedupe gate used before a screenshot + model judge.
+    pub fn allow_judge(
+        &self,
+        now_ms: u64,
+        cfg: &ActivityConfig,
+        batch: &ClosedBatch,
+        presence: Presence,
+    ) -> bool {
         if Self::quiet_presence(batch.kind, presence) {
             return false;
         }
         self.may_call_model(now_ms, cfg)
             && self.may_stuck_comment(now_ms, cfg)
             && self.dedupe_allows(batch)
+    }
+
+    pub fn note_model_call(&mut self, now_ms: u64) {
+        self.last_model_ms = Some(now_ms);
     }
 
     pub fn note_stuck_comment(&mut self, now_ms: u64, batch: &ClosedBatch) {

@@ -12,7 +12,7 @@ export function healthPayload() {
     brain: "sherpa.decide-turn",
     decisions: "models.classify",
     storage: "sqlite",
-    extensions: ["codemode", "sherpa-decide"],
+    extensions: ["codemode", "sherpa-decide", "sherpa-judge"],
   };
 }
 
@@ -34,9 +34,12 @@ function readJson(req) {
 /**
  * Production request handler used by `server.mjs`.
  *
- * @param {{ handleTurn: (body: object) => Promise<object> }} deps
+ * @param {{
+ *   handleTurn: (body: object) => Promise<object>,
+ *   handleJudge?: (body: object) => Promise<object>,
+ * }} deps
  */
-export function createRequestHandler({ handleTurn }) {
+export function createRequestHandler({ handleTurn, handleJudge }) {
   return async function handleRequest(req, res) {
     try {
       if (req.method === "GET" && req.url === "/health") {
@@ -47,6 +50,18 @@ export function createRequestHandler({ handleTurn }) {
       if (req.method === "POST" && req.url === "/v1/coach/turn") {
         const body = await readJson(req);
         const out = await handleTurn(body);
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(JSON.stringify(out));
+        return;
+      }
+      if (req.method === "POST" && req.url === "/v1/activity/judge") {
+        if (typeof handleJudge !== "function") {
+          res.writeHead(404, { "Content-Type": "application/json" });
+          res.end(JSON.stringify({ error: "not found" }));
+          return;
+        }
+        const body = await readJson(req);
+        const out = await handleJudge(body);
         res.writeHead(200, { "Content-Type": "application/json" });
         res.end(JSON.stringify(out));
         return;

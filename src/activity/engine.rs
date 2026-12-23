@@ -2,8 +2,6 @@
 
 use rusqlite::Connection;
 
-#[cfg(test)]
-use super::batch::BatchKind;
 use super::batch::{CloseReason, ClosedBatch, OpenBatch};
 use super::buffer;
 use super::config::ActivityConfig;
@@ -23,6 +21,7 @@ pub struct ActivityEngine {
     presence: PresenceTracker,
     open: Option<OpenBatch>,
     closed: Vec<ClosedBatch>,
+    pending: Vec<ClosedBatch>,
     cooldown: CooldownGate,
     now_ms: u64,
 }
@@ -40,6 +39,7 @@ impl ActivityEngine {
             presence: PresenceTracker::default(),
             open: None,
             closed: Vec::new(),
+            pending: Vec::new(),
             cooldown: CooldownGate::default(),
             now_ms: 0,
         }
@@ -69,6 +69,26 @@ impl ActivityEngine {
         self.title.as_deref().is_some_and(title_looks_like_error)
     }
 
+    pub fn drain_closed(&mut self) -> Vec<ClosedBatch> {
+        std::mem::take(&mut self.pending)
+    }
+
+    pub fn cooldown(&self) -> &CooldownGate {
+        &self.cooldown
+    }
+
+    pub fn note_model_call(&mut self, now_ms: u64) {
+        self.cooldown.note_model_call(now_ms);
+    }
+
+    pub fn note_stuck_comment(&mut self, now_ms: u64, batch: &ClosedBatch) {
+        self.cooldown.note_stuck_comment(now_ms, batch);
+    }
+
+    pub fn cfg(&self) -> &ActivityConfig {
+        &self.cfg
+    }
+
     /// Apply one event at `now_ms`. Pause / leave-allowlist close and can clear SQLite.
     pub fn ingest(
         &mut self,
@@ -81,6 +101,7 @@ impl ActivityEngine {
             ActivityEvent::Pause(true) => {
                 self.paused = true;
                 self.close_open(CloseReason::Pause, conn)?;
+                self.pending.clear();
                 self.presence.reset();
                 self.allowlisted = false;
                 if let Some(conn) = conn {
@@ -202,6 +223,7 @@ impl ActivityEngine {
 
     fn leave_allowlist(&mut self, conn: Option<&Connection>) -> Result<(), String> {
         self.close_open(CloseReason::LeaveAllowlist, conn)?;
+        self.pending.clear();
         self.allowlisted = false;
         self.bundle_id = None;
         self.title = None;
@@ -248,14 +270,8 @@ impl ActivityEngine {
         let afk = presence == Presence::Afk;
         let closed = batch.close(reason, stalled, afk);
         self.persist(conn, "batch", &closed.timeline)?;
-        let presence = self.presence();
-        if self
-            .cooldown
-            .allow_candidate(self.now_ms, &self.cfg, &closed, presence)
-        {
-            // PR1 records the hook only. PR2 sends the judged batch to the sidecar.
-            self.cooldown.note_stuck_comment(self.now_ms, &closed);
-        }
+        // Speak-up waits for the sidecar judge. Closing a batch never notes a comment.
+        self.pending.push(closed.clone());
         self.closed.push(closed);
         Ok(())
     }
@@ -307,39 +323,3 @@ pub fn title_looks_like_error(title: &str) -> bool {
     NEEDLES.iter().any(|n| t.contains(n))
 }
 
-/// Mechanical PR1 stand-in for the PR2 sidecar judge. Never calls a live API.
-#[cfg(test)]
-pub fn stub_judge(batch: &ClosedBatch, presence: Presence) -> JudgeRecord {
-    if presence == Presence::Afk {
-        return JudgeRecord {
-            speak: false,
-            reason: "afk quiet".into(),
-        };
-    }
-    if matches!(
-        batch.kind,
-        BatchKind::SteadyTyping | BatchKind::Reading | BatchKind::Idle
-    ) {
-        return JudgeRecord {
-            speak: false,
-            reason: "quiet work".into(),
-        };
-    }
-    if batch.candidate {
-        return JudgeRecord {
-            speak: false,
-            reason: "candidate for pr2".into(),
-        };
-    }
-    JudgeRecord {
-        speak: false,
-        reason: "no candidate".into(),
-    }
-}
-
-#[cfg(test)]
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct JudgeRecord {
-    pub speak: bool,
-    pub reason: String,
-}

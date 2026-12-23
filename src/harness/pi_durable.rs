@@ -3,6 +3,7 @@
 //! Decisions arrive as a `gate` from Pi `models.classify` (not a raw OpenAI
 //! Decisions HTTP shim). Commentary is optional JSON text from GenerationTask.
 
+use crate::activity::judge::{self, ActivityJudge};
 use crate::openai::SherpaReply;
 use crate::openai::commentary::parse_sherpa_reply;
 use crate::openai::decisions::SpeakDecision;
@@ -129,6 +130,68 @@ impl DecideBrain for PiDurableBrain {
         }
         Ok((decision, reply))
     }
+
+    fn judge_activity(
+        &self,
+        request: &crate::harness::JudgeRequest<'_>,
+    ) -> Result<(ActivityJudge, Option<SherpaReply>), String> {
+        sidecar::supervisor().ensure_running(Some(&self.api_key))?;
+        let body = judge_body(request, &self.api_key);
+        let url = format!("{}/v1/activity/judge", self.base_url);
+        eprintln!(
+            "sherpa: POST {url} app={:?} title={:?} presence={} batch={:?}",
+            request.app_label, request.window_title, request.presence, request.batch_timeline
+        );
+        let mut response = ureq::post(&url)
+            .header("Content-Type", "application/json")
+            .send_json(&body)
+            .map_err(|e| {
+                format!(
+                    "pi-durable sidecar unreachable at {url}: {e} \
+                     (Sherpa auto-spawns it; need Node >=22 + harness/pi-durable)"
+                )
+            })?;
+        let status = response.status();
+        let value: serde_json::Value =
+            response.body_mut().read_json().map_err(|e| e.to_string())?;
+        if !status.is_success() {
+            return Err(format!("pi-durable HTTP {status}: {value}"));
+        }
+        let judge_json = value
+            .get("judge")
+            .ok_or_else(|| format!("pi-durable judge response missing judge: {value}"))?;
+        let judged = judge::parse_judge_json(judge_json)?;
+        eprintln!(
+            "sherpa: judge activity={} stuck={} mistake={} speak={}",
+            judged.activity, judged.stuck, judged.likely_mistake, judged.speak
+        );
+        let reply = if judged.speak {
+            value
+                .get("commentary")
+                .and_then(|v| v.as_str())
+                .map(parse_sherpa_reply)
+        } else {
+            None
+        };
+        Ok((judged, reply))
+    }
+}
+
+/// Pure JSON body for `POST /v1/activity/judge` (unit-tested; no network).
+pub(crate) fn judge_body(
+    request: &crate::harness::JudgeRequest<'_>,
+    api_key: &str,
+) -> serde_json::Value {
+    serde_json::json!({
+        "image_data_url": request.image_data_url,
+        "batch_timeline": request.batch_timeline,
+        "recent_timeline": request.recent_timeline,
+        "app_label": request.app_label,
+        "window_title": request.window_title,
+        "presence": request.presence,
+        "your_place": request.your_place,
+        "openai_api_key": api_key,
+    })
 }
 
 #[cfg(test)]
@@ -157,5 +220,24 @@ mod tests {
             assert_eq!(body["app_label"], "Zed");
             assert_eq!(body["your_place"], "Day 7");
         }
+    }
+
+    #[test]
+    fn judge_body_carries_batch_timeline_and_screenshot() {
+        let timeline = vec!["del×1".into(), "undo×1".into()];
+        let request = crate::harness::JudgeRequest {
+            image_data_url: "data:image/png;base64,xx",
+            batch_timeline: "app=dev.zed.Zed del×8 close=Stall",
+            recent_timeline: &timeline,
+            app_label: "Zed",
+            window_title: Some("main.rs"),
+            presence: "stall",
+            your_place: Some("parser"),
+        };
+        let body = judge_body(&request, "sk-test");
+        assert_eq!(body["batch_timeline"], "app=dev.zed.Zed del×8 close=Stall");
+        assert_eq!(body["presence"], "stall");
+        assert_eq!(body["image_data_url"], "data:image/png;base64,xx");
+        assert_eq!(body["recent_timeline"][0], "del×1");
     }
 }

@@ -1,0 +1,12 @@
+{
+  "name": "thrashing-candidate",
+  "classify": {
+    "stopReason": "stop",
+    "answers": {
+      "activity": { "type": "choice", "choice": "thrashing", "confidence": 0.9 },
+      "stuck": { "type": "bool", "probability": 0.92 },
+      "likely_mistake": { "type": "bool", "probability": 0.28 },
+      "worth_speaking": { "type": "bool", "probability": 0.86 }
+    }
+  }
+}

@@ -1,0 +1,12 @@
+{
+  "name": "afk-quiet",
+  "classify": {
+    "stopReason": "stop",
+    "answers": {
+      "activity": { "type": "choice", "choice": "afk", "confidence": 0.95 },
+      "stuck": { "type": "bool", "probability": 0.12 },
+      "likely_mistake": { "type": "bool", "probability": 0.05 },
+      "worth_speaking": { "type": "bool", "probability": 0.04 }
+    }
+  }
+}

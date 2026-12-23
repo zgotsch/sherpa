@@ -13,6 +13,16 @@ pub enum Presence {
     Afk,
 }
 
+impl Presence {
+    pub fn wire(self) -> &'static str {
+        match self {
+            Self::Present => "present",
+            Self::Stall => "stall",
+            Self::Afk => "afk",
+        }
+    }
+}
+
 #[derive(Debug, Clone, Default)]
 pub struct PresenceTracker {
     last_hid_ms: Option<u64>,

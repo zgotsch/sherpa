@@ -475,24 +475,36 @@ fn run_loop(
             continue;
         }
 
-        let trigger = if force_speak {
-            eprintln!("sherpa: Ask Sherpa / force-speak requested");
-            Some(crate::cadence::Trigger::FocusEnteredAllowlist)
-        } else {
+        let interrupt = crate::prefs::interrupt_level();
+        if !force_speak {
+            // Observe focus for rate-limit bookkeeping only. Speak-up waits for a judged batch.
             let snap = FocusSnapshot {
                 bundle_id: front.bundle_id.clone(),
                 window_title: front.window_title.clone(),
             };
-            cadence.observe(now, snap)
-        };
-        let Some(trigger) = trigger else {
+            let _ = cadence.observe(now, snap);
+            judge_closed_batches(
+                &handle,
+                &flags,
+                &attention,
+                &settings,
+                &mut engine,
+                interrupt,
+                &allowed,
+                front.window_title.as_deref(),
+                now,
+                now_ms,
+                &mut last_status_key,
+                &mut cooldown_until,
+            );
             continue;
-        };
+        }
+
+        eprintln!("sherpa: Ask Sherpa / force-speak requested");
+        let trigger = crate::cadence::Trigger::FocusEnteredAllowlist;
         eprintln!("sherpa: cadence trigger={trigger:?} force_speak={force_speak}");
 
-        let interrupt = crate::prefs::interrupt_level();
-        // Cheap interrupt short-circuit before API-key / Sending UI work.
-        // Ask Sherpa (force_speak) always runs.
+        // Ask Sherpa always runs.
         if !interrupt.allows_coach_decide(force_speak, trigger) {
             continue;
         }
@@ -736,6 +748,195 @@ fn run_loop(
                 last_status_key.clear();
                 cooldown_until = Some(Instant::now() + TRANSIENT_ERROR_BACKOFF);
             }
+        }
+    }
+}
+
+/// Screenshot + sidecar judge for closed batches. Capture happens only when a
+/// batch is judged. Focus changes never enter this path on their own.
+#[allow(clippy::too_many_arguments)]
+fn judge_closed_batches(
+    handle: &AppHandle<State>,
+    flags: &Arc<ControlFlags>,
+    attention: &AttentionOverlay,
+    settings: &SettingsBridge,
+    engine: &mut crate::activity::ActivityEngine,
+    interrupt: crate::prefs::InterruptLevel,
+    allowed: &crate::capture::AllowedApp,
+    window_title: Option<&str>,
+    now: Instant,
+    now_ms: u64,
+    last_status_key: &mut String,
+    cooldown_until: &mut Option<Instant>,
+) {
+    let closed = engine.drain_closed();
+    if closed.is_empty() {
+        return;
+    }
+    let presence = engine.presence();
+    let Some(batch) = closed.into_iter().find(|batch| {
+        crate::activity::should_judge_batch(
+            interrupt,
+            batch,
+            presence,
+            engine.cooldown(),
+            now_ms,
+            engine.cfg(),
+        )
+    }) else {
+        return;
+    };
+
+    let Some(api_key) = secrets::resolve_api_key() else {
+        eprintln!("sherpa: judged batch ready but no API key (Keychain or .env)");
+        settings.open();
+        handle.update(|s, _| {
+            s.api_key_source = secrets::api_key_source();
+            s.api_key_present = s.api_key_source.is_some();
+            s.set_notice(crate::ui::ASK_MISSING_KEY);
+        });
+        return;
+    };
+
+    set_status(
+        handle,
+        last_status_key,
+        PrivacyStatus::Sending,
+        Some(allowed.display_name.as_str()),
+    );
+
+    let backend = PlatformCaptureBackend::with_halt_flags(flags.paused());
+    let flags_for_gate = Arc::clone(flags);
+    let is_paused = move || flags_for_gate.paused();
+    if !may_run_outbound_turn(is_paused(), true) {
+        return;
+    }
+    let frame = match backend.capture_allowlisted_frontmost() {
+        Ok(Some(frame)) => frame,
+        Ok(None) | Err(_) => {
+            set_status(
+                handle,
+                last_status_key,
+                PrivacyStatus::Watching,
+                Some(allowed.display_name.as_str()),
+            );
+            return;
+        }
+    };
+    if !may_run_outbound_turn(is_paused(), true) {
+        return;
+    }
+
+    let your_place_slot = Arc::new(Mutex::new(String::new()));
+    {
+        let slot = Arc::clone(&your_place_slot);
+        handle.update(move |s, _| {
+            *slot.lock().unwrap_or_else(|e| e.into_inner()) = s.your_place().to_string();
+        });
+    }
+    let your_place = your_place_slot
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .clone();
+    let recent = crate::activity::recent_timeline_live(24);
+    let brain = harness::brain(api_key);
+    let image = frame.data_url();
+    let place = if your_place.is_empty() {
+        None
+    } else {
+        Some(your_place.as_str())
+    };
+    match brain.judge_activity(&crate::harness::JudgeRequest {
+        image_data_url: &image,
+        batch_timeline: &batch.timeline,
+        recent_timeline: &recent,
+        app_label: allowed.display_name.as_str(),
+        window_title: window_title.or(frame.window_title.as_deref()),
+        presence: presence.wire(),
+        your_place: place,
+    }) {
+        Ok((judged, reply)) => {
+            engine.note_model_call(now_ms);
+            let speak = interrupt.allows_judged_speak(
+                judged.stuck,
+                judged.likely_mistake,
+                judged.speak,
+            ) && crate::activity::ladder_allows_speak(interrupt, &judged);
+            if speak {
+                engine.note_stuck_comment(now_ms, &batch);
+                if let Some(reply) = reply.as_ref()
+                    && let (Some(region), Some(bounds)) = (reply.attention, frame.window_bounds)
+                {
+                    let ring = region.on_window(bounds);
+                    attention.highlight(ring);
+                    handle.update(move |s, _| {
+                        s.ix.last_ring = Some(ring);
+                    });
+                }
+                let label = frame.app.display_name.to_string();
+                let context = match frame.window_title.as_deref() {
+                    Some(title) if !title.trim().is_empty() => format!("{label} · {title}"),
+                    _ => label.clone(),
+                };
+                let has_attention = reply.as_ref().and_then(|r| r.attention).is_some();
+                let edit = reply.as_ref().and_then(|r| r.edit.clone());
+                let text = reply
+                    .as_ref()
+                    .map(|r| r.comment.clone())
+                    .filter(|c| !c.is_empty())
+                    .unwrap_or_else(|| "(no comment text)".into());
+                speech::speaker().stop();
+                let spoken = text.clone();
+                let activity_label = judged.activity.clone();
+                handle.update(move |s, _| {
+                    s.privacy = PrivacyStatus::Watching;
+                    s.last_frontmost = Some(label);
+                    let tag = crate::interactions::SpeakTag::from_speak(
+                        &activity_label,
+                        has_attention,
+                        false,
+                    );
+                    if let Some(proposal) = edit {
+                        let history_body = if spoken.is_empty() {
+                            proposal.rationale.clone()
+                        } else {
+                            spoken
+                        };
+                        s.push_history_tagged(context, history_body, has_attention, tag);
+                        s.offer_edit_request(proposal);
+                    } else {
+                        s.push_history_tagged(context, spoken, has_attention, tag);
+                    }
+                    s.api_key_source = secrets::api_key_source();
+                    s.api_key_present = s.api_key_source.is_some();
+                });
+                eprintln!("sherpa: spoke ({}): {text}", judged.activity);
+            } else {
+                eprintln!(
+                    "sherpa: judge quiet activity={} stuck={} reason={}",
+                    judged.activity, judged.stuck, judged.reason
+                );
+                handle.update(|s, _| {
+                    s.set_notice("Watching — quiet. Ask Sherpa if you want a take.");
+                    s.api_key_source = secrets::api_key_source();
+                    s.api_key_present = s.api_key_source.is_some();
+                });
+                set_status(
+                    handle,
+                    last_status_key,
+                    PrivacyStatus::Watching,
+                    Some(allowed.display_name.as_str()),
+                );
+            }
+        }
+        Err(err) => {
+            eprintln!("sherpa: activity judge failed: {err}");
+            handle.update(|s, _| {
+                s.privacy = PrivacyStatus::Watching;
+                s.set_notice(crate::ui::REQUEST_FAILED.to_string());
+            });
+            *last_status_key = String::new();
+            *cooldown_until = Some(now + TRANSIENT_ERROR_BACKOFF);
         }
     }
 }
@@ -1100,17 +1301,20 @@ mod tests {
             Some(true)
         );
 
-        // Broader interrupt allows a proactive focus trigger without force_speak.
-        let allowed = run_after_trigger(
+        // Focus changes never auto-speak, even on the broader interrupt.
+        let focused = run_after_trigger(
             false,
             InterruptLevel::AlsoWhenIErr,
             Trigger::FocusEnteredAllowlist,
             &backend,
             &brain,
         );
-        assert!(matches!(allowed, Some(OutboundTurnOutcome::Decided { .. })));
-        assert_eq!(backend.captures.load(Ordering::SeqCst), 2);
-        assert_eq!(brain.calls.load(Ordering::SeqCst), 2);
+        assert!(
+            focused.is_none(),
+            "focus must not fire a decide on its own"
+        );
+        assert_eq!(backend.captures.load(Ordering::SeqCst), 1);
+        assert_eq!(brain.calls.load(Ordering::SeqCst), 1);
     }
 
     #[test]

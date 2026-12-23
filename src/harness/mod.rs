@@ -8,6 +8,7 @@
 pub mod pi_durable;
 pub mod sidecar;
 
+use crate::activity::ActivityJudge;
 use crate::openai::{SherpaReply, SpeakDecision};
 
 /// One decide/comment turn for an allowlisted capture.
@@ -21,6 +22,23 @@ pub trait DecideBrain: Send {
         user_question: Option<&str>,
         your_place: Option<&str>,
     ) -> Result<(SpeakDecision, Option<SherpaReply>), String>;
+
+    /// Judge a closed mechanical batch. Screenshot is captured only for this call.
+    fn judge_activity(
+        &self,
+        request: &JudgeRequest<'_>,
+    ) -> Result<(ActivityJudge, Option<SherpaReply>), String>;
+}
+
+/// Inputs for one sidecar activity judgment.
+pub struct JudgeRequest<'a> {
+    pub image_data_url: &'a str,
+    pub batch_timeline: &'a str,
+    pub recent_timeline: &'a [String],
+    pub app_label: &'a str,
+    pub window_title: Option<&'a str>,
+    pub presence: &'a str,
+    pub your_place: Option<&'a str>,
 }
 
 /// Build the only decide brain: Pi Durable (sidecar auto-spawned on first use).

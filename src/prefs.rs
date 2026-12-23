@@ -98,7 +98,7 @@ pub enum InterruptLevel {
     OnlyWhenAsked,
     /// Also when the editor looks stuck.
     AlsoWhenStuck,
-    /// Also when error-ish titles / broader cadence fire.
+    /// Also when a judged batch shows a likely mistake in the edits.
     AlsoWhenIErr,
 }
 
@@ -111,21 +111,28 @@ impl InterruptLevel {
         }
     }
 
-    /// Whether a cadence trigger may auto-fire a decide under this interrupt level.
-    pub fn allows_trigger(self, trigger: crate::cadence::Trigger) -> bool {
-        use crate::cadence::Trigger;
-        match self {
-            Self::OnlyWhenAsked => false,
-            // Focus / title alone must not count as "stuck".
-            Self::AlsoWhenStuck => matches!(trigger, Trigger::IdleAfterErrorHint),
-            Self::AlsoWhenIErr => true,
-        }
+    /// Focus changes and heartbeats never auto-fire. Ask Sherpa is separate.
+    pub fn allows_trigger(self, _trigger: crate::cadence::Trigger) -> bool {
+        let _ = self;
+        false
     }
 
-    /// Decide-loop gate: Ask Sherpa (`force_speak`) always runs; otherwise the
-    /// interrupt level must allow this cadence trigger.
+    /// Decide-loop gate: Ask Sherpa (`force_speak`) always runs. Cadence
+    /// triggers never auto-speak; judged batches use [`Self::allows_judged_speak`].
     pub fn allows_coach_decide(self, force_speak: bool, trigger: crate::cadence::Trigger) -> bool {
         force_speak || self.allows_trigger(trigger)
+    }
+
+    /// After a sidecar judgment: stuck ladder, or stuck plus likely mistake.
+    pub fn allows_judged_speak(self, stuck: bool, likely_mistake: bool, speak: bool) -> bool {
+        if !speak {
+            return false;
+        }
+        match self {
+            Self::OnlyWhenAsked => false,
+            Self::AlsoWhenStuck => stuck,
+            Self::AlsoWhenIErr => stuck || likely_mistake,
+        }
     }
 }
 
@@ -271,8 +278,12 @@ mod tests {
     #[test]
     fn stuck_interrupt_rejects_focus_alone() {
         assert!(!InterruptLevel::AlsoWhenStuck.allows_trigger(Trigger::FocusEnteredAllowlist));
-        assert!(InterruptLevel::AlsoWhenStuck.allows_trigger(Trigger::IdleAfterErrorHint));
-        assert!(InterruptLevel::AlsoWhenIErr.allows_trigger(Trigger::FocusEnteredAllowlist));
+        assert!(!InterruptLevel::AlsoWhenStuck.allows_trigger(Trigger::IdleAfterErrorHint));
+        assert!(!InterruptLevel::AlsoWhenIErr.allows_trigger(Trigger::FocusEnteredAllowlist));
+        assert!(InterruptLevel::AlsoWhenStuck.allows_judged_speak(true, false, true));
+        assert!(!InterruptLevel::AlsoWhenStuck.allows_judged_speak(false, true, true));
+        assert!(InterruptLevel::AlsoWhenIErr.allows_judged_speak(false, true, true));
+        assert!(!InterruptLevel::OnlyWhenAsked.allows_judged_speak(true, true, true));
     }
 
     #[test]
@@ -313,9 +324,11 @@ mod tests {
     #[test]
     fn interrupt_level_gates_cadence_triggers() {
         assert!(!InterruptLevel::OnlyWhenAsked.allows_trigger(Trigger::FocusEnteredAllowlist));
-        assert!(InterruptLevel::AlsoWhenStuck.allows_trigger(Trigger::IdleAfterErrorHint));
+        assert!(!InterruptLevel::AlsoWhenStuck.allows_trigger(Trigger::IdleAfterErrorHint));
         assert!(!InterruptLevel::AlsoWhenStuck.allows_trigger(Trigger::FocusEnteredAllowlist));
-        assert!(InterruptLevel::AlsoWhenIErr.allows_trigger(Trigger::SubstantialTitleChange));
+        assert!(!InterruptLevel::AlsoWhenIErr.allows_trigger(Trigger::SubstantialTitleChange));
+        assert!(InterruptLevel::OnlyWhenAsked.allows_coach_decide(true, Trigger::FocusEnteredAllowlist));
+        assert!(!InterruptLevel::AlsoWhenIErr.allows_coach_decide(false, Trigger::FocusEnteredAllowlist));
     }
 
     #[test]

@@ -41,3 +41,7 @@ No `SHERPA_HARNESS` env. Optional overrides: `SHERPA_PI_DURABLE_URL`,
 `GET /health` → `{ ok, harness, brain, decisions: "models.classify", storage: "sqlite" }`
 
 `POST /v1/coach/turn` → `{ gate: { speak, highlight, situation, … }, commentary }`
+
+`POST /v1/activity/judge` → `{ judge: { activity, stuck, likely_mistake, speak, … }, commentary }`
+Judge runs only when a mechanical batch is judged. The request carries the compact
+batch, recent bounded timeline, and a screenshot captured for that judgment.

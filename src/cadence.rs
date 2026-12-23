@@ -1,9 +1,7 @@
 //! Event-driven decide cadence with a hard minimum interval.
 //!
-//! Triggers (when allowlisted):
-//! - focus entered / switched between allowlisted apps
-//! - substantial window-title / file change
-//! - idle-after-error heuristic (error-ish title stable briefly)
+//! Focus / title / error-idle helpers remain for Ask Sherpa rate limits and tests.
+//! Automatic speak-up comes from judged activity batches, not focus or heartbeat.
 //!
 //! Heartbeat decide is gone: silence stays quiet until HID / focus / AX wake.
 //!

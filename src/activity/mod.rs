@@ -1,8 +1,8 @@
-//! Event-driven semantic activity tracking (PR1).
+//! Event-driven semantic activity tracking.
 //!
 //! Wake on HID / NSWorkspace focus / non-activating AX. Privacy-filter, track
 //! presence vs AFK, fold mechanical batches, and keep a bounded SQLite buffer.
-//! Sidecar judge prompt + speak-up ladder wiring stay in PR2.
+//! Closed batches are judged by the sidecar; speak-up follows the interrupt ladder.
 
 mod batch;
 pub(crate) mod buffer;
@@ -10,10 +10,12 @@ mod config;
 mod cooldown;
 mod engine;
 pub(crate) mod event;
+pub(crate) mod judge;
 mod presence;
 mod privacy;
 #[cfg(test)]
 pub(crate) mod replay;
+mod speak;
 pub(crate) mod wake;
 
 #[cfg(target_os = "macos")]
@@ -22,6 +24,8 @@ pub(crate) mod macos;
 pub use config::ActivityConfig;
 pub use engine::ActivityEngine;
 pub use event::ActivityEvent;
+pub use judge::ActivityJudge;
+pub use speak::{ladder_allows_speak, should_judge_batch};
 pub use wake::{drain_live, notify_control, wait as wait_wake};
 
 #[cfg(test)]
@@ -38,7 +42,11 @@ pub use presence::Presence;
 pub use privacy::summary_has_typed_chars;
 #[cfg(test)]
 pub use replay::{
-    AFK, READING, STEADY_CODING, STUCK_ERROR, THRASHING, presence_label, run_fixture,
+    AFK, READING, STEADY_CODING, STUCK_ERROR, THRASHING, presence_label, run_eval, run_fixture,
+};
+#[cfg(test)]
+pub use judge::{
+    AFK_JUDGE, READING_JUDGE, STEADY_CODING_JUDGE, STUCK_ERROR_JUDGE, THRASHING_JUDGE,
 };
 
 /// Install live HID-adjacent observers. No-op in tests / `SHERPA_TEST_MODE`.
@@ -107,6 +115,10 @@ pub fn ingest_live(engine: &mut ActivityEngine, now_ms: u64, event: ActivityEven
     }
 }
 
+pub fn recent_timeline_live(limit: usize) -> Vec<String> {
+    crate::store::with_conn(|conn| buffer::recent_summaries(conn, limit)).unwrap_or_default()
+}
+
 pub fn clear_live_buffer() {
     let _ = crate::store::with_conn(buffer::clear_conn);
 }
@@ -114,6 +126,7 @@ pub fn clear_live_buffer() {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::prefs::InterruptLevel;
     use crate::store;
     use rusqlite::Connection;
     use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -163,6 +176,11 @@ mod tests {
         }
     }
 
+    fn eval_trace(raw: &str, recorded: &str, interrupt: InterruptLevel) -> replay::EvalResult {
+        let (_path, conn) = temp_conn("eval");
+        run_eval(raw, recorded, interrupt, &conn).unwrap_or_else(|e| panic!("eval: {e}"))
+    }
+
     #[test]
     fn replay_steady_coding_quiet() {
         assert_fixture(STEADY_CODING);
@@ -186,6 +204,74 @@ mod tests {
     #[test]
     fn replay_afk_quiet() {
         assert_fixture(AFK);
+    }
+
+    #[test]
+    fn eval_steady_coding_quiet_recorded() {
+        let result = eval_trace(STEADY_CODING, STEADY_CODING_JUDGE, InterruptLevel::AlsoWhenStuck);
+        assert_eq!(result.model_calls, 0);
+        assert_eq!(result.screenshots, 0);
+        assert_eq!(result.speaks, 0);
+    }
+
+    #[test]
+    fn eval_reading_quiet_recorded() {
+        let result = eval_trace(READING, READING_JUDGE, InterruptLevel::AlsoWhenStuck);
+        assert_eq!(result.model_calls, 0);
+        assert_eq!(result.screenshots, 0);
+        assert_eq!(result.speaks, 0);
+    }
+
+    #[test]
+    fn eval_thrashing_recorded_speaks_when_stuck() {
+        let asked = eval_trace(THRASHING, THRASHING_JUDGE, InterruptLevel::OnlyWhenAsked);
+        assert_eq!(asked.model_calls, 0);
+        assert_eq!(asked.screenshots, 0);
+        assert_eq!(asked.speaks, 0);
+
+        let stuck = eval_trace(THRASHING, THRASHING_JUDGE, InterruptLevel::AlsoWhenStuck);
+        assert!(stuck.model_calls >= 1, "thrashing must be judged");
+        assert_eq!(stuck.screenshots, stuck.model_calls);
+        assert!(stuck.speaks >= 1);
+        let judge = stuck
+            .last_judge
+            .unwrap_or_else(|| panic!("recorded judge"));
+        assert_eq!(judge.activity, "thrashing");
+        assert!(judge.stuck);
+    }
+
+    #[test]
+    fn eval_stuck_error_recorded_respects_mistake_ladder() {
+        let stuck = eval_trace(STUCK_ERROR, STUCK_ERROR_JUDGE, InterruptLevel::AlsoWhenStuck);
+        assert!(stuck.model_calls >= 1);
+        assert_eq!(stuck.screenshots, stuck.model_calls);
+        assert!(stuck.speaks >= 1);
+        let judge = stuck
+            .last_judge
+            .unwrap_or_else(|| panic!("recorded judge"));
+        assert_eq!(judge.activity, "debugging");
+        assert!(judge.stuck);
+        assert!(judge.likely_mistake);
+
+        let mistake = eval_trace(STUCK_ERROR, STUCK_ERROR_JUDGE, InterruptLevel::AlsoWhenIErr);
+        assert!(mistake.speaks >= 1);
+    }
+
+    #[test]
+    fn eval_afk_quiet_recorded() {
+        let result = eval_trace(AFK, AFK_JUDGE, InterruptLevel::AlsoWhenIErr);
+        assert_eq!(result.model_calls, 0);
+        assert_eq!(result.screenshots, 0);
+        assert_eq!(result.speaks, 0);
+        assert_eq!(presence_label(result.presence), "afk");
+    }
+
+    #[test]
+    fn recorded_judge_parser_matches_sidecar_thresholds() {
+        let quiet = judge::parse_recorded(STEADY_CODING_JUDGE).unwrap_or_else(|e| panic!("{e}"));
+        assert!(!quiet.speak);
+        let thrash = judge::parse_recorded(THRASHING_JUDGE).unwrap_or_else(|e| panic!("{e}"));
+        assert!(thrash.speak && thrash.stuck);
     }
 
     #[test]
