@@ -57,6 +57,7 @@ impl ControlFlags {
 
     pub fn request_force_speak(&self) {
         self.force_speak.store(true, Ordering::Relaxed);
+        crate::activity::notify_control();
     }
 
     pub fn take_force_speak(&self) -> bool {
@@ -233,7 +234,6 @@ pub fn continue_after_cadence_trigger(
     ))
 }
 
-const POLL_EVERY: Duration = Duration::from_secs(2);
 const PERMISSION_BACKOFF: Duration = Duration::from_secs(90);
 const TRANSIENT_ERROR_BACKOFF: Duration = Duration::from_secs(60);
 
@@ -266,18 +266,59 @@ fn run_loop(
     // Always Pi Durable — warm the sidecar while the user focuses an editor.
     harness::warm_sidecar(secrets::resolve_api_key().as_deref());
 
+    crate::activity::install_live();
+    let started = Instant::now();
+    let mut engine =
+        crate::activity::ActivityEngine::new(crate::activity::ActivityConfig::default());
+    let mut pause_cleared = false;
+    let mut first_turn = true;
+
     loop {
-        std::thread::sleep(POLL_EVERY);
+        if !first_turn {
+            let mut timeout = engine
+                .next_deadline_ms()
+                .map(Duration::from_millis)
+                .unwrap_or(Duration::from_secs(30));
+            if engine.watching_error_title() {
+                timeout = timeout.min(crate::cadence::ERROR_IDLE);
+            }
+            let _wake = crate::activity::wait_wake(timeout);
+        }
+        first_turn = false;
         let now = Instant::now();
+        let now_ms = now.duration_since(started).as_millis() as u64;
 
         if flags.paused() {
             attention.clear();
             speech::speaker().stop();
             cadence.reset_focus();
             last_raised_bundle = None;
+            if !pause_cleared {
+                crate::activity::ingest_live(
+                    &mut engine,
+                    now_ms,
+                    crate::activity::ActivityEvent::Pause(true),
+                );
+                crate::activity::clear_live_buffer();
+                pause_cleared = true;
+            }
             set_status(&handle, &mut last_status_key, PrivacyStatus::Paused, None);
             continue;
         }
+        if pause_cleared {
+            crate::activity::ingest_live(
+                &mut engine,
+                now_ms,
+                crate::activity::ActivityEvent::Pause(false),
+            );
+            pause_cleared = false;
+        }
+
+        engine.set_secure_input(crate::activity::secure_input_enabled());
+        for event in crate::activity::drain_live() {
+            crate::activity::ingest_live(&mut engine, now_ms, event);
+        }
+        crate::activity::ingest_live(&mut engine, now_ms, crate::activity::ActivityEvent::Tick);
 
         let backend = PlatformCaptureBackend::with_halt_flags(flags.paused());
         let front = match backend.frontmost_app() {
@@ -300,8 +341,23 @@ fn run_loop(
 
         // Privacy gate reads the live allowlist from the SQLite state store.
         crate::store::refresh_live_allowlist_from_store();
-        let ask_waiting = flags.force_speak_pending();
         let allowed_front = is_allowed(&front.bundle_id);
+        crate::activity::ingest_live(
+            &mut engine,
+            now_ms,
+            crate::activity::ActivityEvent::Focus {
+                bundle_id: front.bundle_id.clone(),
+                title: front.window_title.clone(),
+                pid: front.pid,
+                allowlisted: allowed_front.is_some(),
+            },
+        );
+        if let Some(pid) = front.pid
+            && allowed_front.is_some()
+        {
+            crate::activity::watch_editor_pid(pid);
+        }
+        let ask_waiting = flags.force_speak_pending();
         let mut ask_editor_pid: Option<i32> = None;
         let allowed = if let Some(app) = allowed_front {
             app

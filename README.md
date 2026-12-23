@@ -18,7 +18,7 @@ Built with **[Rune](https://github.com/anomalyco/rune)** (Rust GPU UI). Not Swif
 | Commentary when speak | GenerationTask inside Durable (Responses fallback) |
 | Attention highlight overlay | Works (transient click-through ring over normalized region) |
 | Screen Recording / TCC UX | Works (preflight + one prompt; Settings-on/preflight-off → toggle+relaunch guidance) |
-| Comment cadence | Event triggers (focus / title / error-idle / 3m heartbeat) + ≥25s hard rate limit |
+| Comment cadence | Event wake (HID / focus / AX) + focus / title / error-idle + ≥25s hard rate limit |
 | Ask Sherpa | Portrait / tray force-Speak (typed Send; bypasses Decisions Skip). TTS v2 later |
 | Spoken audio | Deferred to TTS v2 — Sherpa card text is the surface; Pause still stops any speech |
 | Agent harness | **Always Pi Durable** (auto-spawned, SQLite) |
@@ -99,8 +99,10 @@ Settings → Window (not on the portrait).
 ```
 src/main.rs                 Rune entry + decide-loop thread spawn
 src/ui.rs                   Portrait chrome + privacy pill
-src/coach.rs                Poll → event cadence → capture → brain
-src/cadence.rs              Focus/title/error-idle/heartbeat triggers + rate limit
+src/coach.rs                Event wake → cadence → capture → brain
+src/cadence.rs              Focus/title/error-idle triggers + rate limit
+src/activity/               HID/focus/AX capture, presence, batches, SQLite buffer
+src/hid_tap.rs              Shared Input Monitoring listen tap (shortcuts + HID)
 src/harness/                Always Pi Durable client + sidecar supervisor
 src/capture/                Allowlist, NSWorkspace, ScreenCaptureKit + CGWindowList, TCC helpers
 src/attention.rs / overlay  Normalized region + transient ring

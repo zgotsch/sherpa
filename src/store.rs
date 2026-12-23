@@ -20,7 +20,7 @@ use rusqlite::{Connection, OptionalExtension, params};
 use crate::capture::allowlist::{self, AllowedApp};
 use crate::prefs::{Appearance, CoachMode, InputModality, InterruptLevel, Prefs, WindowPosition};
 
-const SCHEMA_VERSION: i64 = 2;
+const SCHEMA_VERSION: i64 = 3;
 pub const HISTORY_CAP: usize = 12;
 
 /// Last Allow apply persisted so Undo can refuse honestly after restart.
@@ -163,6 +163,13 @@ fn migrate_schema(conn: &Connection) -> Result<(), String> {
             editor_pid INTEGER NOT NULL,
             applied_at INTEGER NOT NULL,
             undone INTEGER NOT NULL DEFAULT 0
+        );
+        CREATE TABLE IF NOT EXISTS activity_buffer (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            at_ms INTEGER NOT NULL,
+            kind TEXT NOT NULL,
+            summary TEXT NOT NULL,
+            bundle_id TEXT
         );
         ",
     )
@@ -663,6 +670,12 @@ pub fn mark_applied_edit_undone() {
     }
 }
 
+
+/// Run `f` against the process state DB connection.
+pub fn with_conn<T>(f: impl FnOnce(&Connection) -> Result<T, String>) -> Result<T, String> {
+    let guard = global().lock().unwrap_or_else(|e| e.into_inner());
+    f(&guard.conn)
+}
 
 /// Re-read allowlist from SQLite and install into the live privacy gate.
 pub fn refresh_live_allowlist_from_store() -> Vec<AllowedApp> {

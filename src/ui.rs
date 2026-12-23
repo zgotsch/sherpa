@@ -511,6 +511,7 @@ fn sync_privacy_from_toggles(s: &mut State) {
     s.flags
         .paused
         .store(s.paused, std::sync::atomic::Ordering::Relaxed);
+    crate::activity::notify_control();
     s.privacy = if s.paused {
         PrivacyStatus::Paused
     } else if s.privacy.permission_blocked() {

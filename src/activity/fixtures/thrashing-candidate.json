@@ -1,0 +1,27 @@
+{
+  "name": "thrashing-candidate",
+  "stall_secs": 20,
+  "afk_secs": 75,
+  "events": [
+    {"t_ms": 0, "type": "focus", "bundle_id": "dev.zed.Zed", "title": "main.rs — sherpa", "allowlisted": true, "pid": 11},
+    {"t_ms": 30, "type": "hid", "hid": "key"},
+    {"t_ms": 80, "type": "hid", "hid": "del"},
+    {"t_ms": 120, "type": "hid", "hid": "key"},
+    {"t_ms": 160, "type": "hid", "hid": "del"},
+    {"t_ms": 200, "type": "hid", "hid": "undo"},
+    {"t_ms": 250, "type": "hid", "hid": "key"},
+    {"t_ms": 290, "type": "hid", "hid": "del"},
+    {"t_ms": 330, "type": "hid", "hid": "undo"},
+    {"t_ms": 380, "type": "hid", "hid": "del"},
+    {"t_ms": 420, "type": "hid", "hid": "undo"},
+    {"t_ms": 470, "type": "hid", "hid": "del"},
+    {"t_ms": 520, "type": "hid", "hid": "undo"},
+    {"t_ms": 21000, "type": "tick"}
+  ],
+  "expect": {
+    "quiet": false,
+    "candidate": true,
+    "presence": "stall",
+    "closed_min": 1
+  }
+}

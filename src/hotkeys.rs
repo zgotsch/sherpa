@@ -46,15 +46,20 @@ pub fn shortcut_action(keys: ShortcutKeys, open: Option<&OpenCard>) -> ShortcutA
     ShortcutAction::None
 }
 
-/// Listen-only tap so the chords work while an editor is focused.
-/// Requires Input Monitoring on modern macOS. Failure is silent; Access documents it.
-#[cfg(target_os = "macos")]
+/// Shortcuts ride the shared HID tap (`hid_tap::install`) so Input Monitoring is granted once.
 pub fn install_global_monitor() {
-    macos::install();
+    crate::hid_tap::install();
 }
 
-#[cfg(not(target_os = "macos"))]
-pub fn install_global_monitor() {}
+/// Handle a global key-down from the shared tap. Never reads typed characters.
+pub fn handle_global_key(keycode: u16, cmd: bool, alt: bool, shift: bool) {
+    #[cfg(target_os = "macos")]
+    macos::handle_key(keycode, cmd, alt, shift);
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = (keycode, cmd, alt, shift);
+    }
+}
 
 /// True when a Sherpa window is the focused app — portrait `on_key` already handles chords.
 #[cfg(target_os = "macos")]
@@ -70,75 +75,43 @@ mod macos {
     use super::{ShortcutKeys, sherpa_is_focused, shortcut_action};
     use crate::interactions::ShortcutAction;
     use crate::ui;
-    use core_foundation::runloop::{kCFRunLoopCommonModes, CFRunLoop};
-    use core_graphics::event::{
-        CGEventTap, CGEventTapLocation, CGEventTapOptions, CGEventTapPlacement, CGEventType,
-        EventField,
-    };
 
-    pub fn install() {
-        let tap = CGEventTap::new(
-            CGEventTapLocation::Session,
-            CGEventTapPlacement::HeadInsertEventTap,
-            CGEventTapOptions::ListenOnly,
-            vec![CGEventType::KeyDown],
-            |_proxy, _etype, event| {
-                let flags = event.get_flags();
-                let cmd = flags.contains(core_graphics::event::CGEventFlags::CGEventFlagCommand);
-                let alt = flags.contains(core_graphics::event::CGEventFlags::CGEventFlagAlternate);
-                let shift = flags.contains(core_graphics::event::CGEventFlags::CGEventFlagShift);
-                let keycode =
-                    event.get_integer_value_field(EventField::KEYBOARD_EVENT_KEYCODE) as u16;
-                // ANSI: Return=36, L=37, period=47, Escape=53
-                let enter = keycode == 36;
-                let letter_l = keycode == 37;
-                let period = keycode == 47;
-                let escape = keycode == 53;
-                if sherpa_is_focused() {
-                    return None;
+    pub fn handle_key(keycode: u16, cmd: bool, alt: bool, shift: bool) {
+        // ANSI: Return=36, L=37, period=47, Escape=53
+        let enter = keycode == 36;
+        let letter_l = keycode == 37;
+        let period = keycode == 47;
+        let escape = keycode == 53;
+        if sherpa_is_focused() {
+            return;
+        }
+        if let Some(handle) = ui::portrait_app_handle() {
+            handle.update(move |s, _| {
+                if escape && s.ix.listening {
+                    ui::cancel_listening_from_key(s);
+                    return;
                 }
-                if let Some(handle) = ui::portrait_app_handle() {
-                    handle.update(move |s, _| {
-                        if escape && s.ix.listening {
-                            ui::cancel_listening_from_key(s);
-                            return;
-                        }
-                        if s.ix.listening {
-                            return;
-                        }
-                        match shortcut_action(
-                            ShortcutKeys {
-                                enter,
-                                escape,
-                                period,
-                                letter_l,
-                                cmd,
-                                alt,
-                                shift,
-                            },
-                            s.ix.open.as_ref(),
-                        ) {
-                            ShortcutAction::ShowLine => ui::action_show_line(s),
-                            ShortcutAction::DismissOrDecline => ui::action_dismiss_or_decline(s),
-                            ShortcutAction::Allow => ui::action_allow_edit(s),
-                            ShortcutAction::None => {}
-                        }
-                    });
+                if s.ix.listening {
+                    return;
                 }
-                None
-            },
-        );
-        match tap {
-            Ok(tap) => {
-                if let Ok(source) = tap.mach_port.create_runloop_source(0) {
-                    CFRunLoop::get_current().add_source(&source, unsafe { kCFRunLoopCommonModes });
-                    tap.enable();
-                    std::mem::forget((tap, source));
+                match shortcut_action(
+                    ShortcutKeys {
+                        enter,
+                        escape,
+                        period,
+                        letter_l,
+                        cmd,
+                        alt,
+                        shift,
+                    },
+                    s.ix.open.as_ref(),
+                ) {
+                    ShortcutAction::ShowLine => ui::action_show_line(s),
+                    ShortcutAction::DismissOrDecline => ui::action_dismiss_or_decline(s),
+                    ShortcutAction::Allow => ui::action_allow_edit(s),
+                    ShortcutAction::None => {}
                 }
-            }
-            Err(_) => {
-                eprintln!("sherpa: global shortcuts need Input Monitoring");
-            }
+            });
         }
     }
 }

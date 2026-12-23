@@ -142,6 +142,7 @@ fn handle_event(
             "pause" => {
                 let next = !flags.paused();
                 flags.paused.store(next, Ordering::Relaxed);
+                crate::activity::notify_control();
                 if next {
                     speech::speaker().stop();
                 }

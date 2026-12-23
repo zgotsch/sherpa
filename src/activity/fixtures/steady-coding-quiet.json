@@ -1,0 +1,27 @@
+{
+  "name": "steady-coding-quiet",
+  "stall_secs": 20,
+  "afk_secs": 75,
+  "events": [
+    {"t_ms": 0, "type": "focus", "bundle_id": "dev.zed.Zed", "title": "main.rs — sherpa", "allowlisted": true, "pid": 11},
+    {"t_ms": 40, "type": "hid", "hid": "key"},
+    {"t_ms": 180, "type": "hid", "hid": "key"},
+    {"t_ms": 320, "type": "hid", "hid": "key"},
+    {"t_ms": 470, "type": "hid", "hid": "key"},
+    {"t_ms": 610, "type": "hid", "hid": "key"},
+    {"t_ms": 760, "type": "hid", "hid": "key"},
+    {"t_ms": 900, "type": "hid", "hid": "key"},
+    {"t_ms": 1050, "type": "hid", "hid": "key"},
+    {"t_ms": 1200, "type": "hid", "hid": "key"},
+    {"t_ms": 1360, "type": "hid", "hid": "key"},
+    {"t_ms": 1500, "type": "hid", "hid": "key"},
+    {"t_ms": 1680, "type": "hid", "hid": "key"},
+    {"t_ms": 22000, "type": "tick"}
+  ],
+  "expect": {
+    "quiet": true,
+    "candidate": false,
+    "presence": "stall",
+    "closed_min": 1
+  }
+}
