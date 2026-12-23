@@ -81,7 +81,7 @@ fn install_workspace_observer() {
             let workspace = NSWorkspace::sharedWorkspace();
             let center = workspace.notificationCenter();
             let name = NSString::from_str("NSWorkspaceDidActivateApplicationNotification");
-            // Block observer: wake the decide loop; coach re-reads focused app.
+            // Block observer: wake the decide loop; it re-reads the focused app.
             let block = block2::RcBlock::new(move |_note: *mut objc2::runtime::AnyObject| {
                 wake::notify(Wake::Focus);
             });
