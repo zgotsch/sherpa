@@ -4,6 +4,7 @@
  * Screenshot is required: capture happens only when a batch is judged.
  * Tests inject executeJudge / runCommentary and never call a live API.
  */
+import { normalizeReplyMode } from "./classify.mjs";
 import { judgeFromClassify } from "./judge.mjs";
 
 /**
@@ -32,6 +33,7 @@ export function createHandleJudge({ executeJudge, log = console.log }) {
       typeof body.your_place === "string" && body.your_place.trim()
         ? body.your_place.trim()
         : null;
+    const replyMode = normalizeReplyMode(body.coach_mode);
 
     if (!process.env.OPENAI_API_KEY) {
       process.env.OPENAI_API_KEY = apiKey;
@@ -50,6 +52,7 @@ export function createHandleJudge({ executeJudge, log = console.log }) {
       ...(title ? { window_title: title } : {}),
       ...(presence ? { presence } : {}),
       ...(yourPlace ? { your_place: yourPlace } : {}),
+      coach_mode: replyMode,
     };
 
     const out = await executeJudge(input);

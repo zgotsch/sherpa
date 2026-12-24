@@ -825,6 +825,17 @@ fn judge_closed_batches(
     {
         return;
     }
+    let focused_before_capture = backend
+        .frontmost_app()
+        .ok()
+        .flatten()
+        .map(|front| front.bundle_id);
+    if !focused_before_capture
+        .as_deref()
+        .is_some_and(|focused| crate::activity::screenshot_matches_batch(focused, &batch.bundle_id))
+    {
+        return;
+    }
     let frame = match backend.capture_allowlisted_frontmost() {
         Ok(Some(frame)) => frame,
         Ok(None) | Err(_) => {
@@ -882,6 +893,7 @@ fn judge_closed_batches(
         window_title: window_title.or(frame.window_title.as_deref()),
         presence: presence.wire(),
         your_place: place,
+        coach_mode: crate::prefs::current().coach_mode,
     }) {
         Ok((judged, reply)) => {
             let focused_after = backend

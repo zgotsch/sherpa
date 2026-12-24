@@ -282,6 +282,47 @@ mod tests {
     }
 
     #[test]
+    fn eval_thrash_then_switch_allowlisted_editor_is_quiet() {
+        let raw = r#"{
+            "name": "thrash-then-switch",
+            "stall_secs": 20,
+            "afk_secs": 75,
+            "events": [
+                {"t_ms": 0, "type": "focus", "bundle_id": "dev.zed.Zed", "title": "main.rs", "allowlisted": true, "pid": 11},
+                {"t_ms": 30, "type": "hid", "hid": "key"},
+                {"t_ms": 80, "type": "hid", "hid": "del"},
+                {"t_ms": 120, "type": "hid", "hid": "key"},
+                {"t_ms": 160, "type": "hid", "hid": "del"},
+                {"t_ms": 200, "type": "hid", "hid": "undo"},
+                {"t_ms": 250, "type": "hid", "hid": "key"},
+                {"t_ms": 290, "type": "hid", "hid": "del"},
+                {"t_ms": 330, "type": "hid", "hid": "undo"},
+                {"t_ms": 380, "type": "hid", "hid": "del"},
+                {"t_ms": 420, "type": "hid", "hid": "undo"},
+                {"t_ms": 470, "type": "hid", "hid": "del"},
+                {"t_ms": 520, "type": "hid", "hid": "undo"},
+                {"t_ms": 530, "type": "focus", "bundle_id": "com.anysphere.cursor", "title": "main.rs", "allowlisted": true, "pid": 12}
+            ],
+            "expect": {"quiet": false, "candidate": true, "presence": "stall", "closed_min": 1}
+        }"#;
+        let switched = eval_trace(raw, THRASHING_JUDGE, InterruptLevel::AlsoWhenStuck);
+        assert_eq!(
+            switched.screenshots, 0,
+            "A→B must not screenshot B for A's batch"
+        );
+        assert_eq!(switched.model_calls, 0);
+        assert_eq!(switched.speaks, 0);
+
+        let same_app = eval_trace(THRASHING, THRASHING_JUDGE, InterruptLevel::AlsoWhenStuck);
+        assert!(
+            same_app.model_calls >= 1,
+            "same-app thrash batches must still be judged"
+        );
+        assert_eq!(same_app.screenshots, same_app.model_calls);
+        assert!(same_app.speaks >= 1);
+    }
+
+    #[test]
     fn eval_stuck_error_recorded_respects_mistake_ladder() {
         let stuck = eval_trace(STUCK_ERROR, STUCK_ERROR_JUDGE, InterruptLevel::AlsoWhenStuck);
         assert!(stuck.model_calls >= 1);

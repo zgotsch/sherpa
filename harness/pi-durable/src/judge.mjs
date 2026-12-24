@@ -5,6 +5,7 @@
  * screenshot captured only when that batch is judged. Tests feed recorded
  * classify results — no live API.
  */
+import { normalizeReplyMode, replyModeLine } from "./classify.mjs";
 
 export const ACTIVITY_LABELS = [
   "writing_code",
@@ -148,4 +149,26 @@ export function judgeFromClassify(result) {
 /** Replay a recorded classify payload through the same parser live turns use. */
 export function judgeFromRecorded(recorded) {
   return judgeFromClassify(recorded?.classify ?? recorded);
+}
+
+/** GenerationTask prompt for an automatic speak-up, including Replies mode. */
+export function judgeGenerationPrompt({
+  appLabel,
+  judge,
+  yourPlace = null,
+  replyMode: rawReplyMode,
+} = {}) {
+  const replyMode = normalizeReplyMode(rawReplyMode);
+  const placeLine = yourPlace ? ` Your place: ${yourPlace}.` : "";
+  const modeLine = replyModeLine(replyMode);
+  return (
+    `App: ${appLabel}. Activity: ${judge.activity}. Stuck: ${judge.stuck}. ` +
+    `Likely mistake: ${judge.likely_mistake}.${placeLine} ${modeLine}. ` +
+    "Write a short peer comment. Set attention to null."
+  );
+}
+
+/** Reply mode passed to the Responses commentary fallback. */
+export function judgeFallbackReplyMode(replyMode) {
+  return normalizeReplyMode(replyMode);
 }

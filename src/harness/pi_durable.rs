@@ -190,6 +190,7 @@ pub(crate) fn judge_body(
         "window_title": request.window_title,
         "presence": request.presence,
         "your_place": request.your_place,
+        "coach_mode": request.coach_mode.wire(),
         "openai_api_key": api_key,
     })
 }
@@ -233,11 +234,36 @@ mod tests {
             window_title: Some("main.rs"),
             presence: "stall",
             your_place: Some("parser"),
+            coach_mode: CoachMode::ExplainAsWeGo,
         };
         let body = judge_body(&request, "sk-test");
         assert_eq!(body["batch_timeline"], "app=dev.zed.Zed del×8 close=Stall");
         assert_eq!(body["presence"], "stall");
         assert_eq!(body["image_data_url"], "data:image/png;base64,xx");
         assert_eq!(body["recent_timeline"][0], "del×1");
+    }
+
+    #[test]
+    fn judge_body_includes_coach_mode_both_values() {
+        let timeline = vec!["del×1".into()];
+        for mode in [CoachMode::ExplainAsWeGo, CoachMode::JustTheAnswer] {
+            let request = crate::harness::JudgeRequest {
+                image_data_url: "data:image/png;base64,xx",
+                batch_timeline: "app=dev.zed.Zed del×8 close=Stall",
+                recent_timeline: &timeline,
+                app_label: "Zed",
+                window_title: Some("main.rs"),
+                presence: "stall",
+                your_place: Some("parser"),
+                coach_mode: mode,
+            };
+            let body = judge_body(&request, "sk-test");
+            assert_eq!(
+                body.get("coach_mode").and_then(|v| v.as_str()),
+                Some(mode.wire()),
+                "automatic judge POST body must carry coach_mode={}",
+                mode.wire()
+            );
+        }
     }
 }

@@ -7,7 +7,12 @@
 import { defineExtension, defineTask } from "@earendil-works/pi-durable";
 
 import { resolveLuna } from "./classify.mjs";
-import { activityJudgeContext, judgeFromClassify } from "./judge.mjs";
+import {
+  activityJudgeContext,
+  judgeFallbackReplyMode,
+  judgeFromClassify,
+  judgeGenerationPrompt,
+} from "./judge.mjs";
 import {
   assistantMessageText,
   parseDataUrl,
@@ -86,9 +91,15 @@ export const JudgeActivity = defineTask({
     },
 
     comment: async (task, runtime, context) => {
-      const { image_data_url, app_label, openai_api_key, your_place } =
-        task.input;
+      const {
+        image_data_url,
+        app_label,
+        openai_api_key,
+        your_place,
+        coach_mode,
+      } = task.input;
       const { judge } = task.state.checkpoint;
+      const replyMode = judgeFallbackReplyMode(coach_mode);
 
       let commentary = null;
       let commentarySource = "generation";
@@ -100,6 +111,7 @@ export const JudgeActivity = defineTask({
           app_label,
           judge,
           your_place ?? null,
+          replyMode,
         );
       } catch (err) {
         console.warn(
@@ -117,7 +129,7 @@ export const JudgeActivity = defineTask({
           false,
           null,
           your_place ?? null,
-          "explain_as_we_go",
+          replyMode,
         );
       }
 
@@ -161,12 +173,12 @@ async function generateJudgeCommentary(
   appLabel,
   judge,
   yourPlace = null,
+  replyMode = "explain_as_we_go",
 ) {
   const handle = await runtime.conversation(runtime.conversationId, context);
   if (!handle) throw new Error("judge conversation missing");
 
   const { mimeType, data } = parseDataUrl(imageDataUrl);
-  const placeLine = yourPlace ? ` Your place: ${yourPlace}.` : "";
   const requestId = `sherpa-judge-comment-${runtime.taskId}-${runtime.now()}`;
   const submission = await handle.submit(
     {
@@ -175,10 +187,12 @@ async function generateJudgeCommentary(
       content: [
         {
           type: "text",
-          text:
-            `App: ${appLabel}. Activity: ${judge.activity}. Stuck: ${judge.stuck}. ` +
-            `Likely mistake: ${judge.likely_mistake}.${placeLine} ` +
-            "Write a short peer comment. Set attention to null.",
+          text: judgeGenerationPrompt({
+            appLabel,
+            judge,
+            yourPlace,
+            replyMode,
+          }),
         },
         { type: "image", mimeType, data },
       ],

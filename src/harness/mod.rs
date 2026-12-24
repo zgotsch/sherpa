@@ -39,6 +39,7 @@ pub struct JudgeRequest<'a> {
     pub window_title: Option<&'a str>,
     pub presence: &'a str,
     pub your_place: Option<&'a str>,
+    pub coach_mode: crate::prefs::CoachMode,
 }
 
 /// Build the only decide brain: Pi Durable (sidecar auto-spawned on first use).

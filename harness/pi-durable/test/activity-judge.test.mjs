@@ -16,6 +16,11 @@ import {
 } from "../src/judge.mjs";
 import { createHandleJudge } from "../src/judge_turn.mjs";
 import { createRequestHandler } from "../src/http_routes.mjs";
+import { replyModeLine } from "../src/classify.mjs";
+import {
+  judgeFallbackReplyMode,
+  judgeGenerationPrompt,
+} from "../src/judge.mjs";
 
 const FIXTURES = path.join(path.dirname(fileURLToPath(import.meta.url)), "fixtures");
 
@@ -165,5 +170,54 @@ describe("POST /v1/activity/judge", () => {
         server.close((err) => (err ? reject(err) : resolve())),
       );
     }
+  });
+
+  it("threads just_the_answer into the judge task input", async () => {
+    let seen = null;
+    const handleJudge = createHandleJudge({
+      log() {},
+      async executeJudge(input) {
+        seen = input;
+        return {
+          judge: judgeFromRecorded(loadRecorded("thrashing-candidate")),
+          commentary: "terse",
+        };
+      },
+    });
+    await handleJudge({
+      image_data_url: "data:image/png;base64,x",
+      openai_api_key: "sk-test",
+      batch_timeline: "app=dev.zed.Zed del×8 close=Stall",
+      app_label: "Zed",
+      coach_mode: "just_the_answer",
+    });
+    assert.equal(seen?.coach_mode, "just_the_answer");
+  });
+});
+
+describe("automatic judge reply mode", () => {
+  const judge = {
+    activity: "thrashing",
+    stuck: true,
+    likely_mistake: false,
+    speak: true,
+  };
+
+  it("puts just_the_answer on the generation prompt", () => {
+    const prompt = judgeGenerationPrompt({
+      appLabel: "Zed",
+      judge,
+      yourPlace: "parser",
+      replyMode: "just_the_answer",
+    });
+    assert.match(prompt, /Just the answer/);
+    assert.equal(prompt.includes(replyModeLine("just_the_answer")), true);
+    assert.doesNotMatch(prompt, /Explain as we go/);
+  });
+
+  it("puts just_the_answer on the Responses fallback", () => {
+    assert.equal(judgeFallbackReplyMode("just_the_answer"), "just_the_answer");
+    assert.equal(judgeFallbackReplyMode("reference"), "just_the_answer");
+    assert.notEqual(judgeFallbackReplyMode("just_the_answer"), "explain_as_we_go");
   });
 });
