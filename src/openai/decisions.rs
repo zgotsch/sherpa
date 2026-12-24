@@ -128,10 +128,10 @@ mod tests {
     }
 
     #[test]
-    fn stuck_interrupt_does_not_allow_heartbeat() {
+    fn stuck_interrupt_does_not_allow_focus_alone() {
         use crate::cadence::Trigger;
         use crate::prefs::InterruptLevel;
-        assert!(!InterruptLevel::AlsoWhenStuck.allows_trigger(Trigger::Heartbeat));
+        assert!(!InterruptLevel::AlsoWhenStuck.allows_trigger(Trigger::FocusEnteredAllowlist));
     }
 
     #[test]

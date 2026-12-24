@@ -1,0 +1,19 @@
+{
+  "name": "stuck-error-presence",
+  "stall_secs": 20,
+  "afk_secs": 75,
+  "events": [
+    {"t_ms": 0, "type": "focus", "bundle_id": "dev.zed.Zed", "title": "main.rs — sherpa", "allowlisted": true, "pid": 11},
+    {"t_ms": 100, "type": "hid", "hid": "key"},
+    {"t_ms": 240, "type": "hid", "hid": "key"},
+    {"t_ms": 400, "type": "ax", "pid": 11, "title": "build failed — sherpa", "error": true},
+    {"t_ms": 900, "type": "hid", "hid": "key"},
+    {"t_ms": 22000, "type": "tick"}
+  ],
+  "expect": {
+    "quiet": false,
+    "candidate": true,
+    "presence": "stall",
+    "closed_min": 1
+  }
+}

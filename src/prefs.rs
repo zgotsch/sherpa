@@ -116,7 +116,7 @@ impl InterruptLevel {
         use crate::cadence::Trigger;
         match self {
             Self::OnlyWhenAsked => false,
-            // Heartbeat (idle cadence) must not count as "stuck".
+            // Focus / title alone must not count as "stuck".
             Self::AlsoWhenStuck => matches!(trigger, Trigger::IdleAfterErrorHint),
             Self::AlsoWhenIErr => true,
         }
@@ -269,10 +269,10 @@ mod tests {
     }
 
     #[test]
-    fn stuck_interrupt_rejects_heartbeat() {
-        assert!(!InterruptLevel::AlsoWhenStuck.allows_trigger(Trigger::Heartbeat));
+    fn stuck_interrupt_rejects_focus_alone() {
+        assert!(!InterruptLevel::AlsoWhenStuck.allows_trigger(Trigger::FocusEnteredAllowlist));
         assert!(InterruptLevel::AlsoWhenStuck.allows_trigger(Trigger::IdleAfterErrorHint));
-        assert!(InterruptLevel::AlsoWhenIErr.allows_trigger(Trigger::Heartbeat));
+        assert!(InterruptLevel::AlsoWhenIErr.allows_trigger(Trigger::FocusEnteredAllowlist));
     }
 
     #[test]
@@ -312,7 +312,7 @@ mod tests {
 
     #[test]
     fn interrupt_level_gates_cadence_triggers() {
-        assert!(!InterruptLevel::OnlyWhenAsked.allows_trigger(Trigger::Heartbeat));
+        assert!(!InterruptLevel::OnlyWhenAsked.allows_trigger(Trigger::FocusEnteredAllowlist));
         assert!(InterruptLevel::AlsoWhenStuck.allows_trigger(Trigger::IdleAfterErrorHint));
         assert!(!InterruptLevel::AlsoWhenStuck.allows_trigger(Trigger::FocusEnteredAllowlist));
         assert!(InterruptLevel::AlsoWhenIErr.allows_trigger(Trigger::SubstantialTitleChange));

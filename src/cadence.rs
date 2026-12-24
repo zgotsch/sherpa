@@ -4,7 +4,8 @@
 //! - focus entered / switched between allowlisted apps
 //! - substantial window-title / file change
 //! - idle-after-error heuristic (error-ish title stable briefly)
-//! - slow heartbeat so silence isn't forever
+//!
+//! Heartbeat decide is gone: silence stays quiet until HID / focus / AX wake.
 //!
 //! Pause and allowlist exits are handled by the decide loop (no observe calls).
 
@@ -12,8 +13,6 @@ use std::time::{Duration, Instant};
 
 /// Hard floor between OpenAI decide attempts (events may queue until this elapses).
 pub const MIN_DECIDE_INTERVAL: Duration = Duration::from_secs(25);
-/// Fallback decide while continuously watching the same allowlisted focus.
-pub const HEARTBEAT_INTERVAL: Duration = Duration::from_secs(180);
 /// How long an error-ish title must stay put before we nudge.
 pub const ERROR_IDLE: Duration = Duration::from_secs(6);
 
@@ -29,7 +28,6 @@ pub enum Trigger {
     FocusSwitchedAllowlist,
     SubstantialTitleChange,
     IdleAfterErrorHint,
-    Heartbeat,
 }
 
 impl Trigger {
@@ -39,7 +37,6 @@ impl Trigger {
             Self::FocusSwitchedAllowlist => 40,
             Self::IdleAfterErrorHint => 30,
             Self::SubstantialTitleChange => 20,
-            Self::Heartbeat => 10,
         }
     }
 }
@@ -53,7 +50,6 @@ pub struct Cadence {
     /// Highest-priority pending event waiting on the rate limit.
     pending: Option<Trigger>,
     min_interval: Duration,
-    heartbeat: Duration,
     error_idle_for: Duration,
 }
 
@@ -65,7 +61,6 @@ impl Default for Cadence {
             error_idle: None,
             pending: None,
             min_interval: MIN_DECIDE_INTERVAL,
-            heartbeat: HEARTBEAT_INTERVAL,
             error_idle_for: ERROR_IDLE,
         }
     }
@@ -137,12 +132,6 @@ impl Cadence {
 
         if let Some(idle) = self.track_error_title(now, snap.window_title.as_deref()) {
             return Some(idle);
-        }
-
-        if let Some(last) = self.last_decide_at
-            && now.duration_since(last) >= self.heartbeat
-        {
-            return Some(Trigger::Heartbeat);
         }
 
         None
@@ -352,10 +341,9 @@ mod tests {
     }
 
     #[test]
-    fn heartbeat_after_quiet_watch() {
+    fn quiet_watch_does_not_heartbeat() {
         let mut c = Cadence {
             min_interval: Duration::ZERO,
-            heartbeat: Duration::from_secs(10),
             ..Cadence::default()
         };
         let t0 = Instant::now();
@@ -365,10 +353,10 @@ mod tests {
         );
         assert_eq!(
             c.observe(
-                t0 + Duration::from_secs(11),
+                t0 + Duration::from_secs(181),
                 snap("dev.zed.Zed", Some("main.rs"))
             ),
-            Some(Trigger::Heartbeat)
+            None
         );
     }
 }

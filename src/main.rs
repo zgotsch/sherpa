@@ -3,10 +3,12 @@
 //! Allowlisted editors only → window capture → OpenAI Decisions
 //! speak/skip (+ optional highlight) → commentary / transient attention overlay.
 
+mod activity;
 mod attention;
 mod cadence;
 mod capture;
 mod coach;
+mod hid_tap;
 mod edit_splice;
 mod editor_bridge;
 #[cfg(target_os = "macos")]
@@ -348,6 +350,8 @@ fn main() {
     })
     .on_ready(move |handle| {
         hotkeys::install_global_monitor();
+        hid_tap::install();
+        activity::install_live();
         handle.set_always_on_top(always_on_top);
         handle.place(
             rune::DisplayTarget::Primary,

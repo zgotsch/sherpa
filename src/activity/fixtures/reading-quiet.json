@@ -1,0 +1,19 @@
+{
+  "name": "reading-quiet",
+  "stall_secs": 20,
+  "afk_secs": 75,
+  "events": [
+    {"t_ms": 0, "type": "focus", "bundle_id": "dev.zed.Zed", "title": "lib.rs — sherpa", "allowlisted": true, "pid": 11},
+    {"t_ms": 200, "type": "hid", "hid": "scroll"},
+    {"t_ms": 1400, "type": "hid", "hid": "scroll"},
+    {"t_ms": 2600, "type": "hid", "hid": "ptr"},
+    {"t_ms": 4000, "type": "hid", "hid": "scroll"},
+    {"t_ms": 31000, "type": "tick"}
+  ],
+  "expect": {
+    "quiet": true,
+    "candidate": false,
+    "presence": "present",
+    "closed_min": 1
+  }
+}
