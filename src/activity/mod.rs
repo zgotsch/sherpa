@@ -25,7 +25,7 @@ pub use config::ActivityConfig;
 pub use engine::ActivityEngine;
 pub use event::ActivityEvent;
 pub use judge::ActivityJudge;
-pub use speak::{ladder_allows_speak, should_judge_batch};
+pub use speak::{ladder_allows_speak, should_judge_batch, speak_situation_for_tag};
 pub use wake::{drain_live, notify_control, wait as wait_wake};
 
 #[cfg(test)]
@@ -46,7 +46,8 @@ pub use replay::{
 };
 #[cfg(test)]
 pub use judge::{
-    AFK_JUDGE, READING_JUDGE, STEADY_CODING_JUDGE, STUCK_ERROR_JUDGE, THRASHING_JUDGE,
+    AFK_JUDGE, READING_JUDGE, STEADY_CODING_JUDGE, STEADY_CODING_MISTAKE_JUDGE, STUCK_ERROR_JUDGE,
+    THRASHING_JUDGE,
 };
 
 /// Install live HID-adjacent observers. No-op in tests / `SHERPA_TEST_MODE`.
@@ -212,6 +213,41 @@ mod tests {
         assert_eq!(result.model_calls, 0);
         assert_eq!(result.screenshots, 0);
         assert_eq!(result.speaks, 0);
+    }
+
+    #[test]
+    fn eval_steady_typing_mistake_under_when_i_make_a_mistake() {
+        let stuck_ladder = eval_trace(
+            STEADY_CODING,
+            STEADY_CODING_MISTAKE_JUDGE,
+            InterruptLevel::AlsoWhenStuck,
+        );
+        assert_eq!(stuck_ladder.model_calls, 0);
+        assert_eq!(stuck_ladder.screenshots, 0);
+        assert_eq!(stuck_ladder.speaks, 0);
+
+        let mistake = eval_trace(
+            STEADY_CODING,
+            STEADY_CODING_MISTAKE_JUDGE,
+            InterruptLevel::AlsoWhenIErr,
+        );
+        assert!(
+            mistake.model_calls >= 1,
+            "steady typing with a likely mistake must reach the judge"
+        );
+        assert_eq!(mistake.screenshots, mistake.model_calls);
+        assert!(mistake.speaks >= 1);
+        let judge = mistake
+            .last_judge
+            .unwrap_or_else(|| panic!("recorded judge"));
+        assert_eq!(judge.activity, "writing_code");
+        assert!(judge.likely_mistake);
+        assert!(!judge.stuck);
+
+        let reading = eval_trace(READING, READING_JUDGE, InterruptLevel::AlsoWhenIErr);
+        assert_eq!(reading.model_calls, 0);
+        assert_eq!(reading.screenshots, 0);
+        assert_eq!(reading.speaks, 0);
     }
 
     #[test]

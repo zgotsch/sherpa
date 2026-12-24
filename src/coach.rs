@@ -887,12 +887,12 @@ fn judge_closed_batches(
                     .unwrap_or_else(|| "(no comment text)".into());
                 speech::speaker().stop();
                 let spoken = text.clone();
-                let activity_label = judged.activity.clone();
+                let speak_situation = crate::activity::speak_situation_for_tag(&judged);
                 handle.update(move |s, _| {
                     s.privacy = PrivacyStatus::Watching;
                     s.last_frontmost = Some(label);
                     let tag = crate::interactions::SpeakTag::from_speak(
-                        &activity_label,
+                        speak_situation,
                         has_attention,
                         false,
                     );

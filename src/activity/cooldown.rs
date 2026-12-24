@@ -22,6 +22,23 @@ impl CooldownGate {
             )
     }
 
+    /// Quiet gate before a screenshot + judge. Also when I make a mistake still
+    /// judges steady typing so a likely edit mistake can be seen; reading, idle,
+    /// and AFK stay quiet.
+    pub fn quiet_for_judge(
+        interrupt: crate::prefs::InterruptLevel,
+        kind: BatchKind,
+        presence: Presence,
+    ) -> bool {
+        if matches!(interrupt, crate::prefs::InterruptLevel::AlsoWhenIErr)
+            && matches!(kind, BatchKind::SteadyTyping)
+            && !matches!(presence, Presence::Afk)
+        {
+            return false;
+        }
+        Self::quiet_presence(kind, presence)
+    }
+
     pub fn may_call_model(&self, now_ms: u64, cfg: &ActivityConfig) -> bool {
         match self.last_model_ms {
             None => true,
@@ -55,7 +72,13 @@ impl CooldownGate {
         if !batch.candidate {
             return false;
         }
-        self.allow_judge(now_ms, cfg, batch, presence)
+        self.allow_judge(
+            now_ms,
+            cfg,
+            batch,
+            presence,
+            crate::prefs::InterruptLevel::AlsoWhenStuck,
+        )
     }
 
     /// Cooldown / dedupe gate used before a screenshot + model judge.
@@ -65,8 +88,9 @@ impl CooldownGate {
         cfg: &ActivityConfig,
         batch: &ClosedBatch,
         presence: Presence,
+        interrupt: crate::prefs::InterruptLevel,
     ) -> bool {
-        if Self::quiet_presence(batch.kind, presence) {
+        if Self::quiet_for_judge(interrupt, batch.kind, presence) {
             return false;
         }
         self.may_call_model(now_ms, cfg)

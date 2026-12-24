@@ -134,6 +134,9 @@ fn bool_prob(answer: Option<&Value>) -> f64 {
 #[cfg(test)]
 pub const STEADY_CODING_JUDGE: &str = include_str!("fixtures/steady-coding-quiet.judge.json");
 #[cfg(test)]
+pub const STEADY_CODING_MISTAKE_JUDGE: &str =
+    include_str!("fixtures/steady-coding-mistake.judge.json");
+#[cfg(test)]
 pub const READING_JUDGE: &str = include_str!("fixtures/reading-quiet.judge.json");
 #[cfg(test)]
 pub const THRASHING_JUDGE: &str = include_str!("fixtures/thrashing-candidate.judge.json");
