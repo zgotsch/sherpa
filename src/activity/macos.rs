@@ -9,8 +9,10 @@ use std::ffi::c_void;
 use std::ptr;
 use std::sync::atomic::{AtomicBool, AtomicI32, Ordering};
 
-use core_foundation::base::{CFTypeRef, TCFType};
-use core_foundation::runloop::{CFRunLoop, kCFRunLoopCommonModes, kCFRunLoopDefaultMode};
+use core_foundation::base::{CFGetTypeID, CFTypeRef, TCFType};
+use core_foundation::runloop::{
+    CFRunLoop, CFRunLoopSource, CFRunLoopSourceRef, kCFRunLoopCommonModes, kCFRunLoopDefaultMode,
+};
 use core_foundation::string::CFString;
 
 use super::event::{ActivityEvent, AxHint, Wake};
@@ -35,7 +37,7 @@ unsafe extern "C" {
         notification: CFTypeRef,
         refcon: *mut c_void,
     ) -> i32;
-    fn AXObserverGetRunLoopSource(observer: CFTypeRef) -> CFTypeRef;
+    fn AXObserverGetRunLoopSource(observer: CFTypeRef) -> CFRunLoopSourceRef;
 }
 
 #[link(name = "Carbon", kind = "framework")]
@@ -121,9 +123,7 @@ fn run_ax_loop() {
     loop {
         let pid = WATCH_PID.load(Ordering::Relaxed);
         if pid > 0 && pid != attached_pid {
-            if !observer.is_null() {
-                unsafe { core_foundation::base::CFRelease(observer) };
-            }
+            detach_observer(observer);
             observer = attach_observer(pid);
             attached_pid = pid;
             emit_ax_snapshot(pid);
@@ -145,33 +145,58 @@ fn attach_observer(pid: i32) -> CFTypeRef {
         return ptr::null();
     }
     let app = unsafe { AXUIElementCreateApplication(pid) };
-    if app.is_null() {
-        return observer;
-    }
-    for name in [
-        "AXFocusedWindowChanged",
-        "AXTitleChanged",
-        "AXFocusedUIElementChanged",
-    ] {
-        let n = CFString::new(name);
-        unsafe {
-            let _ = AXObserverAddNotification(
-                observer,
-                app,
-                n.as_concrete_TypeRef() as CFTypeRef,
-                ptr::null_mut(),
-            );
+    if !app.is_null() {
+        for name in [
+            "AXFocusedWindowChanged",
+            "AXTitleChanged",
+            "AXFocusedUIElementChanged",
+        ] {
+            let n = CFString::new(name);
+            unsafe {
+                let _ = AXObserverAddNotification(
+                    observer,
+                    app,
+                    n.as_concrete_TypeRef() as CFTypeRef,
+                    ptr::null_mut(),
+                );
+            }
         }
+        unsafe { core_foundation::base::CFRelease(app) };
     }
-    unsafe { core_foundation::base::CFRelease(app) };
-    let source = unsafe { AXObserverGetRunLoopSource(observer) };
-    if !source.is_null() {
-        CFRunLoop::get_current().add_source(
-            unsafe { &*(source as *const core_foundation::runloop::CFRunLoopSource) },
-            unsafe { kCFRunLoopCommonModes },
-        );
-    }
+    add_observer_run_loop_source(observer);
     observer
+}
+
+/// `AXObserverGetRunLoopSource` follows the CF Get rule: wrap, do not cast the
+/// raw ref to `*const CFRunLoopSource` (that reads the object's isa pointer).
+fn wrap_run_loop_source_get_rule(source: CFRunLoopSourceRef) -> Option<CFRunLoopSource> {
+    if source.is_null() {
+        None
+    } else {
+        Some(unsafe { CFRunLoopSource::wrap_under_get_rule(source) })
+    }
+}
+
+fn add_observer_run_loop_source(observer: CFTypeRef) {
+    let source_ref = unsafe { AXObserverGetRunLoopSource(observer) };
+    if let Some(source) = wrap_run_loop_source_get_rule(source_ref) {
+        CFRunLoop::get_current().add_source(&source, unsafe { kCFRunLoopCommonModes });
+    }
+}
+
+fn remove_observer_run_loop_source(observer: CFTypeRef) {
+    let source_ref = unsafe { AXObserverGetRunLoopSource(observer) };
+    if let Some(source) = wrap_run_loop_source_get_rule(source_ref) {
+        CFRunLoop::get_current().remove_source(&source, unsafe { kCFRunLoopCommonModes });
+    }
+}
+
+fn detach_observer(observer: CFTypeRef) {
+    if observer.is_null() {
+        return;
+    }
+    remove_observer_run_loop_source(observer);
+    unsafe { core_foundation::base::CFRelease(observer) };
 }
 
 extern "C" fn ax_callback(
@@ -236,6 +261,89 @@ fn copy_attr(element: CFTypeRef, name: &str) -> Option<CFTypeRef> {
 
 fn copy_attr_string(element: CFTypeRef, name: &str) -> Option<String> {
     let value = copy_attr(element, name)?;
+    if unsafe { CFGetTypeID(value) } != CFString::type_id() {
+        unsafe { core_foundation::base::CFRelease(value) };
+        return None;
+    }
     let s = unsafe { CFString::wrap_under_create_rule(value as _) }.to_string();
     if s.is_empty() { None } else { Some(s) }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use core_foundation::base::CFRelease;
+    use core_foundation::runloop::{CFRunLoopSourceContext, CFRunLoopSourceCreate};
+
+    extern "C" fn nop_perform(_info: *const c_void) {}
+
+    fn add_get_rule_source(source_ref: CFRunLoopSourceRef) -> CFRunLoopSource {
+        let source = wrap_run_loop_source_get_rule(source_ref)
+            .unwrap_or_else(|| panic!("CFRunLoopSource Get-rule wrap"));
+        CFRunLoop::get_current().add_source(&source, unsafe { kCFRunLoopCommonModes });
+        source
+    }
+
+    #[test]
+    fn wrap_under_get_rule_add_source_uses_real_cf_object() {
+        // Same wrap + add_source path as attach_observer. Casting the raw ref to
+        // *const CFRunLoopSource and dereferencing SIGBUSes on ARM64 here.
+        let mut context = CFRunLoopSourceContext {
+            version: 0,
+            info: ptr::null_mut(),
+            retain: None,
+            release: None,
+            copyDescription: None,
+            equal: None,
+            hash: None,
+            schedule: None,
+            cancel: None,
+            perform: nop_perform,
+        };
+        // NULL allocator selects the default CF allocator.
+        let source_ref = unsafe { CFRunLoopSourceCreate(ptr::null(), 0, &mut context) };
+        assert!(!source_ref.is_null(), "CFRunLoopSourceCreate");
+        assert_eq!(
+            unsafe { CFGetTypeID(source_ref as CFTypeRef) },
+            CFRunLoopSource::type_id()
+        );
+
+        let source = add_get_rule_source(source_ref);
+        let run_loop = CFRunLoop::get_current();
+        let mode = unsafe { kCFRunLoopCommonModes };
+        assert!(run_loop.contains_source(&source, mode));
+        run_loop.remove_source(&source, mode);
+        assert!(!run_loop.contains_source(&source, mode));
+        drop(source);
+        unsafe { CFRelease(source_ref as CFTypeRef) };
+    }
+
+    #[test]
+    fn attach_observer_own_pid_registers_and_detaches_run_loop_source() {
+        let pid = std::process::id() as i32;
+        let observer = attach_observer(pid);
+        if observer.is_null() {
+            // Headless CI may deny AX for this process; the Get-rule wrap test
+            // still exercises add_source with a real CFRunLoopSource.
+            return;
+        }
+        let source_ref = unsafe { AXObserverGetRunLoopSource(observer) };
+        assert!(
+            !source_ref.is_null(),
+            "AXObserverGetRunLoopSource for pid {pid}"
+        );
+        let source = wrap_run_loop_source_get_rule(source_ref)
+            .unwrap_or_else(|| panic!("wrap AX observer source"));
+        let run_loop = CFRunLoop::get_current();
+        let mode = unsafe { kCFRunLoopCommonModes };
+        assert!(
+            run_loop.contains_source(&source, mode),
+            "attach_observer must add the AX source with a Get-rule wrap"
+        );
+        detach_observer(observer);
+        assert!(
+            !run_loop.contains_source(&source, mode),
+            "detach must remove the AX source before CFRelease"
+        );
+    }
 }
