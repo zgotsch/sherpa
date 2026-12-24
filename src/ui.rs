@@ -511,6 +511,11 @@ fn sync_privacy_from_toggles(s: &mut State) {
     s.flags
         .paused
         .store(s.paused, std::sync::atomic::Ordering::Relaxed);
+    if s.paused {
+        crate::activity::set_input_paused(true);
+        crate::activity::discard_queued_live();
+    }
+    // Unpause leaves the HID gate closed until the decide loop discards the pause window.
     crate::activity::notify_control();
     s.privacy = if s.paused {
         PrivacyStatus::Paused

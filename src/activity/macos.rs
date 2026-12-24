@@ -64,9 +64,24 @@ pub fn install_live() {
 }
 
 /// Point the AXObserver at an allowlisted editor pid. Does not activate the app.
-pub fn watch_pid(pid: i32) {
-    WATCH_PID.store(pid, Ordering::Relaxed);
+/// Notifies only when the watched pid changes, so the decide loop cannot self-wake.
+pub fn watch_pid(pid: i32) -> bool {
+    let prev = WATCH_PID.swap(pid, Ordering::Relaxed);
+    if prev == pid {
+        return false;
+    }
     wake::notify(Wake::Ax);
+    true
+}
+
+#[cfg(test)]
+pub fn watched_pid() -> i32 {
+    WATCH_PID.load(Ordering::Relaxed)
+}
+
+#[cfg(test)]
+pub fn reset_watched_pid() {
+    WATCH_PID.store(0, Ordering::Relaxed);
 }
 
 fn install_workspace_observer() {

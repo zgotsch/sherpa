@@ -293,6 +293,8 @@ fn run_loop(
             speech::speaker().stop();
             cadence.reset_focus();
             last_raised_bundle = None;
+            crate::activity::set_input_paused(true);
+            crate::activity::discard_queued_live();
             if !pause_cleared {
                 crate::activity::ingest_live(
                     &mut engine,
@@ -305,20 +307,19 @@ fn run_loop(
             set_status(&handle, &mut last_status_key, PrivacyStatus::Paused, None);
             continue;
         }
-        if pause_cleared {
-            crate::activity::ingest_live(
-                &mut engine,
-                now_ms,
-                crate::activity::ActivityEvent::Pause(false),
-            );
-            pause_cleared = false;
+        if pause_cleared || crate::activity::input_paused() {
+            // Drop anything queued in the pause window before resume can persist it.
+            crate::activity::discard_queued_live();
+            if pause_cleared {
+                crate::activity::ingest_live(
+                    &mut engine,
+                    now_ms,
+                    crate::activity::ActivityEvent::Pause(false),
+                );
+                pause_cleared = false;
+            }
+            crate::activity::set_input_paused(false);
         }
-
-        engine.set_secure_input(crate::activity::secure_input_enabled());
-        for event in crate::activity::drain_live() {
-            crate::activity::ingest_live(&mut engine, now_ms, event);
-        }
-        crate::activity::ingest_live(&mut engine, now_ms, crate::activity::ActivityEvent::Tick);
 
         let backend = PlatformCaptureBackend::with_halt_flags(flags.paused());
         let front = match backend.frontmost_app() {
@@ -327,6 +328,7 @@ fn run_loop(
                 eprintln!("sherpa: frontmost probe failed: {err}");
                 cadence.reset_focus();
                 last_raised_bundle = None;
+                crate::activity::discard_queued_live();
                 set_status(&handle, &mut last_status_key, PrivacyStatus::Idle, None);
                 continue;
             }
@@ -335,6 +337,7 @@ fn run_loop(
         let Some(front) = front else {
             cadence.reset_focus();
             last_raised_bundle = None;
+            crate::activity::discard_queued_live();
             set_status(&handle, &mut last_status_key, PrivacyStatus::Idle, None);
             continue;
         };
@@ -342,7 +345,8 @@ fn run_loop(
         // Privacy gate reads the live allowlist from the SQLite state store.
         crate::store::refresh_live_allowlist_from_store();
         let allowed_front = is_allowed(&front.bundle_id);
-        crate::activity::ingest_live(
+        engine.set_secure_input(crate::activity::secure_input_enabled());
+        crate::activity::ingest_focus_then_queued_live(
             &mut engine,
             now_ms,
             crate::activity::ActivityEvent::Focus {
@@ -352,6 +356,7 @@ fn run_loop(
                 allowlisted: allowed_front.is_some(),
             },
         );
+        crate::activity::ingest_live(&mut engine, now_ms, crate::activity::ActivityEvent::Tick);
         if let Some(pid) = front.pid
             && allowed_front.is_some()
         {

@@ -47,12 +47,41 @@ pub fn install_live() {
     macos::install_live();
 }
 
-pub fn watch_editor_pid(pid: i32) {
+/// Returns true when the watched editor pid changed and the loop was notified.
+pub fn watch_editor_pid(pid: i32) -> bool {
     #[cfg(target_os = "macos")]
-    macos::watch_pid(pid);
+    {
+        macos::watch_pid(pid)
+    }
     #[cfg(not(target_os = "macos"))]
     {
         let _ = pid;
+        false
+    }
+}
+
+pub fn set_input_paused(paused: bool) {
+    wake::set_input_paused(paused);
+}
+
+pub fn input_paused() -> bool {
+    wake::input_paused()
+}
+
+pub fn discard_queued_live() {
+    wake::discard_queued_live();
+}
+
+/// Apply focused-app privacy first, then drain queued HID/AX so a switch away
+/// cannot attribute later input to the previous allowlisted app.
+pub fn ingest_focus_then_queued_live(
+    engine: &mut ActivityEngine,
+    now_ms: u64,
+    focus: ActivityEvent,
+) {
+    ingest_live(engine, now_ms, focus);
+    for event in drain_live() {
+        ingest_live(engine, now_ms, event);
     }
 }
 
@@ -395,5 +424,186 @@ mod tests {
     fn live_observers_skip_under_test() {
         install_live();
         crate::hid_tap::install();
+    }
+
+    struct LiveInputGuard;
+
+    impl Drop for LiveInputGuard {
+        fn drop(&mut self) {
+            set_input_paused(false);
+            discard_queued_live();
+            #[cfg(target_os = "macos")]
+            macos::reset_watched_pid();
+        }
+    }
+
+    #[test]
+    fn watch_pid_does_not_self_wake_when_unchanged() {
+        let _guard = LiveInputGuard;
+        #[cfg(target_os = "macos")]
+        {
+            macos::reset_watched_pid();
+            let _ = drain_live();
+            assert!(
+                watch_editor_pid(4242),
+                "first watch of a pid should notify the AX observer"
+            );
+            assert_eq!(macos::watched_pid(), 4242);
+            assert!(
+                !watch_editor_pid(4242),
+                "unchanged watched pid must not notify Wake::Ax"
+            );
+            assert!(
+                watch_editor_pid(4243),
+                "a new watched pid should notify once"
+            );
+            assert!(!watch_editor_pid(4243));
+        }
+        #[cfg(not(target_os = "macos"))]
+        {
+            assert!(!watch_editor_pid(4242));
+            assert!(!watch_editor_pid(4242));
+        }
+    }
+
+    #[test]
+    fn paused_input_is_dropped_and_not_stored_on_unpause() {
+        let _guard = LiveInputGuard;
+        let (_path, conn) = temp_conn("pause-hid");
+        let mut engine = ActivityEngine::new(ActivityConfig::default());
+        set_input_paused(false);
+        discard_queued_live();
+
+        engine
+            .ingest(
+                0,
+                ActivityEvent::Focus {
+                    bundle_id: "dev.zed.Zed".into(),
+                    title: Some("main.rs".into()),
+                    pid: Some(1),
+                    allowlisted: true,
+                },
+                Some(&conn),
+            )
+            .unwrap_or_else(|e| panic!("{e}"));
+        engine
+            .ingest(1, ActivityEvent::Hid(HidSample::key()), Some(&conn))
+            .unwrap_or_else(|e| panic!("{e}"));
+        let before_pause = count_conn(&conn).unwrap_or_else(|e| panic!("{e}"));
+        assert!(
+            before_pause >= 1,
+            "pre-pause allowlisted HID should persist"
+        );
+
+        set_input_paused(true);
+        discard_queued_live();
+        engine
+            .ingest(2, ActivityEvent::Pause(true), Some(&conn))
+            .unwrap_or_else(|e| panic!("{e}"));
+        assert_eq!(count_conn(&conn).unwrap_or_else(|e| panic!("{e}")), 0);
+
+        wake::push_hid(HidSample::key());
+        wake::push_hid(HidSample::delete());
+        assert!(
+            drain_live().is_empty(),
+            "HID while paused must not enter the live queue"
+        );
+        // Leftover queue from a tap that raced the pause flag must still be discarded.
+        wake::push_live(ActivityEvent::Hid(HidSample::key()), Wake::Hid);
+        discard_queued_live();
+        assert!(
+            drain_live().is_empty(),
+            "pause window must not leave queued live input"
+        );
+
+        engine
+            .ingest(3, ActivityEvent::Pause(false), Some(&conn))
+            .unwrap_or_else(|e| panic!("{e}"));
+        set_input_paused(false);
+        engine
+            .ingest(
+                4,
+                ActivityEvent::Focus {
+                    bundle_id: "dev.zed.Zed".into(),
+                    title: Some("main.rs".into()),
+                    pid: Some(1),
+                    allowlisted: true,
+                },
+                Some(&conn),
+            )
+            .unwrap_or_else(|e| panic!("{e}"));
+        for event in drain_live() {
+            engine
+                .ingest(5, event, Some(&conn))
+                .unwrap_or_else(|e| panic!("{e}"));
+        }
+        let rows = load_conn(&conn).unwrap_or_else(|e| panic!("{e}"));
+        assert!(
+            rows.iter().all(|r| r.kind != "hid"),
+            "pause-window HID must not be stored after unpause: {rows:?}"
+        );
+    }
+
+    #[test]
+    fn queued_hid_after_leave_allowlist_is_not_attributed_to_prior_app() {
+        let _guard = LiveInputGuard;
+        let (_path, conn) = temp_conn("focus-drain");
+        let mut engine = ActivityEngine::new(ActivityConfig::default());
+        set_input_paused(false);
+        discard_queued_live();
+
+        engine
+            .ingest(
+                0,
+                ActivityEvent::Focus {
+                    bundle_id: "dev.zed.Zed".into(),
+                    title: Some("main.rs".into()),
+                    pid: Some(1),
+                    allowlisted: true,
+                },
+                Some(&conn),
+            )
+            .unwrap_or_else(|e| panic!("{e}"));
+        engine
+            .ingest(1, ActivityEvent::Hid(HidSample::key()), Some(&conn))
+            .unwrap_or_else(|e| panic!("{e}"));
+
+        wake::push_hid(HidSample::key());
+        wake::push_hid(HidSample::key());
+        wake::push_hid(HidSample::key());
+
+        engine
+            .ingest(
+                2,
+                ActivityEvent::Focus {
+                    bundle_id: "com.apple.Safari".into(),
+                    title: Some("news".into()),
+                    pid: Some(9),
+                    allowlisted: false,
+                },
+                Some(&conn),
+            )
+            .unwrap_or_else(|e| panic!("{e}"));
+        for event in drain_live() {
+            engine
+                .ingest(3, event, Some(&conn))
+                .unwrap_or_else(|e| panic!("{e}"));
+        }
+
+        let closed = engine.closed_batches();
+        let last = closed
+            .last()
+            .unwrap_or_else(|| panic!("leaving the allowlist should close the open batch"));
+        assert!(
+            last.timeline.contains("key×1"),
+            "pre-switch typing should close with the prior app: {}",
+            last.timeline
+        );
+        assert!(
+            !last.timeline.contains("key×4"),
+            "HID after switch to a non-allowlisted app must not land on the prior app: {}",
+            last.timeline
+        );
+        assert_eq!(count_conn(&conn).unwrap_or_else(|e| panic!("{e}")), 0);
     }
 }

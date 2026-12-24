@@ -1,5 +1,6 @@
 //! Event wake channel for the decide loop. Tests drive this without a live tap.
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::sync::{Mutex, OnceLock};
 use std::time::Duration;
@@ -10,6 +11,16 @@ struct WakeBus {
     tx: Sender<Wake>,
     rx: Mutex<Receiver<Wake>>,
     live: Mutex<Vec<ActivityEvent>>,
+}
+
+static INPUT_PAUSED: AtomicBool = AtomicBool::new(false);
+
+pub fn set_input_paused(paused: bool) {
+    INPUT_PAUSED.store(paused, Ordering::Relaxed);
+}
+
+pub fn input_paused() -> bool {
+    INPUT_PAUSED.load(Ordering::Relaxed)
 }
 
 fn bus() -> &'static WakeBus {
@@ -33,7 +44,15 @@ pub fn push_live(event: ActivityEvent, wake: Wake) {
 }
 
 pub fn push_hid(sample: HidSample) {
+    if input_paused() {
+        return;
+    }
     push_live(ActivityEvent::Hid(sample), Wake::Hid);
+}
+
+/// Drop HID/AX queued while paused so unpause cannot persist the pause window.
+pub fn discard_queued_live() {
+    let _ = drain_live();
 }
 
 pub fn drain_live() -> Vec<ActivityEvent> {

@@ -142,6 +142,11 @@ fn handle_event(
             "pause" => {
                 let next = !flags.paused();
                 flags.paused.store(next, Ordering::Relaxed);
+                if next {
+                    crate::activity::set_input_paused(true);
+                    crate::activity::discard_queued_live();
+                }
+                // Unpause leaves the HID gate closed until the decide loop discards.
                 crate::activity::notify_control();
                 if next {
                     speech::speaker().stop();

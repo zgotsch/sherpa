@@ -114,6 +114,9 @@ mod macos {
     }
 
     fn post_hid(mut sample: HidSample) {
+        if wake::input_paused() {
+            return;
+        }
         sample.secure = secure_input_enabled();
         wake::push_hid(sample);
     }
