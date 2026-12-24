@@ -133,6 +133,20 @@ pub fn may_run_outbound_turn(paused: bool, allowlisted: bool) -> bool {
     !paused && allowlisted
 }
 
+/// Privacy shown after an automatic judge turn ends.
+///
+/// `Sending` is only for the in-flight request. Every exit restores Paused,
+/// Watching, or Idle.
+pub fn privacy_after_auto_judge_exit(paused: bool, allowlisted: bool) -> PrivacyStatus {
+    if paused {
+        PrivacyStatus::Paused
+    } else if allowlisted {
+        PrivacyStatus::Watching
+    } else {
+        PrivacyStatus::Idle
+    }
+}
+
 /// Whether the live loop should skip this poll due to error/permission cooldown.
 /// Comment now (`force_speak`) bypasses cooldown.
 pub fn cooldown_blocks_poll(
@@ -808,13 +822,6 @@ fn judge_closed_batches(
         return;
     };
 
-    set_status(
-        handle,
-        last_status_key,
-        PrivacyStatus::Sending,
-        Some(allowed.display_name.as_str()),
-    );
-
     let backend = PlatformCaptureBackend::with_halt_flags(flags.paused());
     let flags_for_gate = Arc::clone(flags);
     let is_paused = move || flags_for_gate.paused();
@@ -823,6 +830,14 @@ fn judge_closed_batches(
     if !may_run_outbound_turn(is_paused(), true)
         || !crate::activity::may_auto_capture_or_send(is_paused(), secure_now)
     {
+        restore_auto_judge_status(
+            handle,
+            last_status_key,
+            flags,
+            &backend,
+            &batch.bundle_id,
+            allowed.display_name.as_str(),
+        );
         return;
     }
     let focused_before_capture = backend
@@ -834,26 +849,38 @@ fn judge_closed_batches(
         .as_deref()
         .is_some_and(|focused| crate::activity::screenshot_matches_batch(focused, &batch.bundle_id))
     {
+        restore_auto_judge_status(
+            handle,
+            last_status_key,
+            flags,
+            &backend,
+            &batch.bundle_id,
+            allowed.display_name.as_str(),
+        );
         return;
     }
     let frame = match backend.capture_allowlisted_frontmost() {
         Ok(Some(frame)) => frame,
         Ok(None) | Err(_) => {
-            set_status(
+            restore_auto_judge_status(
                 handle,
                 last_status_key,
-                PrivacyStatus::Watching,
-                Some(allowed.display_name.as_str()),
+                flags,
+                &backend,
+                &batch.bundle_id,
+                allowed.display_name.as_str(),
             );
             return;
         }
     };
     if !crate::activity::screenshot_matches_batch(&frame.app.bundle_id, &batch.bundle_id) {
-        set_status(
+        restore_auto_judge_status(
             handle,
             last_status_key,
-            PrivacyStatus::Watching,
-            Some(allowed.display_name.as_str()),
+            flags,
+            &backend,
+            &batch.bundle_id,
+            allowed.display_name.as_str(),
         );
         return;
     }
@@ -862,6 +889,14 @@ fn judge_closed_batches(
     if !may_run_outbound_turn(is_paused(), true)
         || !crate::activity::may_auto_capture_or_send(is_paused(), secure_now)
     {
+        restore_auto_judge_status(
+            handle,
+            last_status_key,
+            flags,
+            &backend,
+            &batch.bundle_id,
+            allowed.display_name.as_str(),
+        );
         return;
     }
 
@@ -885,6 +920,12 @@ fn judge_closed_batches(
         Some(your_place.as_str())
     };
     let presence = engine.presence();
+    set_status(
+        handle,
+        last_status_key,
+        PrivacyStatus::Sending,
+        Some(allowed.display_name.as_str()),
+    );
     match brain.judge_activity(&crate::harness::JudgeRequest {
         image_data_url: &image,
         batch_timeline: &batch.timeline,
@@ -907,6 +948,14 @@ fn judge_closed_batches(
                 &batch.bundle_id,
             ) {
                 engine.note_model_call(now_ms);
+                restore_auto_judge_status(
+                    handle,
+                    last_status_key,
+                    flags,
+                    &backend,
+                    &batch.bundle_id,
+                    allowed.display_name.as_str(),
+                );
                 return;
             }
             engine.note_model_call(now_ms);
@@ -962,6 +1011,14 @@ fn judge_closed_batches(
                     s.api_key_present = s.api_key_source.is_some();
                 });
                 eprintln!("sherpa: spoke ({}): {text}", judged.activity);
+                restore_auto_judge_status(
+                    handle,
+                    last_status_key,
+                    flags,
+                    &backend,
+                    &batch.bundle_id,
+                    allowed.display_name.as_str(),
+                );
             } else {
                 eprintln!(
                     "sherpa: judge quiet activity={} stuck={} reason={}",
@@ -972,11 +1029,13 @@ fn judge_closed_batches(
                     s.api_key_source = secrets::api_key_source();
                     s.api_key_present = s.api_key_source.is_some();
                 });
-                set_status(
+                restore_auto_judge_status(
                     handle,
                     last_status_key,
-                    PrivacyStatus::Watching,
-                    Some(allowed.display_name.as_str()),
+                    flags,
+                    &backend,
+                    &batch.bundle_id,
+                    allowed.display_name.as_str(),
                 );
             }
         }
@@ -992,6 +1051,14 @@ fn judge_closed_batches(
                 &batch.bundle_id,
             ) {
                 *cooldown_until = Some(now + TRANSIENT_ERROR_BACKOFF);
+                restore_auto_judge_status(
+                    handle,
+                    last_status_key,
+                    flags,
+                    &backend,
+                    &batch.bundle_id,
+                    allowed.display_name.as_str(),
+                );
                 return;
             }
             eprintln!("sherpa: activity judge failed: {err}");
@@ -1000,9 +1067,38 @@ fn judge_closed_batches(
                 s.set_notice(crate::ui::REQUEST_FAILED.to_string());
             });
             *last_status_key = String::new();
+            restore_auto_judge_status(
+                handle,
+                last_status_key,
+                flags,
+                &backend,
+                &batch.bundle_id,
+                allowed.display_name.as_str(),
+            );
             *cooldown_until = Some(now + TRANSIENT_ERROR_BACKOFF);
         }
     }
+}
+
+fn restore_auto_judge_status(
+    handle: &AppHandle<State>,
+    last_status_key: &mut String,
+    flags: &ControlFlags,
+    backend: &PlatformCaptureBackend,
+    batch_bundle: &str,
+    allowed_name: &str,
+) {
+    let paused = flags.paused();
+    let on_batch = backend
+        .frontmost_app()
+        .ok()
+        .flatten()
+        .is_some_and(|front| {
+            crate::activity::screenshot_matches_batch(&front.bundle_id, batch_bundle)
+        });
+    let privacy = privacy_after_auto_judge_exit(paused, on_batch);
+    let app = (privacy == PrivacyStatus::Watching).then_some(allowed_name);
+    set_status(handle, last_status_key, privacy, app);
 }
 
 /// Pause forgets the editor. Leaving it for Sherpa or another app keeps the pid
@@ -1092,6 +1188,27 @@ mod tests {
         assert!(!may_run_outbound_turn(false, false));
         assert!(!may_run_outbound_turn(true, false));
         assert!(may_run_outbound_turn(false, true));
+    }
+
+    #[test]
+    fn auto_judge_pause_exit_leaves_paused_not_sending() {
+        let status = privacy_after_auto_judge_exit(true, true);
+        assert_eq!(status, PrivacyStatus::Paused);
+        assert_ne!(status, PrivacyStatus::Sending);
+    }
+
+    #[test]
+    fn auto_judge_secure_or_watch_exit_leaves_watching_not_sending() {
+        let status = privacy_after_auto_judge_exit(false, true);
+        assert_eq!(status, PrivacyStatus::Watching);
+        assert_ne!(status, PrivacyStatus::Sending);
+    }
+
+    #[test]
+    fn auto_judge_focus_change_exit_leaves_idle_not_sending() {
+        let status = privacy_after_auto_judge_exit(false, false);
+        assert_eq!(status, PrivacyStatus::Idle);
+        assert_ne!(status, PrivacyStatus::Sending);
     }
 
     #[test]

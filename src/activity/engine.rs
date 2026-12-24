@@ -20,6 +20,8 @@ pub struct ActivityEngine {
     pid: Option<i32>,
     presence: PresenceTracker,
     open: Option<OpenBatch>,
+    /// Test-only close history. Production keeps `pending` only.
+    #[cfg(test)]
     closed: Vec<ClosedBatch>,
     pending: Vec<ClosedBatch>,
     cooldown: CooldownGate,
@@ -38,6 +40,7 @@ impl ActivityEngine {
             pid: None,
             presence: PresenceTracker::default(),
             open: None,
+            #[cfg(test)]
             closed: Vec::new(),
             pending: Vec::new(),
             cooldown: CooldownGate::default(),
@@ -283,8 +286,15 @@ impl ActivityEngine {
         let closed = batch.close(reason, stalled, afk);
         self.persist(conn, "batch", &closed.timeline)?;
         // Speak-up waits for the sidecar judge. Closing a batch never notes a comment.
-        self.pending.push(closed.clone());
-        self.closed.push(closed);
+        #[cfg(test)]
+        {
+            self.pending.push(closed.clone());
+            self.closed.push(closed);
+        }
+        #[cfg(not(test))]
+        {
+            self.pending.push(closed);
+        }
         Ok(())
     }
 
@@ -333,4 +343,108 @@ pub fn title_looks_like_error(title: &str) -> bool {
         "exception",
     ];
     NEEDLES.iter().any(|n| t.contains(n))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::activity::event::HidSample;
+
+    fn close_one_batch(engine: &mut ActivityEngine) {
+        engine
+            .ingest(
+                0,
+                ActivityEvent::Focus {
+                    bundle_id: "dev.zed.Zed".into(),
+                    title: Some("main.rs".into()),
+                    pid: Some(1),
+                    allowlisted: true,
+                },
+                None,
+            )
+            .unwrap_or_else(|e| panic!("{e}"));
+        engine
+            .ingest(1, ActivityEvent::Hid(HidSample::key()), None)
+            .unwrap_or_else(|e| panic!("{e}"));
+        engine
+            .ingest(
+                2,
+                ActivityEvent::Focus {
+                    bundle_id: "com.microsoft.VSCode".into(),
+                    title: Some("main.rs".into()),
+                    pid: Some(2),
+                    allowlisted: true,
+                },
+                None,
+            )
+            .unwrap_or_else(|e| panic!("{e}"));
+    }
+
+    #[test]
+    fn draining_closed_batches_clears_the_pending_queue() {
+        let mut engine = ActivityEngine::new(ActivityConfig::default());
+        close_one_batch(&mut engine);
+        engine
+            .ingest(3, ActivityEvent::Hid(HidSample::key()), None)
+            .unwrap_or_else(|e| panic!("{e}"));
+        engine
+            .ingest(
+                4,
+                ActivityEvent::Focus {
+                    bundle_id: "dev.zed.Zed".into(),
+                    title: Some("other.rs".into()),
+                    pid: Some(1),
+                    allowlisted: true,
+                },
+                None,
+            )
+            .unwrap_or_else(|e| panic!("{e}"));
+
+        let drained = engine.drain_closed();
+        assert!(
+            drained.len() >= 2,
+            "focus switches should close batches, got {}",
+            drained.len()
+        );
+        assert!(
+            engine.drain_closed().is_empty(),
+            "pending is the live closed-batch queue and must be empty after drain"
+        );
+        assert!(
+            !engine.closed_batches().is_empty(),
+            "test helper may keep close history that production does not retain"
+        );
+    }
+
+    #[test]
+    fn pause_and_leave_allowlist_clear_pending_closed_batches() {
+        let mut engine = ActivityEngine::new(ActivityConfig::default());
+        close_one_batch(&mut engine);
+        engine
+            .ingest(3, ActivityEvent::Pause(true), None)
+            .unwrap_or_else(|e| panic!("{e}"));
+        assert!(
+            engine.drain_closed().is_empty(),
+            "pause must clear pending closed batches"
+        );
+
+        let mut engine = ActivityEngine::new(ActivityConfig::default());
+        close_one_batch(&mut engine);
+        engine
+            .ingest(
+                3,
+                ActivityEvent::Focus {
+                    bundle_id: "com.apple.Safari".into(),
+                    title: Some("news".into()),
+                    pid: Some(9),
+                    allowlisted: false,
+                },
+                None,
+            )
+            .unwrap_or_else(|e| panic!("{e}"));
+        assert!(
+            engine.drain_closed().is_empty(),
+            "leaving the allowlist must clear pending closed batches"
+        );
+    }
 }
