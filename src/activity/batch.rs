@@ -26,6 +26,7 @@ pub enum BatchKind {
 #[derive(Debug, Clone)]
 pub struct ClosedBatch {
     pub timeline: String,
+    pub bundle_id: String,
     #[cfg_attr(not(test), allow(dead_code))]
     pub reason: CloseReason,
     pub kind: BatchKind,
@@ -127,6 +128,7 @@ impl OpenBatch {
         );
         ClosedBatch {
             timeline,
+            bundle_id: self.bundle_id,
             reason,
             kind,
             candidate,

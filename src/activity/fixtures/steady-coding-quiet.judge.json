@@ -1,0 +1,12 @@
+{
+  "name": "steady-coding-quiet",
+  "classify": {
+    "stopReason": "stop",
+    "answers": {
+      "activity": { "type": "choice", "choice": "writing_code", "confidence": 0.93 },
+      "stuck": { "type": "bool", "probability": 0.08 },
+      "likely_mistake": { "type": "bool", "probability": 0.06 },
+      "worth_speaking": { "type": "bool", "probability": 0.11 }
+    }
+  }
+}

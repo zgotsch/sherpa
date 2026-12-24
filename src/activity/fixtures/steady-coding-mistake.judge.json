@@ -1,0 +1,12 @@
+{
+  "name": "steady-coding-mistake",
+  "classify": {
+    "stopReason": "stop",
+    "answers": {
+      "activity": { "type": "choice", "choice": "writing_code", "confidence": 0.91 },
+      "stuck": { "type": "bool", "probability": 0.12 },
+      "likely_mistake": { "type": "bool", "probability": 0.86 },
+      "worth_speaking": { "type": "bool", "probability": 0.84 }
+    }
+  }
+}

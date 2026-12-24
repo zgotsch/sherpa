@@ -65,6 +65,24 @@ pub fn trim_conn(conn: &Connection, now_ms: i64, cfg: &ActivityConfig) -> Result
     Ok(())
 }
 
+/// Recent compact summaries for the sidecar judge. Never includes typed characters.
+pub fn recent_summaries(conn: &Connection, limit: usize) -> Result<Vec<String>, String> {
+    let mut stmt = conn
+        .prepare(
+            "SELECT summary FROM activity_buffer ORDER BY id DESC LIMIT ?1",
+        )
+        .map_err(|e| e.to_string())?;
+    let rows = stmt
+        .query_map(rusqlite::params![limit as i64], |row| row.get::<_, String>(0))
+        .map_err(|e| e.to_string())?;
+    let mut out = Vec::new();
+    for row in rows {
+        out.push(row.map_err(|e| e.to_string())?);
+    }
+    out.reverse();
+    Ok(out)
+}
+
 pub fn clear_conn(conn: &Connection) -> Result<(), String> {
     conn.execute("DELETE FROM activity_buffer", [])
         .map_err(|e| e.to_string())?;

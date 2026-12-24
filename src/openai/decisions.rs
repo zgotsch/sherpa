@@ -132,6 +132,7 @@ mod tests {
         use crate::cadence::Trigger;
         use crate::prefs::InterruptLevel;
         assert!(!InterruptLevel::AlsoWhenStuck.allows_trigger(Trigger::FocusEnteredAllowlist));
+        assert!(!InterruptLevel::AlsoWhenIErr.allows_trigger(Trigger::FocusEnteredAllowlist));
     }
 
     #[test]

@@ -37,7 +37,7 @@ cargo run -- --smoke-fake
 
 Expect:
 
-- `prefs::tests::interrupt_level_gates_cadence_triggers` PASS
+- `prefs::tests::interrupt_level_gates_cadence_triggers` PASS (focus/heartbeat never auto-speak)
 - `prefs::tests::state_db_path_policy_matches_store` PASS
 - `prefs::tests::defaults_include_six_editors_and_privacy_copy` PASS
 - `prefs::tests::appearance_maps_to_rune_color_scheme_and_dark_flag` PASS

@@ -1,0 +1,12 @@
+{
+  "name": "reading-quiet",
+  "classify": {
+    "stopReason": "stop",
+    "answers": {
+      "activity": { "type": "choice", "choice": "reading", "confidence": 0.91 },
+      "stuck": { "type": "bool", "probability": 0.07 },
+      "likely_mistake": { "type": "bool", "probability": 0.04 },
+      "worth_speaking": { "type": "bool", "probability": 0.09 }
+    }
+  }
+}

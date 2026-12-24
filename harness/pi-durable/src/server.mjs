@@ -21,6 +21,8 @@ import { CodemodeSandbox } from "@earendil-works/pi-codemode";
 import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
 
 import { DecideTurn, SherpaDecide } from "./coach-extension.mjs";
+import { JudgeActivity, SherpaJudge } from "./judge-extension.mjs";
+import { createHandleJudge } from "./judge_turn.mjs";
 import { createRequestHandler } from "./http_routes.mjs";
 import { createHandleTurn } from "./turn.mjs";
 
@@ -47,6 +49,7 @@ registry.install(
   }),
 );
 registry.install(SherpaDecide);
+registry.install(SherpaJudge);
 
 const storage = await openNodeSqliteStorage(SQLITE);
 const harness = await Harness.open(
@@ -67,7 +70,11 @@ const root = await harness.root(context, {
   agent: {
     model: { provider: "openai", modelId: "gpt-4.1-mini" },
     // pi-durable `configure` maps extension lists via `.name` (string[] → undefined → Chord crash).
-    extensions: [{ name: "codemode" }, { name: "sherpa-decide" }],
+    extensions: [
+      { name: "codemode" },
+      { name: "sherpa-decide" },
+      { name: "sherpa-judge" },
+    ],
   },
 });
 
@@ -99,7 +106,29 @@ const handleTurn = createHandleTurn({
   },
 });
 
-const server = http.createServer(createRequestHandler({ handleTurn }));
+const handleJudge = createHandleJudge({
+  async executeJudge(input) {
+    const taskId = await root.commit(
+      (tx) =>
+        tx.createTask(JudgeActivity, input, {
+          ownership: { kind: "conversation" },
+        }),
+      context,
+    );
+    const settled = await harness.waitForTask(taskId, context);
+    const outcome = settled.state.outcome;
+    if (!outcome || outcome.status !== "completed") {
+      throw new Error(
+        `judge-activity ${outcome?.status || "unknown"}: ${
+          outcome?.error?.message || outcome?.reason || "no result"
+        }`,
+      );
+    }
+    return outcome.result;
+  },
+});
+
+const server = http.createServer(createRequestHandler({ handleTurn, handleJudge }));
 
 server.listen(PORT, HOST, () => {
   console.log(`sherpa-pi-durable listening on http://${HOST}:${PORT}`);

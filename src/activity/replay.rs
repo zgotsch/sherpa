@@ -5,9 +5,12 @@ use serde::Deserialize;
 
 use super::buffer;
 use super::config::ActivityConfig;
-use super::engine::{ActivityEngine, stub_judge};
+use super::engine::ActivityEngine;
 use super::event::{ActivityEvent, AxHint, HidKind, HidSample};
+use super::judge::{self, ActivityJudge};
 use super::presence::Presence;
+use super::speak::ladder_allows_speak;
+use crate::prefs::InterruptLevel;
 
 #[derive(Debug, Deserialize)]
 pub struct ReplayFixture {
@@ -62,6 +65,16 @@ pub struct ReplayResult {
     pub summaries: Vec<String>,
 }
 
+/// Replay eval driven by a recorded classify payload. Never calls a live API.
+#[derive(Debug)]
+pub struct EvalResult {
+    pub presence: Presence,
+    pub model_calls: usize,
+    pub screenshots: usize,
+    pub speaks: usize,
+    pub last_judge: Option<ActivityJudge>,
+}
+
 pub fn parse_fixture(raw: &str) -> Result<ReplayFixture, String> {
     serde_json::from_str(raw).map_err(|e| e.to_string())
 }
@@ -90,12 +103,7 @@ pub fn run_fixture(raw: &str, conn: &Connection) -> Result<ReplayResult, String>
     }
     let presence = engine.presence();
     let candidate = engine.closed_batches().iter().any(|b| b.candidate);
-    // Quiet traces must not produce a speak-up candidate. PR1 stub never speaks.
-    let judged_speak = engine
-        .closed_batches()
-        .iter()
-        .any(|b| stub_judge(b, presence).speak);
-    let quiet = !candidate && !judged_speak;
+    let quiet = !candidate;
     let rows = buffer::load_conn(conn)?;
     Ok(ReplayResult {
         name: fixture.name,
@@ -104,6 +112,74 @@ pub fn run_fixture(raw: &str, conn: &Connection) -> Result<ReplayResult, String>
         quiet,
         closed: engine.closed_batches().len(),
         summaries: rows.into_iter().map(|r| r.summary).collect(),
+    })
+}
+
+/// Judge closed batches with a recorded model response. Screenshot only when judged.
+pub fn run_eval(
+    raw: &str,
+    recorded: &str,
+    interrupt: InterruptLevel,
+    conn: &Connection,
+) -> Result<EvalResult, String> {
+    let fixture = parse_fixture(raw)?;
+    let recorded_judge = judge::parse_recorded(recorded)?;
+    let mut cfg = ActivityConfig::default();
+    if let Some(s) = fixture.stall_secs {
+        cfg.stall = std::time::Duration::from_secs(s);
+    }
+    if let Some(s) = fixture.afk_secs {
+        cfg.afk = std::time::Duration::from_secs(s);
+    }
+    buffer::ensure_schema(conn)?;
+    buffer::clear_conn(conn)?;
+    let mut engine = ActivityEngine::new(cfg.clone());
+    let mut model_calls = 0usize;
+    let mut screenshots = 0usize;
+    let mut speaks = 0usize;
+    let mut last_judge = None;
+    for ev in &fixture.events {
+        if ev.secure == Some(true) {
+            engine.set_secure_input(true);
+        }
+        let event = decode_event(ev)?;
+        engine.ingest(ev.t_ms, event, Some(conn))?;
+        if ev.secure == Some(true) {
+            engine.set_secure_input(false);
+        }
+        let secure_input = engine.secure_input();
+        let focused_bundle = engine.focused_bundle().map(str::to_string);
+        let plan = crate::activity::plan_auto_judge(
+            &mut engine,
+            interrupt,
+            ev.t_ms,
+            &crate::activity::AutoJudgeEnv {
+                paused: false,
+                secure_input,
+                blocked: false,
+                focused_bundle,
+            },
+        );
+        if let Some(batch) = plan.batch
+            && plan.capture
+        {
+            // Screenshot only when a batch is judged.
+            screenshots += 1;
+            model_calls += 1;
+            engine.note_model_call(ev.t_ms);
+            last_judge = Some(recorded_judge.clone());
+            if ladder_allows_speak(interrupt, &recorded_judge) {
+                speaks += 1;
+                engine.note_stuck_comment(ev.t_ms, &batch);
+            }
+        }
+    }
+    Ok(EvalResult {
+        presence: engine.presence(),
+        model_calls,
+        screenshots,
+        speaks,
+        last_judge,
     })
 }
 

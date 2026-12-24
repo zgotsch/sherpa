@@ -1,0 +1,12 @@
+{
+  "name": "stuck-error-presence",
+  "classify": {
+    "stopReason": "stop",
+    "answers": {
+      "activity": { "type": "choice", "choice": "debugging", "confidence": 0.88 },
+      "stuck": { "type": "bool", "probability": 0.9 },
+      "likely_mistake": { "type": "bool", "probability": 0.81 },
+      "worth_speaking": { "type": "bool", "probability": 0.87 }
+    }
+  }
+}

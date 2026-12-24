@@ -1,4 +1,4 @@
-//! Cooldown / dedupe hooks for judged batches. Speak-up ladder wiring is PR2.
+//! Cooldown / dedupe for judged batches and stuck comments.
 
 use super::batch::{BatchKind, ClosedBatch};
 use super::config::ActivityConfig;
@@ -20,6 +20,23 @@ impl CooldownGate {
                 kind,
                 BatchKind::SteadyTyping | BatchKind::Reading | BatchKind::Idle
             )
+    }
+
+    /// Quiet gate before a screenshot + judge. Also when I make a mistake still
+    /// judges steady typing so a likely edit mistake can be seen; reading, idle,
+    /// and AFK stay quiet.
+    pub fn quiet_for_judge(
+        interrupt: crate::prefs::InterruptLevel,
+        kind: BatchKind,
+        presence: Presence,
+    ) -> bool {
+        if matches!(interrupt, crate::prefs::InterruptLevel::AlsoWhenIErr)
+            && matches!(kind, BatchKind::SteadyTyping)
+            && !matches!(presence, Presence::Afk)
+        {
+            return false;
+        }
+        Self::quiet_presence(kind, presence)
     }
 
     pub fn may_call_model(&self, now_ms: u64, cfg: &ActivityConfig) -> bool {
@@ -44,6 +61,7 @@ impl CooldownGate {
         )
     }
 
+    #[cfg(test)]
     pub fn allow_candidate(
         &self,
         now_ms: u64,
@@ -54,12 +72,34 @@ impl CooldownGate {
         if !batch.candidate {
             return false;
         }
-        if Self::quiet_presence(batch.kind, presence) {
+        self.allow_judge(
+            now_ms,
+            cfg,
+            batch,
+            presence,
+            crate::prefs::InterruptLevel::AlsoWhenStuck,
+        )
+    }
+
+    /// Cooldown / dedupe gate used before a screenshot + model judge.
+    pub fn allow_judge(
+        &self,
+        now_ms: u64,
+        cfg: &ActivityConfig,
+        batch: &ClosedBatch,
+        presence: Presence,
+        interrupt: crate::prefs::InterruptLevel,
+    ) -> bool {
+        if Self::quiet_for_judge(interrupt, batch.kind, presence) {
             return false;
         }
         self.may_call_model(now_ms, cfg)
             && self.may_stuck_comment(now_ms, cfg)
             && self.dedupe_allows(batch)
+    }
+
+    pub fn note_model_call(&mut self, now_ms: u64) {
+        self.last_model_ms = Some(now_ms);
     }
 
     pub fn note_stuck_comment(&mut self, now_ms: u64, batch: &ClosedBatch) {
