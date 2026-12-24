@@ -31,18 +31,15 @@ impl AutoJudgePlan {
 }
 
 /// Drain pending batches and pick the newest eligible one for the focused app.
-/// Blocked and paused turns discard pending work. Secure input never captures.
+/// Blocked, paused, and secure-input turns discard pending work. Secure input never captures.
 pub fn plan_auto_judge(
     engine: &mut ActivityEngine,
     interrupt: InterruptLevel,
     now_ms: u64,
     env: &AutoJudgeEnv,
 ) -> AutoJudgePlan {
-    if env.paused || env.blocked {
+    if env.paused || env.blocked || env.secure_input {
         engine.discard_pending();
-        return AutoJudgePlan::skip();
-    }
-    if env.secure_input {
         return AutoJudgePlan::skip();
     }
     let closed = engine.drain_closed();
@@ -347,6 +344,40 @@ mod tests {
         assert!(!may_auto_capture_or_send(false, true));
         assert!(!may_auto_capture_or_send(true, false));
         assert!(may_auto_capture_or_send(false, false));
+    }
+
+    #[test]
+    fn secure_input_discards_pending_so_later_plan_does_not_judge() {
+        let mut engine = fresh_engine();
+        let stall_at = close_thrash_batch(&mut engine, ZED, 0);
+        let skipped = plan_auto_judge(
+            &mut engine,
+            InterruptLevel::AlsoWhenStuck,
+            stall_at,
+            &AutoJudgeEnv {
+                paused: false,
+                secure_input: true,
+                blocked: false,
+                focused_bundle: Some(ZED.into()),
+            },
+        );
+        assert!(skipped.batch.is_none());
+        assert!(!skipped.capture);
+
+        let after = plan_auto_judge(
+            &mut engine,
+            InterruptLevel::AlsoWhenStuck,
+            stall_at + 1,
+            &env(ZED),
+        );
+        assert!(
+            after.batch.is_none(),
+            "pending batches must be discarded while secure input is on, not judged later"
+        );
+        assert!(
+            !after.capture,
+            "secure-input skip must not capture a later screenshot for the stale batch"
+        );
     }
 
     #[test]
