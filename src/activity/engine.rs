@@ -73,6 +73,18 @@ impl ActivityEngine {
         std::mem::take(&mut self.pending)
     }
 
+    pub fn discard_pending(&mut self) {
+        self.pending.clear();
+    }
+
+    pub fn focused_bundle(&self) -> Option<&str> {
+        self.bundle_id.as_deref()
+    }
+
+    pub fn secure_input(&self) -> bool {
+        self.secure_input
+    }
+
     pub fn cooldown(&self) -> &CooldownGate {
         &self.cooldown
     }
@@ -322,4 +334,3 @@ pub fn title_looks_like_error(title: &str) -> bool {
     ];
     NEEDLES.iter().any(|n| t.contains(n))
 }
-

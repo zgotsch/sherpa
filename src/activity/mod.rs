@@ -4,6 +4,7 @@
 //! presence vs AFK, fold mechanical batches, and keep a bounded SQLite buffer.
 //! Closed batches are judged by the sidecar; speak-up follows the interrupt ladder.
 
+mod auto_judge;
 mod batch;
 pub(crate) mod buffer;
 mod config;
@@ -21,11 +22,15 @@ pub(crate) mod wake;
 #[cfg(target_os = "macos")]
 pub(crate) mod macos;
 
+pub use auto_judge::{
+    AutoJudgeEnv, AutoMissingKeyNotice, auto_missing_key_opens_settings, may_apply_judge_result,
+    may_auto_capture_or_send, plan_auto_judge, screenshot_matches_batch,
+};
 pub use config::ActivityConfig;
 pub use engine::ActivityEngine;
 pub use event::ActivityEvent;
 pub use judge::ActivityJudge;
-pub use speak::{ladder_allows_speak, should_judge_batch, speak_situation_for_tag};
+pub use speak::{ladder_allows_speak, speak_situation_for_tag};
 pub use wake::{drain_live, notify_control, wait as wait_wake};
 
 #[cfg(test)]
@@ -37,17 +42,17 @@ pub use cooldown::CooldownGate;
 #[cfg(test)]
 pub use event::{HidSample, Wake};
 #[cfg(test)]
+pub use judge::{
+    AFK_JUDGE, READING_JUDGE, STEADY_CODING_JUDGE, STEADY_CODING_MISTAKE_JUDGE, STUCK_ERROR_JUDGE,
+    THRASHING_JUDGE,
+};
+#[cfg(test)]
 pub use presence::Presence;
 #[cfg(test)]
 pub use privacy::summary_has_typed_chars;
 #[cfg(test)]
 pub use replay::{
     AFK, READING, STEADY_CODING, STUCK_ERROR, THRASHING, presence_label, run_eval, run_fixture,
-};
-#[cfg(test)]
-pub use judge::{
-    AFK_JUDGE, READING_JUDGE, STEADY_CODING_JUDGE, STEADY_CODING_MISTAKE_JUDGE, STUCK_ERROR_JUDGE,
-    THRASHING_JUDGE,
 };
 
 /// Install live HID-adjacent observers. No-op in tests / `SHERPA_TEST_MODE`.
@@ -415,6 +420,7 @@ mod tests {
         let mut gate = CooldownGate::default();
         let batch = ClosedBatch {
             timeline: "app=dev.zed.Zed del×8 close=Stall".into(),
+            bundle_id: "dev.zed.Zed".into(),
             reason: CloseReason::Stall,
             kind: BatchKind::Thrash,
             candidate: true,

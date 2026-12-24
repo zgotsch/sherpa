@@ -9,7 +9,7 @@ use super::engine::ActivityEngine;
 use super::event::{ActivityEvent, AxHint, HidKind, HidSample};
 use super::judge::{self, ActivityJudge};
 use super::presence::Presence;
-use super::speak::{ladder_allows_speak, should_judge_batch};
+use super::speak::ladder_allows_speak;
 use crate::prefs::InterruptLevel;
 
 #[derive(Debug, Deserialize)]
@@ -147,18 +147,22 @@ pub fn run_eval(
         if ev.secure == Some(true) {
             engine.set_secure_input(false);
         }
-        let presence = engine.presence();
-        for batch in engine.drain_closed() {
-            if !should_judge_batch(
-                interrupt,
-                &batch,
-                presence,
-                engine.cooldown(),
-                ev.t_ms,
-                engine.cfg(),
-            ) {
-                continue;
-            }
+        let secure_input = engine.secure_input();
+        let focused_bundle = engine.focused_bundle().map(str::to_string);
+        let plan = crate::activity::plan_auto_judge(
+            &mut engine,
+            interrupt,
+            ev.t_ms,
+            &crate::activity::AutoJudgeEnv {
+                paused: false,
+                secure_input,
+                blocked: false,
+                focused_bundle,
+            },
+        );
+        if let Some(batch) = plan.batch
+            && plan.capture
+        {
             // Screenshot only when a batch is judged.
             screenshots += 1;
             model_calls += 1;

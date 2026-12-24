@@ -272,6 +272,7 @@ fn run_loop(
         crate::activity::ActivityEngine::new(crate::activity::ActivityConfig::default());
     let mut pause_cleared = false;
     let mut first_turn = true;
+    let mut missing_key_notice = crate::activity::AutoMissingKeyNotice::default();
 
     loop {
         if !first_turn {
@@ -445,9 +446,11 @@ fn run_loop(
                 }
             }
             cooldown_until = Some(now + PERMISSION_BACKOFF);
+            engine.discard_pending();
             continue;
         }
         permission_notice_key.clear();
+        missing_key_notice.note_key_present(secrets::resolve_api_key().is_some());
 
         set_status(
             &handle,
@@ -472,6 +475,7 @@ fn run_loop(
         // Ask Sherpa / force-speak bypasses the rate-limit wait (still needs allowlisted focus).
         let force_speak = flags.take_force_speak();
         if cooldown_blocks_poll(force_speak, cooldown_until, now) {
+            engine.discard_pending();
             continue;
         }
 
@@ -487,7 +491,6 @@ fn run_loop(
                 &handle,
                 &flags,
                 &attention,
-                &settings,
                 &mut engine,
                 interrupt,
                 &allowed,
@@ -496,6 +499,7 @@ fn run_loop(
                 now_ms,
                 &mut last_status_key,
                 &mut cooldown_until,
+                &mut missing_key_notice,
             );
             continue;
         }
@@ -759,7 +763,6 @@ fn judge_closed_batches(
     handle: &AppHandle<State>,
     flags: &Arc<ControlFlags>,
     attention: &AttentionOverlay,
-    settings: &SettingsBridge,
     engine: &mut crate::activity::ActivityEngine,
     interrupt: crate::prefs::InterruptLevel,
     allowed: &crate::capture::AllowedApp,
@@ -768,33 +771,40 @@ fn judge_closed_batches(
     now_ms: u64,
     last_status_key: &mut String,
     cooldown_until: &mut Option<Instant>,
+    missing_key_notice: &mut crate::activity::AutoMissingKeyNotice,
 ) {
-    let closed = engine.drain_closed();
-    if closed.is_empty() {
-        return;
-    }
-    let presence = engine.presence();
-    let Some(batch) = closed.into_iter().find(|batch| {
-        crate::activity::should_judge_batch(
-            interrupt,
-            batch,
-            presence,
-            engine.cooldown(),
-            now_ms,
-            engine.cfg(),
-        )
-    }) else {
+    let secure_input = crate::activity::secure_input_enabled() || engine.secure_input();
+    let focused_bundle = engine.focused_bundle().map(str::to_string);
+    let plan = crate::activity::plan_auto_judge(
+        engine,
+        interrupt,
+        now_ms,
+        &crate::activity::AutoJudgeEnv {
+            paused: flags.paused(),
+            secure_input,
+            blocked: false,
+            focused_bundle,
+        },
+    );
+    let Some(batch) = plan.batch else {
         return;
     };
+    if !plan.capture {
+        return;
+    }
 
-    let Some(api_key) = secrets::resolve_api_key() else {
+    let api_key = secrets::resolve_api_key();
+    missing_key_notice.note_key_present(api_key.is_some());
+    let Some(api_key) = api_key else {
         eprintln!("sherpa: judged batch ready but no API key (Keychain or .env)");
-        settings.open();
-        handle.update(|s, _| {
-            s.api_key_source = secrets::api_key_source();
-            s.api_key_present = s.api_key_source.is_some();
-            s.set_notice(crate::ui::ASK_MISSING_KEY);
-        });
+        debug_assert!(!crate::activity::auto_missing_key_opens_settings());
+        if missing_key_notice.take_notice() {
+            handle.update(|s, _| {
+                s.api_key_source = secrets::api_key_source();
+                s.api_key_present = s.api_key_source.is_some();
+                s.set_notice(crate::ui::ASK_MISSING_KEY);
+            });
+        }
         return;
     };
 
@@ -808,7 +818,11 @@ fn judge_closed_batches(
     let backend = PlatformCaptureBackend::with_halt_flags(flags.paused());
     let flags_for_gate = Arc::clone(flags);
     let is_paused = move || flags_for_gate.paused();
-    if !may_run_outbound_turn(is_paused(), true) {
+    engine.set_secure_input(crate::activity::secure_input_enabled());
+    let secure_now = engine.secure_input();
+    if !may_run_outbound_turn(is_paused(), true)
+        || !crate::activity::may_auto_capture_or_send(is_paused(), secure_now)
+    {
         return;
     }
     let frame = match backend.capture_allowlisted_frontmost() {
@@ -823,7 +837,20 @@ fn judge_closed_batches(
             return;
         }
     };
-    if !may_run_outbound_turn(is_paused(), true) {
+    if !crate::activity::screenshot_matches_batch(&frame.app.bundle_id, &batch.bundle_id) {
+        set_status(
+            handle,
+            last_status_key,
+            PrivacyStatus::Watching,
+            Some(allowed.display_name.as_str()),
+        );
+        return;
+    }
+    engine.set_secure_input(crate::activity::secure_input_enabled());
+    let secure_now = engine.secure_input();
+    if !may_run_outbound_turn(is_paused(), true)
+        || !crate::activity::may_auto_capture_or_send(is_paused(), secure_now)
+    {
         return;
     }
 
@@ -846,6 +873,7 @@ fn judge_closed_batches(
     } else {
         Some(your_place.as_str())
     };
+    let presence = engine.presence();
     match brain.judge_activity(&crate::harness::JudgeRequest {
         image_data_url: &image,
         batch_timeline: &batch.timeline,
@@ -856,12 +884,23 @@ fn judge_closed_batches(
         your_place: place,
     }) {
         Ok((judged, reply)) => {
+            let focused_after = backend
+                .frontmost_app()
+                .ok()
+                .flatten()
+                .map(|front| front.bundle_id);
+            if !crate::activity::may_apply_judge_result(
+                flags.paused(),
+                focused_after.as_deref(),
+                &batch.bundle_id,
+            ) {
+                engine.note_model_call(now_ms);
+                return;
+            }
             engine.note_model_call(now_ms);
-            let speak = interrupt.allows_judged_speak(
-                judged.stuck,
-                judged.likely_mistake,
-                judged.speak,
-            ) && crate::activity::ladder_allows_speak(interrupt, &judged);
+            let speak =
+                interrupt.allows_judged_speak(judged.stuck, judged.likely_mistake, judged.speak)
+                    && crate::activity::ladder_allows_speak(interrupt, &judged);
             if speak {
                 engine.note_stuck_comment(now_ms, &batch);
                 if let Some(reply) = reply.as_ref()
@@ -930,6 +969,19 @@ fn judge_closed_batches(
             }
         }
         Err(err) => {
+            let focused_after = backend
+                .frontmost_app()
+                .ok()
+                .flatten()
+                .map(|front| front.bundle_id);
+            if !crate::activity::may_apply_judge_result(
+                flags.paused(),
+                focused_after.as_deref(),
+                &batch.bundle_id,
+            ) {
+                *cooldown_until = Some(now + TRANSIENT_ERROR_BACKOFF);
+                return;
+            }
             eprintln!("sherpa: activity judge failed: {err}");
             handle.update(|s, _| {
                 s.privacy = PrivacyStatus::Watching;

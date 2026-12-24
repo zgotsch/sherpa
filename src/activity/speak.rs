@@ -82,6 +82,7 @@ mod tests {
     fn batch(kind: BatchKind, candidate: bool) -> ClosedBatch {
         ClosedBatch {
             timeline: "app=dev.zed.Zed del×8 close=Stall".into(),
+            bundle_id: "dev.zed.Zed".into(),
             reason: CloseReason::Stall,
             kind,
             candidate,
@@ -197,6 +198,7 @@ mod tests {
         let gate = CooldownGate::default();
         let typing = ClosedBatch {
             timeline: "app=dev.zed.Zed title=main.rs key×12 close=Stall".into(),
+            bundle_id: "dev.zed.Zed".into(),
             reason: CloseReason::Stall,
             kind: BatchKind::SteadyTyping,
             candidate: false,
