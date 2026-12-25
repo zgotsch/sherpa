@@ -92,7 +92,8 @@
       "settings-apps",
       "settings-access",
       "settings-access-ax-off",
-      "settings-access-mismatch"
+      "settings-access-mismatch",
+      "portrait-debug"
     ],
     "advisory_surfaces": [
       "portrait-paused",
@@ -172,6 +173,10 @@
       "portrait-capture": [
         372,
         375
+      ],
+      "portrait-debug": [
+        372,
+        516
       ]
     },
     "color_roles": {

@@ -26,6 +26,9 @@ pub struct ActivityEngine {
     pending: Vec<ClosedBatch>,
     cooldown: CooldownGate,
     now_ms: u64,
+    incoming_events: u64,
+    /// Last Focus identity counted. Identical polls do not raise `incoming_events`.
+    last_counted_focus: Option<(String, Option<String>, Option<i32>, bool)>,
 }
 
 impl ActivityEngine {
@@ -45,6 +48,8 @@ impl ActivityEngine {
             pending: Vec::new(),
             cooldown: CooldownGate::default(),
             now_ms: 0,
+            incoming_events: 0,
+            last_counted_focus: None,
         }
     }
 
@@ -88,6 +93,44 @@ impl ActivityEngine {
         self.secure_input
     }
 
+    pub fn paused(&self) -> bool {
+        self.paused
+    }
+
+    pub fn incoming_events(&self) -> u64 {
+        self.incoming_events
+    }
+
+    /// HID/AX always count. Focus counts only when bundle, title, pid, or allowlist changes.
+    /// Repeated decide-loop polls of the same focused app must not look like live observers.
+    fn note_incoming(&mut self, event: &ActivityEvent) {
+        match event {
+            ActivityEvent::Hid(_) | ActivityEvent::Ax(_) => {
+                self.incoming_events = self.incoming_events.saturating_add(1);
+            }
+            ActivityEvent::Focus {
+                bundle_id,
+                title,
+                pid,
+                allowlisted,
+            } => {
+                let key = (bundle_id.clone(), title.clone(), *pid, *allowlisted);
+                if self.last_counted_focus.as_ref() != Some(&key) {
+                    self.incoming_events = self.incoming_events.saturating_add(1);
+                    self.last_counted_focus = Some(key);
+                }
+            }
+            ActivityEvent::Pause(_) | ActivityEvent::Tick => {}
+        }
+    }
+
+    pub fn open_batch_events(&self) -> usize {
+        self.open
+            .as_ref()
+            .map(|batch| batch.event_count())
+            .unwrap_or(0)
+    }
+
     pub fn cooldown(&self) -> &CooldownGate {
         &self.cooldown
     }
@@ -112,6 +155,7 @@ impl ActivityEngine {
         conn: Option<&Connection>,
     ) -> Result<(), String> {
         self.now_ms = now_ms;
+        self.note_incoming(&event);
         match event {
             ActivityEvent::Pause(true) => {
                 self.paused = true;

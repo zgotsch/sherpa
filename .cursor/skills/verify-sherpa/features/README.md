@@ -43,4 +43,5 @@ Each feature file starts with an H1 and one paragraph of user-visible behavior, 
 - [Screen Recording permission](./screen-recording-permission.md) — TCC CLI + classifier
 - [Packaging and CLI](./packaging-and-cli.md) — signing stability, smoke-fake, mise tasks
 - [Live-app E2E](./live-e2e.md) — real Sherpa binary, testing editor, TCC reporting
+- [Debug mode](./debug-mode.md) — opt-in live pipeline strip
 - [Speak](./speak.md) — hold until TTS replacement (minimal CI only)

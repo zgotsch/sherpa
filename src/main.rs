@@ -8,6 +8,7 @@ mod attention;
 mod cadence;
 mod capture;
 mod coach;
+mod debug;
 mod e2e_control;
 mod hid_tap;
 mod edit_splice;
@@ -204,13 +205,16 @@ fn placeholder_state() -> State {
         api_key_present: false,
         api_key_source: None,
         last_frontmost: None,
-            last_editor_pid: None,
+        last_editor_pid: None,
         ix: interactions::InteractionState::default(),
         attention: None,
         window: Arc::new(Mutex::new(None)),
         flags: Arc::new(ControlFlags::default()),
         tray: StatusTray::new(),
         settings: SettingsBridge::new(),
+        debug: debug::DebugSnapshot::default(),
+        debug_expanded: true,
+        debug_preview: false,
     }
 }
 
@@ -276,6 +280,7 @@ fn main() {
             ("missing-key", ui::scene_missing_key),
             ("network", ui::scene_network),
             ("capture", ui::scene_capture),
+            ("debug", ui::scene_debug),
         ],
         fonts: theme::FONTS,
         families: theme::FAMILIES,
@@ -321,6 +326,9 @@ fn main() {
             tray: tray_for_init,
             // Replaced after settings::attach binds the real bridge into state.
             settings: SettingsBridge::new(),
+            debug: debug::DebugSnapshot::default(),
+            debug_expanded: true,
+            debug_preview: false,
         }
     })
     // Right ⌥ press/release reaches on_key for hold-to-talk.

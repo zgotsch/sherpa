@@ -189,6 +189,8 @@ fn status_json() -> String {
             .into_iter()
             .map(|a| a.bundle_id)
             .collect::<Vec<_>>(),
+        "debug_enabled": crate::debug::enabled(),
+        "debug": crate::debug::live_snapshot().to_json(),
     })
     .to_string()
 }

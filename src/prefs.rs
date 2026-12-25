@@ -202,6 +202,9 @@ pub struct Prefs {
     pub push_to_talk_key: String,
     /// Dark / Light / System — drives portrait + Settings chrome.
     pub appearance: Appearance,
+    /// Opt-in live pipeline strip. Off unless Settings or `SHERPA_DEBUG`.
+    #[serde(default)]
+    pub debug_mode: bool,
 }
 
 impl Default for Prefs {
@@ -215,6 +218,7 @@ impl Default for Prefs {
             input_modality: InputModality::VoiceAndTyping,
             push_to_talk_key: "Right Option".into(),
             appearance: Appearance::System,
+            debug_mode: false,
         }
     }
 }
@@ -258,6 +262,10 @@ pub fn appearance() -> Appearance {
     current().appearance
 }
 
+pub fn debug_mode() -> bool {
+    current().debug_mode
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -273,6 +281,7 @@ mod tests {
         assert_eq!(prefs.coach_mode, CoachMode::ExplainAsWeGo);
         assert_eq!(prefs.interrupt_level, InterruptLevel::OnlyWhenAsked);
         assert_eq!(prefs.appearance, Appearance::System);
+        assert!(!prefs.debug_mode);
     }
 
     #[test]

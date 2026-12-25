@@ -77,6 +77,8 @@ Every element in `index.tsx` carries a `data-story` attribute naming the story n
 | Input · Voice + typing / Typing only | 3 | Settings | Build's `InputModality` |
 | Input · Hold to talk `Right ⌥` | 3 | Settings | Labeled "On-device. Stays on this Mac." (PR3 voice) |
 | Window · Always on top, four corners | — | Settings | Comfort, no core story (build has both) |
+| General · Debug toggle (off) | — | Settings | Opt-in live pipeline strip. Neutral chrome. |
+| Portrait debug strip | — | On demand | Collapsible; focused app, interrupt, events, window, gate, last judge. Hidden unless Debug is on. |
 
 ## Icons (each earns its place)
 - **Pause** (two bars) — the Pause control and the Paused status, same glyph.

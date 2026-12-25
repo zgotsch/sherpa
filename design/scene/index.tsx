@@ -40,7 +40,7 @@ function Mark({ k }: { k: string }) {
   )
 }
 
-type Mode = 'default' | 'edit' | 'applied' | 'listening' | 'show' | 'paused' | 'missing-key' | 'network' | 'capture' | 'expanded'
+type Mode = 'default' | 'edit' | 'applied' | 'listening' | 'show' | 'paused' | 'missing-key' | 'network' | 'capture' | 'expanded' | 'debug'
 function Portrait({ mode = 'default' }: { mode?: Mode }) {
   const earlier = R2_HISTORY.slice(0, -1)
   const expanded = mode === 'expanded'
@@ -78,7 +78,7 @@ function Portrait({ mode = 'default' }: { mode?: Mode }) {
           ))}
           {(mode === 'edit' || mode === 'applied') && <div className="p-row" data-who="you"><span className="p-who">You</span><span className="p-etext">Can you fix that?</span></div>}
           {notice && <p className="p-notice" data-story="1">{notice}</p>}
-          {(mode === 'default' || mode === 'expanded' || mode === 'edit' || mode === 'applied' || mode === 'listening' || mode === 'show' || mode === 'paused') && (
+          {(mode === 'default' || mode === 'expanded' || mode === 'edit' || mode === 'applied' || mode === 'listening' || mode === 'show' || mode === 'paused' || mode === 'debug') && (
           <div className="p-open" data-story={mode === 'edit' || mode === 'applied' ? '9' : '4,5'}>
             {mode === 'edit' ? (
               <>
@@ -119,6 +119,17 @@ function Portrait({ mode = 'default' }: { mode?: Mode }) {
           </div>
           )}
         </div>
+        {mode === 'debug' && (
+          <div className="p-debug" data-story="debug">
+            <button className="p-debug-h" aria-label="Hide debug"><span className="p-chev">{ic(ChevronDown, 12)}</span>Debug</button>
+            <div className="p-debug-row"><span>Focused</span><span>Zed · watched</span></div>
+            <div className="p-debug-row"><span>Interrupt</span><span>Also when I seem stuck</span></div>
+            <div className="p-debug-row"><span>Events</span><span>24 in · batch 8</span></div>
+            <div className="p-debug-row"><span>Window</span><span>stall</span></div>
+            <div className="p-debug-row"><span>Gate</span><span>none</span></div>
+            <div className="p-debug-row"><span>Judge</span><span>stayed quiet · reading · 14:02:11</span></div>
+          </div>
+        )}
         {mode === 'listening' ? (
           <div className="p-composer p-listening" data-story="3">
             <span className="p-heard">a custom comparison</span>
@@ -241,6 +252,7 @@ const General = () => (
     <Row label="Always on top" story="2"><Toggle on /></Row>
     <Row label="Position" story="2"><span className="g-pos">{['Bottom right', 'Bottom left', 'Top right', 'Top left'].map((x, i) => <span key={x} data-on={i === 0 || undefined}>{x}</span>)}</span></Row>
     <Row label="Appearance" story="2"><Seg items={['Dark', 'Light', 'System']} on={2} /></Row>
+    <Row label="Debug" story="2"><Toggle on={false} /></Row>
   </Pane>
 )
 
@@ -259,6 +271,7 @@ export default function R3() {
       <section id="portrait-missing-key" data-still="portrait-missing-key"><Stage {...mk('dark')} width={420} height={430}>{() => <Portrait mode="missing-key" />}</Stage></section>
       <section id="portrait-network" data-still="portrait-network"><Stage {...mk('dark')} width={420} height={430}>{() => <Portrait mode="network" />}</Stage></section>
       <section id="portrait-capture" data-still="portrait-capture"><Stage {...mk('dark')} width={420} height={430}>{() => <Portrait mode="capture" />}</Stage></section>
+      <section id="portrait-debug" data-still="portrait-debug"><Stage {...mk('dark')} width={420} height={560}>{() => <Portrait mode="debug" />}</Stage></section>
       <section id="ring" data-still="ring"><Stage {...mk('dark')} width={900} height={376}>{() => <Ring />}</Stage></section>
       <section id="status" data-still="status"><Stage {...mk('dark')} width={520} height={380}>{() => <Status />}</Stage></section>
       <section id="settings" data-still="settings"><Stage {...mk('dark')} width={720} height={630}>{() => <Replies />}</Stage></section>

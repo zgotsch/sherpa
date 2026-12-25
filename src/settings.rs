@@ -421,7 +421,12 @@ fn segmented(dark: bool, children: impl IntoIterator<Item = El>) -> El {
 }
 
 /// Mock Stageshow `<Toggle />` — track + thumb, not a labelled chip.
-fn switch_toggle(on: bool, dark: bool, on_press: impl Fn(&mut SettingsState) + 'static) -> El {
+fn switch_toggle(
+    label: &'static str,
+    on: bool,
+    dark: bool,
+    on_press: impl Fn(&mut SettingsState) + 'static,
+) -> El {
     let t = theme::get(dark);
     let track = if on { t.t1 } else { t.hair2 };
     let thumb_x = if on { 18.0 } else { 2.0 };
@@ -430,7 +435,7 @@ fn switch_toggle(on: bool, dark: bool, on_press: impl Fn(&mut SettingsState) + '
         .radius(999.0)
         .fill(track)
         .role("switch")
-        .label("Always on top")
+        .label(label)
         .checked(on)
         .focusable(true)
         .on_press(on_press)
@@ -1212,7 +1217,7 @@ fn general_pane(s: &SettingsState, dark: bool) -> El {
             "Always on top",
             None,
             dark,
-            switch_toggle(always_on_top, dark, |s| {
+            switch_toggle("Always on top", always_on_top, dark, |s| {
                 s.prefs.always_on_top = !s.prefs.always_on_top;
                 persist(s);
                 apply_window_prefs(s);
@@ -1238,6 +1243,19 @@ fn general_pane(s: &SettingsState, dark: bool) -> El {
                     appearance_chip(Appearance::System, appearance.selected, dark),
                 ],
             ),
+            true,
+        ))
+        .child(settings_row(
+            "Debug",
+            None,
+            dark,
+            switch_toggle("Debug", s.prefs.debug_mode, dark, |s| {
+                s.prefs.debug_mode = !s.prefs.debug_mode;
+                persist(s);
+                if let Some(portrait) = &s.portrait {
+                    portrait.update(|_, _| {});
+                }
+            }),
             true,
         ))
 }

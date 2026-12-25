@@ -264,6 +264,7 @@ export SHERPA_PI_DURABLE_DATA="$WORKDIR/pi-data"
 export SHERPA_TRAY_ID="com.zgotsch.sherpa.test.e2e.$$"
 export SHERPA_KEYCHAIN_SERVICE="com.zgotsch.sherpa.test.e2e.$$"
 export OPENAI_API_KEY="${OPENAI_API_KEY:-e2e-stub-key}"
+export SHERPA_DEBUG=1
 "$SHERPA_BIN" >"$SHERPA_LOG" 2>&1 &
 SHERPA_PID=$!
 record_pid "$SHERPA_PID"
@@ -424,6 +425,22 @@ for i in $(seq 1 20); do
   fi
 done
 sock "$EDITOR_SOCK" '{"cmd":"set_title","title":"main.rs — testing editor"}' >/dev/null
+sleep 1.2
+STATUS_BEFORE_TYPE="$(sherpa_status)"
+DEBUG_INCOMING_BEFORE="$(printf '%s' "$STATUS_BEFORE_TYPE" | json_get "['debug']['incoming_events']")"
+note "debug incoming before typing=$DEBUG_INCOMING_BEFORE"
+# Idle polls must not climb the count while the editor stays focused.
+sleep 1.2
+STATUS_IDLE="$(sherpa_status)"
+DEBUG_INCOMING_IDLE="$(printf '%s' "$STATUS_IDLE" | json_get "['debug']['incoming_events']")"
+note "debug incoming after idle polls=$DEBUG_INCOMING_IDLE"
+if [[ "${DEBUG_INCOMING_IDLE:-0}" -eq "${DEBUG_INCOMING_BEFORE:-0}" ]]; then
+  pass "debug incoming stayed $DEBUG_INCOMING_IDLE across identical focus polls"
+elif truthy "$AX_TCC"; then
+  note "debug incoming moved during idle $DEBUG_INCOMING_BEFORE -> $DEBUG_INCOMING_IDLE (AX observer may have delivered a title event)"
+else
+  fail "debug incoming climbed during idle polls before=$DEBUG_INCOMING_BEFORE after=$DEBUG_INCOMING_IDLE"
+fi
 sock "$EDITOR_SOCK" '{"cmd":"type","text":"fn add(a: i32) -> i32 { a }","delay_ms":35}' >/dev/null
 hid_type "fn add" || fail "allowlisted HID typing failed"
 sock "$EDITOR_SOCK" '{"cmd":"pause","ms":800}' >/dev/null
@@ -478,6 +495,51 @@ else
 fi
 
 note ""
+note "## Debug pipeline (live runtime snapshot)"
+DEBUG_ENABLED="$(printf '%s' "$STATUS" | json_get "['debug_enabled']")"
+DEBUG_INCOMING="$(printf '%s' "$STATUS" | json_get "['debug']['incoming_events']")"
+DEBUG_ALLOW="$(printf '%s' "$STATUS" | json_get "['debug']['allowlisted']")"
+DEBUG_APP="$(printf '%s' "$STATUS" | json_get "['debug']['focused_app']")"
+DEBUG_BATCH="$(printf '%s' "$STATUS" | json_get "['debug']['batch_events']")"
+DEBUG_INTERRUPT="$(printf '%s' "$STATUS" | json_get "['debug']['interrupt']")"
+note "debug_enabled=$DEBUG_ENABLED incoming=$DEBUG_INCOMING batch=$DEBUG_BATCH allowlisted=$DEBUG_ALLOW app=$DEBUG_APP interrupt=$DEBUG_INTERRUPT"
+if truthy "$DEBUG_ENABLED"; then
+  pass "SHERPA_DEBUG enabled the live debug snapshot"
+else
+  fail "debug_enabled=$DEBUG_ENABLED (need SHERPA_DEBUG=1)"
+fi
+if truthy "$DEBUG_ALLOW"; then
+  pass "live debug snapshot shows testing editor allowlisted"
+else
+  fail "debug snapshot allowlisted=$DEBUG_ALLOW after testing editor focus: $STATUS"
+fi
+DEBUG_INCOMING_AFTER="${DEBUG_INCOMING:-0}"
+note "debug incoming before=$DEBUG_INCOMING_BEFORE idle=$DEBUG_INCOMING_IDLE after_type=$DEBUG_INCOMING_AFTER hid_tcc=$HID_TCC ax_tcc=$AX_TCC"
+if truthy "$HID_TCC"; then
+  if [[ "${DEBUG_INCOMING_AFTER:-0}" -gt "${DEBUG_INCOMING_IDLE:-0}" ]]; then
+    pass "debug incoming rose after testing editor typing $DEBUG_INCOMING_IDLE -> $DEBUG_INCOMING_AFTER"
+    unmocked "debug incoming count from real HID observer events after testing editor typing"
+  else
+    fail "debug incoming did not rise after HID typing before=$DEBUG_INCOMING_IDLE after=$DEBUG_INCOMING_AFTER"
+  fi
+else
+  skip "debug HID incoming — Input Monitoring not granted on this runner"
+  if truthy "$AX_TCC"; then
+    if [[ "${DEBUG_INCOMING_AFTER:-0}" -gt "${DEBUG_INCOMING_IDLE:-0}" ]]; then
+      pass "debug incoming rose from AX/title events $DEBUG_INCOMING_IDLE -> $DEBUG_INCOMING_AFTER"
+      unmocked "debug incoming count from real AX observer events on the testing editor"
+    else
+      fail "Accessibility granted but debug incoming did not rise after editor typing before=$DEBUG_INCOMING_IDLE after=$DEBUG_INCOMING_AFTER"
+    fi
+  elif [[ "${DEBUG_INCOMING_BEFORE:-0}" -gt 0 ]]; then
+    pass "debug incoming counted the testing editor focus change incoming=$DEBUG_INCOMING_BEFORE"
+    unmocked "debug incoming count from real focus observer switch to the testing editor"
+  else
+    fail "no Input Monitoring or Accessibility, and debug incoming stayed 0 after focusing the testing editor"
+  fi
+fi
+
+note ""
 note "## Privacy: non-allowlisted window"
 BEFORE_STUB="$(stub_line_count "$STUB_LOG")"
 sock "$EDITOR_SOCK" '{"cmd":"activate_other"}' >/dev/null || true
@@ -494,6 +556,14 @@ else
 fi
 STATUS="$(sherpa_status)"
 echo "$STATUS" >"$EVIDENCE/sherpa-status-offlist.json"
+DEBUG_ALLOW="$(printf '%s' "$STATUS" | json_get "['debug']['allowlisted']")"
+DEBUG_GATES="$(printf '%s' "$STATUS" | json_get "['debug']['gates']")"
+if [[ "$DEBUG_ALLOW" == "False" || "$DEBUG_ALLOW" == "false" ]] && printf '%s' "$DEBUG_GATES" | grep -q "not_allowlisted"; then
+  pass "debug snapshot showed not_allowlisted after leaving the testing editor"
+  unmocked "debug gate not_allowlisted on real NSWorkspace switch"
+else
+  fail "debug snapshot stayed allowlisted after off-list switch allowlisted=$DEBUG_ALLOW gates=$DEBUG_GATES"
+fi
 AFTER_STUB="$(stub_line_count "$STUB_LOG")"
 NEW_STUB="$(stub_lines_after "$STUB_LOG" "$BEFORE_STUB")"
 OFFLIST_DELTA_OK=1
@@ -563,6 +633,14 @@ if truthy "$PAUSED"; then
 else
   fail "Pause control path failed paused=$PAUSED"
 fi
+DEBUG_GATES="$(printf '%s' "$STATUS" | json_get "['debug']['gates']")"
+DEBUG_PAUSED="$(printf '%s' "$STATUS" | json_get "['debug']['paused']")"
+if truthy "$DEBUG_PAUSED" && printf '%s' "$DEBUG_GATES" | grep -q "paused"; then
+  pass "debug snapshot showed paused gate"
+  unmocked "debug gate paused from live Pause control"
+else
+  fail "debug snapshot missed paused gate paused=$DEBUG_PAUSED gates=$DEBUG_GATES"
+fi
 if activity_gained_rows "$PAUSE_BEFORE" "$STATUS"; then
   fail "paused typing wrote new SQLite activity rows"
 else
@@ -608,6 +686,12 @@ if [[ "$INTERRUPT" == "also_when_stuck" ]]; then
   pass "interrupt set to also_when_stuck"
 else
   fail "interrupt stayed $INTERRUPT"
+fi
+DEBUG_INTERRUPT="$(sherpa_status | json_get "['debug']['interrupt']")"
+if [[ "$DEBUG_INTERRUPT" == "also_when_stuck" ]]; then
+  pass "debug snapshot interrupt followed also_when_stuck"
+else
+  fail "debug interrupt stayed $DEBUG_INTERRUPT"
 fi
 wait_editor_frontmost || fail "testing editor was not focused before judge"
 # Also-when-stuck only judges a stall-closed Error/Thrash candidate.
@@ -659,6 +743,13 @@ if truthy "$SCREEN_TCC"; then
     unmocked "judged speak-up result + SQLite persistence"
   else
     fail "stub stuck commentary did not persist as a speak-up"
+  fi
+  DEBUG_JUDGE="$(printf '%s' "$STATUS" | json_get "['debug']['judge']['kind']")"
+  if [[ "$DEBUG_JUDGE" == "spoke" || "$DEBUG_JUDGE" == "quiet" || "$DEBUG_JUDGE" == "error" ]]; then
+    pass "debug snapshot recorded last auto-judge kind=$DEBUG_JUDGE"
+    unmocked "debug last auto-judge result from live sidecar judge"
+  else
+    fail "debug snapshot judge kind=$DEBUG_JUDGE after live judge"
   fi
 
   BEFORE_ASK="$(stub_line_count "$STUB_LOG")"

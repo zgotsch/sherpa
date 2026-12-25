@@ -478,6 +478,12 @@ pub struct State {
     pub flags: Arc<ControlFlags>,
     pub tray: Arc<StatusTray>,
     pub settings: SettingsBridge,
+    /// Live pipeline snapshot from the decide loop.
+    pub debug: crate::debug::DebugSnapshot,
+    /// Debug strip expanded (collapsible).
+    pub debug_expanded: bool,
+    /// Fidelity `--scene debug` paints the strip without flipping prefs.
+    pub debug_preview: bool,
 }
 
 impl State {
@@ -2041,6 +2047,14 @@ pub fn scene_populated_expanded(s: &mut State) {
     s.history_expanded = true;
 }
 
+/// Headless `--scene debug` still: populated portrait plus the live debug strip.
+pub fn scene_debug(s: &mut State) {
+    scene_populated(s);
+    s.debug_preview = true;
+    s.debug_expanded = true;
+    s.debug = crate::debug::scene_snapshot();
+}
+
 /// Headless `--scene populated` still: mock thread density (history + open Mistake).
 pub fn scene_populated(s: &mut State) {
     s.privacy = PrivacyStatus::Watching;
@@ -2150,7 +2164,11 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         ));
     }
 
-    body = body.child(thread_panel(s, dark)).child(composer(s, dark));
+    body = body.child(thread_panel(s, dark));
+    if debug_chrome_visible(s) {
+        body = body.child(debug_strip(s, dark));
+    }
+    body = body.child(composer(s, dark));
 
     col()
         .w_full()
@@ -2158,6 +2176,90 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .fill(t.bg)
         .child(titlebar(s, dark, insets))
         .child(body)
+}
+
+fn debug_chrome_visible(s: &State) -> bool {
+    s.debug_preview || crate::debug::enabled()
+}
+
+fn debug_strip(s: &State, dark: bool) -> El {
+    let t = theme::get(dark);
+    let snap = if s.debug_preview {
+        s.debug.clone()
+    } else {
+        crate::debug::with_interrupt(s.debug.clone(), prefs::interrupt_level())
+    };
+    let vm = crate::debug::view_model(&snap);
+    let expanded = s.debug_expanded;
+    let chevron = if expanded {
+        chevron_down(t.t3)
+    } else {
+        chevron_right(t.t3)
+    };
+    let header = el()
+        .w_full()
+        .h(26.0)
+        .px(14.0)
+        .role("button")
+        .label(if expanded { "Hide debug" } else { "Show debug" })
+        .focusable(true)
+        .on_press(|s: &mut State| {
+            s.debug_expanded = !s.debug_expanded;
+        })
+        .child(
+            row()
+                .w_full()
+                .h_full()
+                .gap(6.0)
+                .center_y()
+                .child(chevron)
+                .child(text("Debug").font(ty::META).color(t.t2))
+                .child(el().grow(1.0))
+                .child(
+                    text(if expanded {
+                        String::new()
+                    } else {
+                        vm.summary.clone()
+                    })
+                    .font(ty::MONO)
+                    .color(t.t3)
+                    .max_lines(1),
+                ),
+        );
+    let mut strip = col()
+        .w_full()
+        .fill(t.panel)
+        .border_sides([1.0, 0.0, 0.0, 0.0], t.hair)
+        .child(header);
+    if expanded {
+        strip = strip
+            .child(debug_row("Focused", &vm.focused, dark))
+            .child(debug_row("Interrupt", &vm.interrupt, dark))
+            .child(debug_row("Events", &vm.events, dark))
+            .child(debug_row("Window", &vm.window, dark))
+            .child(debug_row("Gate", &vm.gate, dark))
+            .child(debug_row("Judge", &vm.judge, dark));
+    }
+    strip
+}
+
+fn debug_row(label: &str, value: &str, dark: bool) -> El {
+    let t = theme::get(dark);
+    row()
+        .w_full()
+        .h(18.0)
+        .px(14.0)
+        .gap(8.0)
+        .center_y()
+        .child(text(label).font(ty::MONO).color(t.t3).w(64.0))
+        .child(
+            text(value)
+                .font(ty::MONO)
+                .color(t.t2)
+                .max_lines(1)
+                .grow(1.0)
+                .min_w(0.0),
+        )
 }
 
 #[cfg(test)]
@@ -2189,6 +2291,9 @@ mod tests {
             flags: Arc::new(ControlFlags::default()),
             tray: StatusTray::new(),
             settings: SettingsBridge::new(),
+            debug: crate::debug::DebugSnapshot::default(),
+            debug_expanded: true,
+            debug_preview: false,
         }
     }
 
@@ -2313,6 +2418,22 @@ mod tests {
         assert!(toggle_history_expanded(&mut s));
         assert!(!s.history_expanded);
         assert_eq!(history_toggle_label(&s).as_deref(), Some("2 earlier"));
+    }
+
+    #[test]
+    fn debug_chrome_stays_off_unless_preview_or_enabled() {
+        let mut s = sample_state();
+        assert!(!s.debug_preview);
+        assert!(!crate::prefs::Prefs::default().debug_mode);
+        assert!(!crate::debug::enabled_from(false, false));
+        assert!(crate::debug::enabled_from(true, false));
+        assert!(crate::debug::enabled_from(false, true));
+        s.debug_preview = true;
+        s.debug = crate::debug::scene_snapshot();
+        assert!(debug_chrome_visible(&s));
+        let vm = crate::debug::view_model(&s.debug);
+        assert_eq!(vm.focused, "Zed · watched");
+        assert!(!vm.focused.to_ascii_lowercase().contains("front"));
     }
 
     #[test]

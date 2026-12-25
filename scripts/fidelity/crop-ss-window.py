@@ -28,6 +28,7 @@ PORTRAIT_H = {
     "portrait-missing-key.png": 375,
     "portrait-network.png": 375,
     "portrait-capture.png": 375,
+    "portrait-debug.png": 516,
 }
 
 # Full Settings window (SETTINGS_SIZE). Do not shrink to pane content.
