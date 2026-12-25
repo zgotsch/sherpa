@@ -4,6 +4,7 @@
 //! uses. Invariants are observable: SQLite rows, closed-batch app identity,
 //! screenshots, judge requests, and speak-ups.
 
+use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -19,9 +20,8 @@ use super::event::{ActivityEvent, AxHint, HidKind, HidSample};
 use super::judge::{self, ActivityJudge};
 use super::privacy::summary_has_typed_chars;
 use super::replay;
-use super::speak::ladder_allows_speak;
 use super::{
-    AutoJudgeEnv, may_apply_judge_result, may_auto_capture_or_send, plan_auto_judge,
+    AutoJudgeEnv, JudgeApplyOutcome, apply_judge_result, may_auto_capture_or_send, plan_auto_judge,
     screenshot_matches_batch,
 };
 use crate::prefs::{CoachMode, InterruptLevel};
@@ -92,6 +92,54 @@ fn timeline_app(timeline: &str) -> Option<&str> {
         .find_map(|part| part.strip_prefix("app="))
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+struct HidCounts {
+    keys: u32,
+    deletes: u32,
+    undos: u32,
+    scrolls: u32,
+    pointers: u32,
+    clicks: u32,
+}
+
+impl HidCounts {
+    fn fold(&mut self, sample: &HidSample) {
+        if sample.undo {
+            self.undos += 1;
+            return;
+        }
+        if sample.delete {
+            self.deletes += 1;
+            return;
+        }
+        match sample.kind {
+            HidKind::Key => self.keys += 1,
+            HidKind::Scroll => self.scrolls += 1,
+            HidKind::Pointer => self.pointers += 1,
+            HidKind::Click => self.clicks += 1,
+        }
+    }
+}
+
+fn timeline_count(timeline: &str, prefix: &str) -> u32 {
+    timeline
+        .split_whitespace()
+        .find_map(|part| part.strip_prefix(prefix))
+        .and_then(|n| n.parse().ok())
+        .unwrap_or(0)
+}
+
+fn timeline_hid_counts(timeline: &str) -> HidCounts {
+    HidCounts {
+        keys: timeline_count(timeline, "key×"),
+        deletes: timeline_count(timeline, "del×"),
+        undos: timeline_count(timeline, "undo×"),
+        scrolls: timeline_count(timeline, "scroll×"),
+        pointers: timeline_count(timeline, "ptr×"),
+        clicks: timeline_count(timeline, "click×"),
+    }
+}
+
 fn silent_judge() -> ActivityJudge {
     must(
         judge::parse_recorded(super::STEADY_CODING_JUDGE),
@@ -139,7 +187,7 @@ impl JudgeStub {
 }
 
 struct InFlight {
-    batch_bundle: String,
+    batch: crate::activity::ClosedBatch,
     interrupt: InterruptLevel,
     replies: CoachMode,
     stub: JudgeStub,
@@ -148,6 +196,7 @@ struct InFlight {
 struct SpeakUp {
     bundle: String,
     replies: CoachMode,
+    started_replies: CoachMode,
     interrupt: InterruptLevel,
 }
 
@@ -161,7 +210,6 @@ struct ActivityLoop {
     paused: bool,
     allowlisted: bool,
     secure: bool,
-    focused: Option<String>,
     interrupt: InterruptLevel,
     replies: CoachMode,
     backoff_until: Option<u64>,
@@ -175,6 +223,7 @@ struct ActivityLoop {
     speaks: Vec<SpeakUp>,
     judge_replies: Vec<CoachMode>,
     last_row_at: Option<i64>,
+    hid_by_app: HashMap<String, HidCounts>,
 }
 
 impl ActivityLoop {
@@ -190,7 +239,6 @@ impl ActivityLoop {
             paused: false,
             allowlisted: false,
             secure: false,
-            focused: None,
             interrupt: InterruptLevel::AlsoWhenStuck,
             replies: CoachMode::ExplainAsWeGo,
             backoff_until: None,
@@ -204,6 +252,7 @@ impl ActivityLoop {
             speaks: Vec::new(),
             judge_replies: Vec::new(),
             last_row_at: None,
+            hid_by_app: HashMap::new(),
         }
     }
 
@@ -215,23 +264,46 @@ impl ActivityLoop {
         self.backoff_until.is_some_and(|until| self.now_ms < until)
     }
 
+    fn set_replies_for_test(&mut self, replies: CoachMode) {
+        self.replies = replies;
+    }
+
     fn advance(&mut self, delta: u64) {
         self.now_ms = self.now_ms.saturating_add(delta);
     }
 
     fn ingest(&mut self, event: ActivityEvent) {
+        let before = self.engine.closed_batches().len();
         must(
             self.engine.ingest(self.now_ms, event, Some(&self.conn)),
             "ingest",
         );
         self.closed_batches = self.engine.closed_batches().len();
+        let closed: Vec<_> = self.engine.closed_batches()[before..].to_vec();
+        for batch in closed {
+            self.assert_closed_hid(&batch);
+        }
+    }
+
+    fn assert_closed_hid(&mut self, batch: &crate::activity::ClosedBatch) {
+        let modeled = self
+            .hid_by_app
+            .get(&batch.bundle_id)
+            .copied()
+            .unwrap_or_default();
+        let timeline = timeline_hid_counts(&batch.timeline);
+        assert_eq!(
+            timeline, modeled,
+            "closed batch HID counts for {} must match the model: {}",
+            batch.bundle_id, batch.timeline
+        );
+        self.hid_by_app.remove(&batch.bundle_id);
     }
 
     fn set_pause(&mut self, paused: bool) {
         self.paused = paused;
         if paused {
             self.allowlisted = false;
-            self.focused = None;
         }
         self.ingest(ActivityEvent::Pause(paused));
     }
@@ -244,11 +316,6 @@ impl ActivityLoop {
     fn focus(&mut self, bundle: &str, allowlisted: bool, title: &str) {
         if !self.paused {
             self.allowlisted = allowlisted;
-            self.focused = if allowlisted {
-                Some(bundle.to_string())
-            } else {
-                None
-            };
         }
         self.ingest(ActivityEvent::Focus {
             bundle_id: bundle.into(),
@@ -262,7 +329,14 @@ impl ActivityLoop {
         let gated = self.gated();
         let before = must(buffer::count_conn(&self.conn), "count");
         for _ in 0..count {
-            self.ingest(ActivityEvent::Hid(hid_sample(kind)));
+            let sample = hid_sample(kind);
+            if !gated && let Some(bundle) = self.engine.focused_bundle() {
+                self.hid_by_app
+                    .entry(bundle.to_string())
+                    .or_default()
+                    .fold(&sample);
+            }
+            self.ingest(ActivityEvent::Hid(sample));
             self.now_ms = self.now_ms.saturating_add(10);
         }
         if gated {
@@ -292,7 +366,7 @@ impl ActivityLoop {
             paused: self.paused,
             secure_input: self.secure,
             blocked: self.blocked(),
-            focused_bundle: self.focused.clone(),
+            focused_bundle: self.engine.focused_bundle().map(str::to_string),
         };
         let plan = plan_auto_judge(&mut self.engine, self.interrupt, self.now_ms, &env);
         let Some(batch) = plan.batch else {
@@ -306,8 +380,8 @@ impl ActivityLoop {
             "capture planned while paused or secure input"
         );
         let focused = self
-            .focused
-            .as_deref()
+            .engine
+            .focused_bundle()
             .unwrap_or_else(|| panic!("capture without focused app"));
         assert!(
             screenshot_matches_batch(focused, &batch.bundle_id),
@@ -318,13 +392,11 @@ impl ActivityLoop {
         self.model_calls += 1;
         self.judge_replies.push(self.replies);
         self.in_flight = Some(InFlight {
-            batch_bundle: batch.bundle_id,
+            batch,
             interrupt: self.interrupt,
             replies: self.replies,
             stub: JudgeStub::SpeakStuck,
         });
-        // Keep the closed batch for finish_judge via engine history: store bundle only.
-        let _ = batch;
     }
 
     fn start_judge_with_stub(&mut self, stub: JudgeStub) {
@@ -338,54 +410,45 @@ impl ActivityLoop {
         let Some(flight) = self.in_flight.take() else {
             return;
         };
-        let focused = self.focused.as_deref();
-        if !may_apply_judge_result(self.paused, focused, &flight.batch_bundle) {
-            self.engine.note_model_call(self.now_ms);
-            if flight.stub.judge().is_none() {
-                self.backoff_until = Some(self.now_ms.saturating_add(TRANSIENT_ERROR_BACKOFF_MS));
-            }
-            return;
+        let judged = flight.stub.judge();
+        let env = AutoJudgeEnv {
+            paused: self.paused,
+            secure_input: self.secure || self.engine.secure_input(),
+            blocked: self.blocked(),
+            focused_bundle: self.engine.focused_bundle().map(str::to_string),
+        };
+        let outcome = apply_judge_result(
+            &mut self.engine,
+            &env,
+            &flight.batch,
+            flight.interrupt,
+            judged.as_ref(),
+            self.now_ms,
+        );
+        if judged.is_none() {
+            self.backoff_until = Some(self.now_ms.saturating_add(TRANSIENT_ERROR_BACKOFF_MS));
         }
-        match flight.stub.judge() {
-            None => {
-                self.backoff_until = Some(self.now_ms.saturating_add(TRANSIENT_ERROR_BACKOFF_MS));
-            }
-            Some(judged) => {
-                self.engine.note_model_call(self.now_ms);
-                let speak = flight.interrupt.allows_judged_speak(
-                    judged.stuck,
-                    judged.likely_mistake,
-                    judged.speak,
-                ) && ladder_allows_speak(flight.interrupt, &judged);
-                if speak {
-                    assert!(
-                        !self.paused && self.allowlisted && !self.secure,
-                        "speak-up while paused, off-list, or secure input"
-                    );
-                    assert!(
-                        matches!(
-                            flight.replies,
-                            CoachMode::ExplainAsWeGo | CoachMode::JustTheAnswer
-                        ),
-                        "speak-up must keep the Replies mode captured at judge start"
-                    );
-                    self.speaks.push(SpeakUp {
-                        bundle: flight.batch_bundle.clone(),
-                        replies: flight.replies,
-                        interrupt: flight.interrupt,
-                    });
-                    let batch = self
-                        .engine
-                        .closed_batches()
-                        .iter()
-                        .rev()
-                        .find(|b| b.bundle_id == flight.batch_bundle)
-                        .cloned();
-                    if let Some(batch) = batch {
-                        self.engine.note_stuck_comment(self.now_ms, &batch);
-                    }
-                }
-            }
+        if outcome == JudgeApplyOutcome::Speak {
+            assert!(
+                !self.paused && self.allowlisted && !self.secure,
+                "speak-up while paused, off-list, or secure input"
+            );
+            assert_eq!(
+                self.judge_replies.last().copied(),
+                Some(flight.replies),
+                "speak-up must keep the Replies mode captured at judge start"
+            );
+            self.speaks.push(SpeakUp {
+                bundle: flight.batch.bundle_id.clone(),
+                replies: flight.replies,
+                started_replies: flight.replies,
+                interrupt: flight.interrupt,
+            });
+            assert_eq!(
+                self.speaks.last().map(|speak| speak.replies),
+                Some(flight.replies),
+                "speak-up Replies must equal the mode set when the judge started"
+            );
         }
     }
 
@@ -465,18 +528,16 @@ impl ActivityLoop {
                 "speak-up must name an allowlisted batch app, got {}",
                 speak.bundle
             );
-            assert!(
-                matches!(
-                    speak.replies,
-                    CoachMode::ExplainAsWeGo | CoachMode::JustTheAnswer
-                ),
-                "speak-up must keep a Replies mode"
+            assert_eq!(
+                speak.replies, speak.started_replies,
+                "speak-up must keep the Replies mode captured at judge start"
             );
         }
-        for mode in &self.judge_replies {
-            assert!(
-                matches!(mode, CoachMode::ExplainAsWeGo | CoachMode::JustTheAnswer),
-                "judge request must carry a Replies mode"
+        if let Some(flight) = self.in_flight.as_ref() {
+            assert_eq!(
+                self.judge_replies.last().copied(),
+                Some(flight.replies),
+                "in-flight judge must keep the Replies mode set when it started"
             );
         }
         if self.in_flight.is_some() {
@@ -585,6 +646,21 @@ impl ActivityMachine {
     }
 
     #[rule]
+    fn set_replies_mid_flight(&mut self, tc: TestCase) {
+        tc.assume(self.loop_.in_flight.is_some());
+        self.loop_.replies = tc.draw(gs::sampled_from(vec![
+            CoachMode::ExplainAsWeGo,
+            CoachMode::JustTheAnswer,
+        ]));
+    }
+
+    #[rule]
+    fn secure_mid_flight(&mut self, tc: TestCase) {
+        tc.assume(self.loop_.in_flight.is_some());
+        self.loop_.set_secure(true);
+    }
+
+    #[rule]
     fn poll_and_maybe_judge(&mut self, tc: TestCase) {
         let stub = JudgeStub::from_draw(tc.draw(gs::integers::<u8>().max_value(3)));
         self.loop_.start_judge_with_stub(stub);
@@ -671,6 +747,10 @@ fn eligible_thrash_judges_and_can_speak(tc: TestCase) {
     );
     assert_eq!(loop_.screenshots, loop_.model_calls);
     assert_eq!(loop_.judge_replies.last().copied(), Some(replies));
+    loop_.set_replies_for_test(match replies {
+        CoachMode::ExplainAsWeGo => CoachMode::JustTheAnswer,
+        CoachMode::JustTheAnswer => CoachMode::ExplainAsWeGo,
+    });
     loop_.finish_judge();
     loop_.check_invariants();
     assert!(
@@ -678,6 +758,7 @@ fn eligible_thrash_judges_and_can_speak(tc: TestCase) {
         "stuck speak-up must fire when Also when I seem stuck and the judge says speak"
     );
     assert_eq!(loop_.speaks[0].replies, replies);
+    assert_eq!(loop_.speaks[0].started_replies, replies);
     tc.event("spoke");
 }
 
@@ -726,6 +807,30 @@ fn pause_or_switch_drops_in_flight_speak(tc: TestCase) {
     assert!(
         loop_.speaks.is_empty(),
         "in-flight speak-up must drop after pause or app switch"
+    );
+}
+
+#[test]
+fn secure_mid_flight_drops_in_flight_speak() {
+    let mut loop_ = ActivityLoop::new(ActivityConfig::default());
+    loop_.interrupt = InterruptLevel::AlsoWhenStuck;
+    loop_.focus(ZED, true, "main.rs");
+    for kind in [0_u8, 1, 0, 1, 2, 0, 1, 2, 1, 2, 1, 2] {
+        loop_.hid_burst(kind, 1);
+    }
+    loop_.advance(21_000);
+    loop_.tick();
+    loop_.start_judge_with_stub(JudgeStub::SpeakStuck);
+    assert!(
+        loop_.in_flight.is_some(),
+        "thrash must start an in-flight judge"
+    );
+    loop_.set_secure(true);
+    loop_.finish_judge();
+    loop_.check_invariants();
+    assert!(
+        loop_.speaks.is_empty(),
+        "in-flight speak-up must drop after secure input turns on"
     );
 }
 

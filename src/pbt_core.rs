@@ -41,35 +41,35 @@ fn remove_db(path: &PathBuf) {
 
 #[hegel::test(test_cases = 32)]
 fn allowlist_match_is_case_insensitive_and_exact(tc: TestCase) {
-    let defaults = allowlist::default_allowlist_entries();
-    allowlist::install(defaults.clone());
-    let known = tc.draw(gs::sampled_from(
-        defaults
-            .iter()
-            .map(|a| a.bundle_id.clone())
-            .collect::<Vec<_>>(),
-    ));
-    let upper = tc.draw(gs::booleans());
-    let flipped = if upper {
-        known.to_ascii_uppercase()
-    } else {
-        known.to_ascii_lowercase()
-    };
-    assert!(
-        allowlist::is_allowed(&flipped).is_some(),
-        "allowlist must match {flipped} from {known}"
-    );
-    let unknown = tc.draw(gs::sampled_from(vec![
-        "com.apple.Safari".to_string(),
-        "com.spotify.client".to_string(),
-        format!("{known}.evil"),
-        String::new(),
-    ]));
-    assert!(
-        allowlist::is_allowed(&unknown).is_none(),
-        "off-list bundle {unknown} must not match"
-    );
-    allowlist::install(defaults);
+    allowlist::with_defaults(|| {
+        let defaults = allowlist::default_allowlist_entries();
+        let known = tc.draw(gs::sampled_from(
+            defaults
+                .iter()
+                .map(|a| a.bundle_id.clone())
+                .collect::<Vec<_>>(),
+        ));
+        let upper = tc.draw(gs::booleans());
+        let flipped = if upper {
+            known.to_ascii_uppercase()
+        } else {
+            known.to_ascii_lowercase()
+        };
+        assert!(
+            allowlist::is_allowed(&flipped).is_some(),
+            "allowlist must match {flipped} from {known}"
+        );
+        let unknown = tc.draw(gs::sampled_from(vec![
+            "com.apple.Safari".to_string(),
+            "com.spotify.client".to_string(),
+            format!("{known}.evil"),
+            String::new(),
+        ]));
+        assert!(
+            allowlist::is_allowed(&unknown).is_none(),
+            "off-list bundle {unknown} must not match"
+        );
+    });
 }
 
 #[hegel::test(test_cases = 20)]

@@ -938,17 +938,27 @@ fn judge_closed_batches(
         coach_mode: crate::prefs::current().coach_mode,
     }) {
         Ok((judged, reply)) => {
+            engine.set_secure_input(crate::activity::secure_input_enabled());
+            let secure_after = engine.secure_input();
             let focused_after = backend
                 .frontmost_app()
                 .ok()
                 .flatten()
                 .map(|front| front.bundle_id);
-            if !crate::activity::may_apply_judge_result(
-                flags.paused(),
-                focused_after.as_deref(),
-                &batch.bundle_id,
-            ) {
-                engine.note_model_call(now_ms);
+            let outcome = crate::activity::apply_judge_result(
+                engine,
+                &crate::activity::AutoJudgeEnv {
+                    paused: flags.paused(),
+                    secure_input: secure_after,
+                    blocked: false,
+                    focused_bundle: focused_after.clone(),
+                },
+                &batch,
+                interrupt,
+                Some(&judged),
+                now_ms,
+            );
+            if matches!(outcome, crate::activity::JudgeApplyOutcome::Dropped) {
                 restore_auto_judge_status(
                     handle,
                     last_status_key,
@@ -959,12 +969,7 @@ fn judge_closed_batches(
                 );
                 return;
             }
-            engine.note_model_call(now_ms);
-            let speak =
-                interrupt.allows_judged_speak(judged.stuck, judged.likely_mistake, judged.speak)
-                    && crate::activity::ladder_allows_speak(interrupt, &judged);
-            if speak {
-                engine.note_stuck_comment(now_ms, &batch);
+            if matches!(outcome, crate::activity::JudgeApplyOutcome::Speak) {
                 if let Some(reply) = reply.as_ref()
                     && let (Some(region), Some(bounds)) = (reply.attention, frame.window_bounds)
                 {
@@ -1041,17 +1046,28 @@ fn judge_closed_batches(
             }
         }
         Err(err) => {
+            engine.set_secure_input(crate::activity::secure_input_enabled());
+            let secure_after = engine.secure_input();
             let focused_after = backend
                 .frontmost_app()
                 .ok()
                 .flatten()
                 .map(|front| front.bundle_id);
-            if !crate::activity::may_apply_judge_result(
-                flags.paused(),
-                focused_after.as_deref(),
-                &batch.bundle_id,
-            ) {
-                *cooldown_until = Some(now + TRANSIENT_ERROR_BACKOFF);
+            let outcome = crate::activity::apply_judge_result(
+                engine,
+                &crate::activity::AutoJudgeEnv {
+                    paused: flags.paused(),
+                    secure_input: secure_after,
+                    blocked: false,
+                    focused_bundle: focused_after.clone(),
+                },
+                &batch,
+                interrupt,
+                None,
+                now_ms,
+            );
+            *cooldown_until = Some(now + TRANSIENT_ERROR_BACKOFF);
+            if matches!(outcome, crate::activity::JudgeApplyOutcome::Dropped) {
                 restore_auto_judge_status(
                     handle,
                     last_status_key,

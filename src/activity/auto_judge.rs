@@ -2,7 +2,8 @@
 
 use super::batch::ClosedBatch;
 use super::engine::ActivityEngine;
-use super::speak::should_judge_batch;
+use super::judge::ActivityJudge;
+use super::speak::{ladder_allows_speak, should_judge_batch};
 use crate::prefs::InterruptLevel;
 
 /// Live-loop conditions around an automatic judge.
@@ -105,13 +106,74 @@ impl AutoMissingKeyNotice {
     }
 }
 
-/// After `judge_activity` returns, drop the result if pause or focus changed.
+/// After `judge_activity` returns, drop the result if pause, secure input, or focus changed.
 pub fn may_apply_judge_result(
     paused: bool,
+    secure_input: bool,
     focused_bundle: Option<&str>,
     batch_bundle: &str,
 ) -> bool {
-    !paused && focused_bundle.is_some_and(|focused| screenshot_matches_batch(focused, batch_bundle))
+    !paused
+        && !secure_input
+        && focused_bundle.is_some_and(|focused| screenshot_matches_batch(focused, batch_bundle))
+}
+
+/// What the live loop does with a finished automatic judge.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum JudgeApplyOutcome {
+    /// Pause, secure input, or focus changed; do not speak or draw the ring.
+    Dropped,
+    /// The judge request failed and the result may still be applied as an error.
+    Failed,
+    /// The judge succeeded and the interrupt ladder stays quiet.
+    Quiet,
+    /// The judge succeeded and the interrupt ladder allows speak-up.
+    Speak,
+}
+
+/// Apply a finished automatic judge: drop, quiet, speak, and cooldown notes.
+///
+/// Matches the live loop: an Ok result always notes the model call; an Err
+/// result never does. Dropped and applied errors are reported so the caller
+/// can start the transient backoff. Speak-up notes the stuck comment.
+pub fn apply_judge_result(
+    engine: &mut ActivityEngine,
+    env: &AutoJudgeEnv,
+    batch: &ClosedBatch,
+    interrupt: InterruptLevel,
+    judged: Option<&ActivityJudge>,
+    now_ms: u64,
+) -> JudgeApplyOutcome {
+    let apply = may_apply_judge_result(
+        env.paused,
+        env.secure_input,
+        env.focused_bundle.as_deref(),
+        &batch.bundle_id,
+    );
+    match judged {
+        Some(judged) => {
+            engine.note_model_call(now_ms);
+            if !apply {
+                return JudgeApplyOutcome::Dropped;
+            }
+            let speak =
+                interrupt.allows_judged_speak(judged.stuck, judged.likely_mistake, judged.speak)
+                    && ladder_allows_speak(interrupt, judged);
+            if speak {
+                engine.note_stuck_comment(now_ms, batch);
+                JudgeApplyOutcome::Speak
+            } else {
+                JudgeApplyOutcome::Quiet
+            }
+        }
+        None => {
+            if apply {
+                JudgeApplyOutcome::Failed
+            } else {
+                JudgeApplyOutcome::Dropped
+            }
+        }
+    }
 }
 
 #[cfg(test)]
@@ -407,15 +469,71 @@ mod tests {
     #[test]
     fn judge_result_dropped_when_paused_or_focus_changed() {
         assert!(
-            !may_apply_judge_result(true, Some(ZED), ZED),
+            !may_apply_judge_result(true, false, Some(ZED), ZED),
             "paused after judge must drop ring/comment/Watching"
         );
         assert!(
-            !may_apply_judge_result(false, Some(CURSOR), ZED),
+            !may_apply_judge_result(false, false, Some(CURSOR), ZED),
             "focus change after judge must drop ring/comment/Watching"
         );
-        assert!(may_apply_judge_result(false, Some(ZED), ZED));
+        assert!(
+            !may_apply_judge_result(false, true, Some(ZED), ZED),
+            "secure input after judge must drop ring/comment/Watching"
+        );
+        assert!(may_apply_judge_result(false, false, Some(ZED), ZED));
         assert!(!screenshot_matches_batch(CURSOR, ZED));
         assert!(screenshot_matches_batch(ZED, ZED));
+    }
+
+    #[test]
+    fn apply_judge_result_drops_ok_and_err_when_secure_input_turns_on() {
+        let mut engine = fresh_engine();
+        let stall_at = close_thrash_batch(&mut engine, ZED, 0);
+        let batch = engine
+            .closed_batches()
+            .last()
+            .cloned()
+            .unwrap_or_else(|| panic!("thrash must close a batch"));
+        let judged = crate::activity::judge::parse_recorded(crate::activity::THRASHING_JUDGE)
+            .unwrap_or_else(|e| panic!("{e}"));
+        let secure = AutoJudgeEnv {
+            paused: false,
+            secure_input: true,
+            blocked: false,
+            focused_bundle: Some(ZED.into()),
+        };
+        assert_eq!(
+            apply_judge_result(
+                &mut engine,
+                &secure,
+                &batch,
+                InterruptLevel::AlsoWhenStuck,
+                Some(&judged),
+                stall_at,
+            ),
+            JudgeApplyOutcome::Dropped
+        );
+        assert_eq!(
+            apply_judge_result(
+                &mut engine,
+                &secure,
+                &batch,
+                InterruptLevel::AlsoWhenStuck,
+                None,
+                stall_at,
+            ),
+            JudgeApplyOutcome::Dropped
+        );
+        assert_eq!(
+            apply_judge_result(
+                &mut engine,
+                &env(ZED),
+                &batch,
+                InterruptLevel::AlsoWhenStuck,
+                Some(&judged),
+                stall_at,
+            ),
+            JudgeApplyOutcome::Speak
+        );
     }
 }
