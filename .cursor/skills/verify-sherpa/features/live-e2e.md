@@ -8,6 +8,8 @@ The live suite launches the real `sherpa` binary with OS hooks on, drives a real
 - `live-hooks` — `sherpa-activity-ax`, `sherpa-activity-focus`, HID tap install, `sherpa-decide`.
 - `privacy-live` — non-allowlisted switch and Pause produce zero stub `/v1/activity/judge` or `/v1/coach/turn` posts.
 - `tcc-report` — hosted runners print `UNMOCKED` vs `SKIP_TCC` instead of silently skipping core launch.
+- `titlebar-inset` — live `status.inset` / `status.title_x` prove `title_x >= inset + 12` on macOS.
+- `history-toggle` — seed populated history, then toggle collapsed → expanded → collapsed.
 
 ## How to get to it (user POV)
 

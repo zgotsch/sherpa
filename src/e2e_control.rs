@@ -130,6 +130,9 @@ fn dispatch(line: &str) -> String {
         "pause" => set_paused(true),
         "resume" => set_paused(false),
         "hide" => hide_portrait(),
+        "show" => show_portrait(),
+        "seed_history" => seed_history(),
+        "toggle_history" => toggle_history(),
         "comment" | "ask" => {
             let question = value
                 .get("question")
@@ -172,6 +175,10 @@ fn status_json() -> String {
         "history_len": history.len(),
         "last_history": last_history,
         "history": history_bodies,
+        "inset": ui::live_titlebar().map(|c| c.inset),
+        "title_x": ui::live_titlebar().map(|c| c.title_x),
+        "history_expanded": ui::live_history().0,
+        "history_toggle": ui::live_history().1,
         "interrupt": interrupt_wire(crate::prefs::interrupt_level()),
         "tcc": {
             "accessibility": accessibility_trusted(),
@@ -277,6 +284,83 @@ fn hide_portrait() -> String {
     ctx.handle.hide();
     ctx.tray.set_portrait_visible(false, ctx.flags.paused());
     json!({ "ok": true, "hidden": true }).to_string()
+}
+
+fn show_portrait() -> String {
+    let Some(ctx) = ctx() else {
+        return err_json("control context missing");
+    };
+    ctx.handle.show();
+    ctx.tray.set_portrait_visible(true, ctx.flags.paused());
+    json!({ "ok": true, "hidden": false }).to_string()
+}
+
+fn seed_history() -> String {
+    let Some(ctx) = ctx() else {
+        return err_json("control context missing");
+    };
+    let slot = Arc::new(std::sync::Mutex::new(None::<(usize, bool, Option<String>)>));
+    let slot_for_ui = Arc::clone(&slot);
+    ctx.handle.update(move |s, _| {
+        ui::scene_populated(s);
+        s.history_expanded = false;
+        crate::store::replace_history(&s.history);
+        *slot_for_ui.lock().unwrap_or_else(|e| e.into_inner()) = Some((
+            s.history.len(),
+            s.history_expanded,
+            ui::history_toggle_label(s),
+        ));
+    });
+    let deadline = std::time::Instant::now() + Duration::from_secs(2);
+    while std::time::Instant::now() < deadline {
+        if slot.lock().unwrap_or_else(|e| e.into_inner()).is_some() {
+            break;
+        }
+        thread::sleep(Duration::from_millis(20));
+    }
+    match slot.lock().unwrap_or_else(|e| e.into_inner()).clone() {
+        Some((len, expanded, toggle)) => json!({
+            "ok": true,
+            "history_len": len,
+            "history_expanded": expanded,
+            "history_toggle": toggle,
+        })
+        .to_string(),
+        None => err_json("seed_history timed out"),
+    }
+}
+
+fn toggle_history() -> String {
+    let Some(ctx) = ctx() else {
+        return err_json("control context missing");
+    };
+    let slot = Arc::new(std::sync::Mutex::new(None::<(bool, bool, Option<String>)>));
+    let slot_for_ui = Arc::clone(&slot);
+    ctx.handle.update(move |s, _| {
+        let pressed = ui::toggle_history_expanded(s);
+        *slot_for_ui.lock().unwrap_or_else(|e| e.into_inner()) = Some((
+            pressed,
+            s.history_expanded,
+            ui::history_toggle_label(s),
+        ));
+    });
+    let deadline = std::time::Instant::now() + Duration::from_secs(2);
+    while std::time::Instant::now() < deadline {
+        if slot.lock().unwrap_or_else(|e| e.into_inner()).is_some() {
+            break;
+        }
+        thread::sleep(Duration::from_millis(20));
+    }
+    match slot.lock().unwrap_or_else(|e| e.into_inner()).clone() {
+        Some((true, expanded, toggle)) => json!({
+            "ok": true,
+            "history_expanded": expanded,
+            "history_toggle": toggle,
+        })
+        .to_string(),
+        Some((false, _, _)) => err_json("history toggle is not visible"),
+        None => err_json("toggle_history timed out"),
+    }
 }
 
 fn quit_app() -> String {

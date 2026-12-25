@@ -12,7 +12,7 @@
 //! Always-on-top + Appearance live in Settings → General. TTS / `say` deferred.
 //! Agent name is only ever "Sherpa".
 
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 
 use rune::{
     AppHandle, ChromeInsets, Color, Cx, El, Icon, TextEdit, WindowHandle, col, el, icon, row, text,
@@ -84,6 +84,102 @@ fn title_after_lights(leading: f32) -> f32 {
     } else {
         leading + TITLE_AFTER_LIGHTS
     }
+}
+
+/// Last live titlebar chrome recorded from `view` / `titlebar`.
+#[derive(Clone, Copy, Debug)]
+pub struct LiveTitlebar {
+    pub inset: f32,
+    pub title_x: f32,
+}
+
+static LIVE_TITLEBAR: OnceLock<Mutex<Option<LiveTitlebar>>> = OnceLock::new();
+static LIVE_HISTORY: OnceLock<Mutex<LiveHistory>> = OnceLock::new();
+
+#[derive(Clone, Debug, Default)]
+struct LiveHistory {
+    expanded: bool,
+    toggle: Option<String>,
+}
+
+fn live_titlebar_slot() -> &'static Mutex<Option<LiveTitlebar>> {
+    LIVE_TITLEBAR.get_or_init(|| Mutex::new(None))
+}
+
+fn live_history_slot() -> &'static Mutex<LiveHistory> {
+    LIVE_HISTORY.get_or_init(|| Mutex::new(LiveHistory::default()))
+}
+
+fn title_left_x(paint_lights: bool, insets: ChromeInsets) -> f32 {
+    let leading = titlebar_leading(paint_lights, insets);
+    if paint_lights {
+        // Fidelity chrome paints 12pt lights after the 13pt inset, then 14pt pad.
+        leading + 52.0 + 14.0
+    } else {
+        leading
+    }
+}
+
+fn record_live_titlebar(paint_lights: bool, insets: ChromeInsets) {
+    let snap = LiveTitlebar {
+        inset: insets.leading,
+        title_x: title_left_x(paint_lights, insets),
+    };
+    *live_titlebar_slot()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner()) = Some(snap);
+}
+
+/// Runtime `ChromeInsets.leading` and title left x from the last portrait frame.
+pub fn live_titlebar() -> Option<LiveTitlebar> {
+    *live_titlebar_slot()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+}
+
+fn record_live_history(s: &State) {
+    *live_history_slot()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner()) = LiveHistory {
+        expanded: s.history_expanded,
+        toggle: history_toggle_label(s),
+    };
+}
+
+/// History expand state from the last portrait frame.
+pub fn live_history() -> (bool, Option<String>) {
+    let snap = live_history_slot()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .clone();
+    (snap.expanded, snap.toggle)
+}
+
+/// Label of the history disclosure, if the thread currently shows one.
+pub fn history_toggle_label(s: &State) -> Option<String> {
+    let vm = thread_view_model(
+        &s.history,
+        s.history_expanded,
+        s.notice.as_deref(),
+        s.paused,
+        s.ix.open.is_some(),
+    );
+    if vm.earlier_hidden > 0 {
+        Some(format!("{} earlier", vm.earlier_hidden))
+    } else if s.history_expanded && s.history.len() > HISTORY_COLLAPSED_VISIBLE + 1 {
+        Some("Show less".into())
+    } else {
+        None
+    }
+}
+
+/// Same press path as the history disclosure button. Returns false if hidden.
+pub fn toggle_history_expanded(s: &mut State) -> bool {
+    if history_toggle_label(s).is_none() {
+        return false;
+    }
+    s.history_expanded = !s.history_expanded;
+    true
 }
 
 /// First-run / empty Sherpa card copy — peer tone, no Decisions jargon.
@@ -983,6 +1079,7 @@ fn titlebar(s: &State, dark: bool, insets: ChromeInsets) -> El {
     // add TITLE_AFTER_LIGHTS. Fidelity snaps paint 12pt lights at 13pt and keep
     // the mock title X (~79pt).
     let leading = titlebar_leading(paint_lights, insets);
+    record_live_titlebar(paint_lights, insets);
     let mut bar = row()
         .w_full()
         .h(insets.height.max(TITLEBAR_H))
@@ -1137,8 +1234,9 @@ fn history_toggle(expanded: bool, hidden: usize, dark: bool) -> El {
                 .label(label.clone())
                 .focusable(true)
                 .hover(t.hover)
-                .on_press(move |s: &mut State| {
-                    s.history_expanded = !expanded;
+                .key("history-toggle")
+                .on_press(|s: &mut State| {
+                    toggle_history_expanded(s);
                 })
                 .child(
                     row()
@@ -2031,6 +2129,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     let dark = prefs::appearance().is_dark(cx.system_dark());
     let t = theme::get(dark);
     let insets = cx.chrome_insets();
+    record_live_history(s);
 
     let mut body = col().w_full().grow(1.0).child(place_row(s, dark));
 
@@ -2200,6 +2299,20 @@ mod tests {
         assert_eq!(title_after_lights(76.0), 88.0);
         assert_eq!(title_after_lights(0.0), TITLE_LEADING_FALLBACK);
         assert!(title_after_lights(76.0) - 76.0 >= TITLE_AFTER_LIGHTS);
+    }
+
+    #[test]
+    fn history_toggle_expands_then_collapses() {
+        let mut s = sample_state();
+        scene_populated(&mut s);
+        s.history_expanded = false;
+        assert_eq!(history_toggle_label(&s).as_deref(), Some("2 earlier"));
+        assert!(toggle_history_expanded(&mut s));
+        assert!(s.history_expanded);
+        assert_eq!(history_toggle_label(&s).as_deref(), Some("Show less"));
+        assert!(toggle_history_expanded(&mut s));
+        assert!(!s.history_expanded);
+        assert_eq!(history_toggle_label(&s).as_deref(), Some("2 earlier"));
     }
 
     #[test]

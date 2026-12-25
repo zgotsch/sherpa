@@ -283,6 +283,71 @@ if ! kill -0 "$SHERPA_PID" 2>/dev/null; then
 fi
 pass "Sherpa launched pid $SHERPA_PID without crash"
 unmocked "real Sherpa binary pid $SHERPA_PID"
+
+note ""
+note "## Live titlebar inset"
+TITLEBAR_STATUS=""
+INSET=""
+TITLE_X=""
+for i in $(seq 1 40); do
+  TITLEBAR_STATUS="$(sherpa_status || true)"
+  INSET="$(printf '%s' "$TITLEBAR_STATUS" | json_get "['inset']" 2>/dev/null || true)"
+  TITLE_X="$(printf '%s' "$TITLEBAR_STATUS" | json_get "['title_x']" 2>/dev/null || true)"
+  if [[ "$INSET" != "None" && "$INSET" != "null" && -n "$INSET" ]]; then
+    break
+  fi
+  sleep 0.15
+done
+echo "$TITLEBAR_STATUS" >"$EVIDENCE/sherpa-status-titlebar.json"
+note "inset=$INSET title_x=$TITLE_X"
+if python3 -c 'import sys; inset=float(sys.argv[1]); title=float(sys.argv[2]); raise SystemExit(0 if inset > 0 and title >= inset + 12 else 1)' "$INSET" "$TITLE_X"; then
+  pass "live title_x=$TITLE_X clears ChromeInsets.leading=$INSET by 12pt"
+  unmocked "live macOS ChromeInsets.leading + title x"
+else
+  fail "live titlebar inset check failed: inset=$INSET title_x=$TITLE_X (need inset > 0 and title_x >= inset + 12)"
+fi
+
+note ""
+note "## History expand/collapse"
+sock "$CONTROL_SOCK" '{"cmd":"show"}' >/dev/null || true
+SEED="$(sock "$CONTROL_SOCK" '{"cmd":"seed_history"}' || true)"
+echo "$SEED" >"$EVIDENCE/history-seed.json"
+sleep 0.4
+COLLAPSED="$(sherpa_status)"
+echo "$COLLAPSED" >"$EVIDENCE/sherpa-status-history-collapsed.json"
+COLLAPSED_LABEL="$(printf '%s' "$COLLAPSED" | json_get "['history_toggle']")"
+COLLAPSED_OPEN="$(printf '%s' "$COLLAPSED" | json_get "['history_expanded']")"
+if [[ "$COLLAPSED_LABEL" == "2 earlier" ]] && ! truthy "$COLLAPSED_OPEN"; then
+  pass "history starts collapsed as '$COLLAPSED_LABEL'"
+else
+  fail "history collapsed state was toggle='$COLLAPSED_LABEL' expanded=$COLLAPSED_OPEN"
+fi
+EXPAND="$(sock "$CONTROL_SOCK" '{"cmd":"toggle_history"}' || true)"
+echo "$EXPAND" >"$EVIDENCE/history-expand.json"
+sleep 0.4
+EXPANDED="$(sherpa_status)"
+echo "$EXPANDED" >"$EVIDENCE/sherpa-status-history-expanded.json"
+EXPANDED_LABEL="$(printf '%s' "$EXPANDED" | json_get "['history_toggle']")"
+EXPANDED_OPEN="$(printf '%s' "$EXPANDED" | json_get "['history_expanded']")"
+if [[ "$EXPANDED_LABEL" == "Show less" ]] && truthy "$EXPANDED_OPEN"; then
+  pass "history toggle expanded to '$EXPANDED_LABEL'"
+else
+  fail "history expand state was toggle='$EXPANDED_LABEL' expanded=$EXPANDED_OPEN"
+fi
+COLLAPSE="$(sock "$CONTROL_SOCK" '{"cmd":"toggle_history"}' || true)"
+echo "$COLLAPSE" >"$EVIDENCE/history-collapse.json"
+sleep 0.4
+RECOLLAPSED="$(sherpa_status)"
+echo "$RECOLLAPSED" >"$EVIDENCE/sherpa-status-history-recollapsed.json"
+RECOLLAPSED_LABEL="$(printf '%s' "$RECOLLAPSED" | json_get "['history_toggle']")"
+RECOLLAPSED_OPEN="$(printf '%s' "$RECOLLAPSED" | json_get "['history_expanded']")"
+if [[ "$RECOLLAPSED_LABEL" == "2 earlier" ]] && ! truthy "$RECOLLAPSED_OPEN"; then
+  pass "history toggle collapsed back to '$RECOLLAPSED_LABEL'"
+  unmocked "history disclosure collapsed -> expanded -> collapsed"
+else
+  fail "history recollapse state was toggle='$RECOLLAPSED_LABEL' expanded=$RECOLLAPSED_OPEN"
+fi
+
 # Keep Sherpa from remaining the focused app so the testing editor can become frontmost.
 sock "$CONTROL_SOCK" '{"cmd":"hide"}' >/dev/null || true
 
