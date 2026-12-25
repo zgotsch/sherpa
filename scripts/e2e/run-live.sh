@@ -502,9 +502,20 @@ fi
 note ""
 note "## Judge path + Ask Sherpa"
 sock "$CONTROL_SOCK" '{"cmd":"set_interrupt","level":"also_when_stuck"}' >/dev/null
+INTERRUPT="$(sherpa_status | json_get "['interrupt']")"
+if [[ "$INTERRUPT" == "also_when_stuck" ]]; then
+  pass "interrupt set to also_when_stuck"
+else
+  fail "interrupt stayed $INTERRUPT"
+fi
 wait_editor_frontmost || fail "testing editor was not focused before judge"
+# Also-when-stuck only judges a stall-closed Error/Thrash candidate.
+# Open a batch, mark the error title through AX, type, then go idle past the 20s stall.
+sock "$EDITOR_SOCK" '{"cmd":"type","text":"fn broken(","delay_ms":30}' >/dev/null
 sock "$EDITOR_SOCK" '{"cmd":"error_title"}' >/dev/null
+sleep 0.8
 sock "$EDITOR_SOCK" '{"cmd":"type","text":"let x = ","delay_ms":30}' >/dev/null
+note "idle past stall window so the error batch can close as a candidate"
 
 if truthy "$SCREEN_TCC"; then
   note "Screen Recording granted — waiting past batch-close for /v1/activity/judge"
@@ -523,6 +534,11 @@ if truthy "$SCREEN_TCC"; then
     unmocked "batching → stub /v1/activity/judge"
   else
     fail "Screen Recording granted but /v1/activity/judge never arrived"
+    note "activity after judge wait: $(sherpa_status)"
+    note "stub log:"
+    cat "$STUB_LOG" | tee -a "$REPORT" || true
+    note "sherpa log tail:"
+    tail -n 60 "$SHERPA_LOG" | tee -a "$REPORT" || true
   fi
   # Speak-up commentary from the stub must land in Sherpa history / SQLite.
   SPOKE=0
