@@ -36,6 +36,7 @@ capture paused "$out/portrait-paused.png" 372x375
 capture missing-key "$out/portrait-missing-key.png" 372x375
 capture network "$out/portrait-network.png" 372x375
 capture capture "$out/portrait-capture.png" 372x375
+capture debug "$out/portrait-debug.png" 372x516
 
 # surface|mock_path
 surfaces="portrait-dark|design/stills/r3/windows/portrait.png
@@ -48,7 +49,8 @@ voice-composer|design/stills/r3/windows/portrait-listening.png
 portrait-paused|design/stills/r3/windows/portrait-paused.png
 portrait-missing-key|design/stills/r3/windows/portrait-missing-key.png
 portrait-network|design/stills/r3/windows/portrait-network.png
-portrait-capture|design/stills/r3/windows/portrait-capture.png"
+portrait-capture|design/stills/r3/windows/portrait-capture.png
+portrait-debug|design/stills/r3/windows/portrait-debug.png"
 
 failed=0
 blocked_fail=0

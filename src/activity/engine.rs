@@ -26,6 +26,7 @@ pub struct ActivityEngine {
     pending: Vec<ClosedBatch>,
     cooldown: CooldownGate,
     now_ms: u64,
+    incoming_events: u64,
 }
 
 impl ActivityEngine {
@@ -45,6 +46,7 @@ impl ActivityEngine {
             pending: Vec::new(),
             cooldown: CooldownGate::default(),
             now_ms: 0,
+            incoming_events: 0,
         }
     }
 
@@ -88,6 +90,18 @@ impl ActivityEngine {
         self.secure_input
     }
 
+    pub fn paused(&self) -> bool {
+        self.paused
+    }
+
+    pub fn incoming_events(&self) -> u64 {
+        self.incoming_events
+    }
+
+    pub fn open_batch_events(&self) -> usize {
+        self.open.as_ref().map(|batch| batch.event_count()).unwrap_or(0)
+    }
+
     pub fn cooldown(&self) -> &CooldownGate {
         &self.cooldown
     }
@@ -112,6 +126,12 @@ impl ActivityEngine {
         conn: Option<&Connection>,
     ) -> Result<(), String> {
         self.now_ms = now_ms;
+        if matches!(
+            event,
+            ActivityEvent::Hid(_) | ActivityEvent::Ax(_) | ActivityEvent::Focus { .. }
+        ) {
+            self.incoming_events = self.incoming_events.saturating_add(1);
+        }
         match event {
             ActivityEvent::Pause(true) => {
                 self.paused = true;

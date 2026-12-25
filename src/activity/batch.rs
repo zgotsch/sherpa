@@ -115,6 +115,10 @@ impl OpenBatch {
         self.events == 0 && !self.error
     }
 
+    pub fn event_count(&self) -> usize {
+        self.events
+    }
+
     pub fn close(self, reason: CloseReason, stalled: bool, afk: bool) -> ClosedBatch {
         let kind = classify(&self.counts, self.error);
         let candidate = !afk && stalled && matches!(kind, BatchKind::Thrash | BatchKind::Error);

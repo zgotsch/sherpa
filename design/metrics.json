@@ -98,7 +98,8 @@
       "portrait-paused",
       "portrait-missing-key",
       "portrait-network",
-      "portrait-capture"
+      "portrait-capture",
+      "portrait-debug"
     ],
     "surface_size_pt": {
       "portrait-dark": [
@@ -172,6 +173,10 @@
       "portrait-capture": [
         372,
         375
+      ],
+      "portrait-debug": [
+        372,
+        516
       ]
     },
     "color_roles": {

@@ -308,6 +308,9 @@ pub fn load_prefs_conn(conn: &Connection) -> Result<Prefs, String> {
     {
         prefs.appearance = appearance;
     }
+    if let Some(v) = setting_get(conn, "debug_mode")? {
+        prefs.debug_mode = matches!(v.as_str(), "1" | "true" | "yes");
+    }
     prefs.allowlist = load_allowlist_conn(conn)?;
     if prefs.allowlist.is_empty() {
         prefs.allowlist = allowlist::default_allowlist_entries();
@@ -328,6 +331,11 @@ pub fn save_prefs_conn(conn: &Connection, prefs: &Prefs) -> Result<(), String> {
     setting_set(&tx, "input_modality", &enum_str(&prefs.input_modality)?)?;
     setting_set(&tx, "push_to_talk_key", &prefs.push_to_talk_key)?;
     setting_set(&tx, "appearance", &enum_str(&prefs.appearance)?)?;
+    setting_set(
+        &tx,
+        "debug_mode",
+        if prefs.debug_mode { "true" } else { "false" },
+    )?;
     save_allowlist_conn(&tx, &prefs.allowlist)?;
     tx.commit().map_err(|e| e.to_string())?;
     Ok(())
@@ -802,6 +810,7 @@ mod tests {
             always_on_top: true,
             window_position: WindowPosition::TopLeft,
             appearance: Appearance::Light,
+            debug_mode: true,
             allowlist: allowlist.clone(),
             ..Prefs::default()
         };
@@ -823,6 +832,7 @@ mod tests {
         assert!(loaded.always_on_top);
         assert_eq!(loaded.window_position, WindowPosition::TopLeft);
         assert_eq!(loaded.appearance, Appearance::Light);
+        assert!(loaded.debug_mode);
         assert!(
             loaded
                 .allowlist

@@ -71,6 +71,13 @@ pub struct PlatformCaptureBackend {
     pub paused: bool,
 }
 
+#[cfg(not(target_os = "macos"))]
+impl PlatformCaptureBackend {
+    pub fn with_halt_flags(paused: bool) -> Self {
+        Self { paused }
+    }
+}
+
 #[cfg(target_os = "macos")]
 impl CaptureBackend for super::macos_cg::MacCaptureBackend {
     fn frontmost_app(&self) -> Result<Option<FrontmostApp>, CaptureError> {

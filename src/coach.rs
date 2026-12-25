@@ -288,6 +288,8 @@ fn run_loop(
     let mut pause_cleared = false;
     let mut first_turn = true;
     let mut missing_key_notice = crate::activity::AutoMissingKeyNotice::default();
+    let mut last_debug_app: Option<String> = None;
+    let mut last_debug_allowlisted = false;
 
     loop {
         if !first_turn {
@@ -321,6 +323,14 @@ fn run_loop(
                 pause_cleared = true;
             }
             set_status(&handle, &mut last_status_key, PrivacyStatus::Paused, None);
+            publish_debug(
+                &handle,
+                &engine,
+                &flags,
+                last_debug_app.as_deref(),
+                last_debug_allowlisted,
+                now_ms,
+            );
             continue;
         }
         if pause_cleared || crate::activity::input_paused() {
@@ -346,6 +356,9 @@ fn run_loop(
                 last_raised_bundle = None;
                 crate::activity::discard_queued_live();
                 set_status(&handle, &mut last_status_key, PrivacyStatus::Idle, None);
+                last_debug_app = None;
+                last_debug_allowlisted = false;
+                publish_debug(&handle, &engine, &flags, None, false, now_ms);
                 continue;
             }
         };
@@ -355,6 +368,9 @@ fn run_loop(
             last_raised_bundle = None;
             crate::activity::discard_queued_live();
             set_status(&handle, &mut last_status_key, PrivacyStatus::Idle, None);
+            last_debug_app = None;
+            last_debug_allowlisted = false;
+            publish_debug(&handle, &engine, &flags, None, false, now_ms);
             continue;
         };
 
@@ -373,6 +389,21 @@ fn run_loop(
             },
         );
         crate::activity::ingest_live(&mut engine, now_ms, crate::activity::ActivityEvent::Tick);
+        last_debug_app = Some(
+            allowed_front
+                .as_ref()
+                .map(|app| app.display_name.clone())
+                .unwrap_or_else(|| front.name.clone()),
+        );
+        last_debug_allowlisted = allowed_front.is_some();
+        publish_debug(
+            &handle,
+            &engine,
+            &flags,
+            last_debug_app.as_deref(),
+            last_debug_allowlisted,
+            now_ms,
+        );
         if let Some(pid) = front.pid
             && allowed_front.is_some()
         {
@@ -462,6 +493,14 @@ fn run_loop(
             }
             cooldown_until = Some(now + PERMISSION_BACKOFF);
             engine.discard_pending();
+            publish_debug(
+                &handle,
+                &engine,
+                &flags,
+                last_debug_app.as_deref(),
+                true,
+                now_ms,
+            );
             continue;
         }
         permission_notice_key.clear();
@@ -515,6 +554,14 @@ fn run_loop(
                 &mut last_status_key,
                 &mut cooldown_until,
                 &mut missing_key_notice,
+            );
+            publish_debug(
+                &handle,
+                &engine,
+                &flags,
+                last_debug_app.as_deref(),
+                true,
+                now_ms,
             );
             continue;
         }
@@ -969,6 +1016,18 @@ fn judge_closed_batches(
                 );
                 return;
             }
+            match outcome {
+                crate::activity::JudgeApplyOutcome::Speak => {
+                    crate::debug::note_judge_spoke(&judged.reason);
+                }
+                crate::activity::JudgeApplyOutcome::Quiet => {
+                    crate::debug::note_judge_quiet(&judged.reason);
+                }
+                crate::activity::JudgeApplyOutcome::Failed => {
+                    crate::debug::note_judge_error("judge failed");
+                }
+                crate::activity::JudgeApplyOutcome::Dropped => {}
+            }
             if matches!(outcome, crate::activity::JudgeApplyOutcome::Speak) {
                 if let Some(reply) = reply.as_ref()
                     && let (Some(region), Some(bounds)) = (reply.attention, frame.window_bounds)
@@ -1078,6 +1137,7 @@ fn judge_closed_batches(
                 );
                 return;
             }
+            crate::debug::note_judge_error(&err);
             eprintln!("sherpa: activity judge failed: {err}");
             handle.update(|s, _| {
                 s.privacy = PrivacyStatus::Watching;
@@ -1140,6 +1200,32 @@ pub(crate) fn apply_privacy_to_editor_memory(
     ) {
         *last_frontmost = None;
     }
+}
+
+fn publish_debug(
+    handle: &AppHandle<State>,
+    engine: &crate::activity::ActivityEngine,
+    flags: &ControlFlags,
+    focused_app: Option<&str>,
+    allowlisted: bool,
+    now_ms: u64,
+) {
+    let snap = crate::debug::from_live(
+        engine,
+        focused_app,
+        allowlisted,
+        flags.paused(),
+        crate::prefs::interrupt_level(),
+        now_ms,
+    );
+    crate::debug::publish(snap.clone());
+    handle.update(move |s, _| {
+        // `--scene debug` keeps the still fixture; live runs always take the snapshot.
+        if s.debug_preview {
+            return;
+        }
+        s.debug = snap;
+    });
 }
 
 fn set_status(

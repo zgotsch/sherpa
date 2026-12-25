@@ -58,6 +58,7 @@ Requires: macOS, Rust toolchain, Node ≥22, `harness/pi-durable/node_modules`, 
 | --- | --- |
 | Privacy gate (F5/F11) | `cargo run -- --smoke-fake` — assert `privacy_gate_no_network` PASS in `dist/smoke/report.md` |
 | Live privacy + observers | `mise run e2e` — real Sherpa + testing editor; read `UNMOCKED` / `SKIP_TCC` in the report |
+| Debug pipeline | `cargo test debug::` plus `mise run e2e` (`status.debug` from the real testing editor) |
 | Ask Sherpa (SHE-20) | `cargo test she20_` / `thinking_label` / `lead_history` — plus smoke `comment_now_paused` / `comment_now_no_key`; live Ask is in `mise run e2e` when Screen Recording is granted |
 | Sidecar decisions (F7) | `cd harness/pi-durable && npm test` |
 | Screen Recording CLI | `cargo run -- --check-screen-permission`; `cargo run -- --diagnose-screen-permission` (exit 0/1/2) |

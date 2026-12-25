@@ -10,6 +10,7 @@ The live suite launches the real `sherpa` binary with OS hooks on, drives a real
 - `tcc-report` — hosted runners print `UNMOCKED` vs `SKIP_TCC` instead of silently skipping core launch.
 - `titlebar-inset` — live `status.inset` / `status.title_x` prove `title_x >= inset + 12` on macOS.
 - `history-toggle` — seed populated history, then toggle collapsed → expanded → collapsed.
+- `debug-live` — `SHERPA_DEBUG=1` status.debug tracks real testing-editor events, off-list, Pause, and judge.
 
 ## How to get to it (user POV)
 

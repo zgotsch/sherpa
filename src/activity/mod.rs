@@ -33,6 +33,7 @@ pub use config::ActivityConfig;
 pub use engine::ActivityEngine;
 pub use event::ActivityEvent;
 pub use judge::ActivityJudge;
+pub use presence::Presence;
 pub use speak::speak_situation_for_tag;
 pub use wake::{drain_live, notify_control, wait as wait_wake};
 
@@ -49,8 +50,6 @@ pub use judge::{
     AFK_JUDGE, READING_JUDGE, STEADY_CODING_JUDGE, STEADY_CODING_MISTAKE_JUDGE, STUCK_ERROR_JUDGE,
     THRASHING_JUDGE,
 };
-#[cfg(test)]
-pub use presence::Presence;
 #[cfg(test)]
 pub use privacy::summary_has_typed_chars;
 #[cfg(test)]
