@@ -17,6 +17,7 @@ from PIL import Image
 
 PORTRAIT_H = {
     "portrait.png": 375,
+    "portrait-expanded.png": 435,
     "portrait-light.png": 375,
     "portrait-listening.png": 375,
     "portrait-show.png": 375,

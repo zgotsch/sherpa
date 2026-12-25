@@ -31,6 +31,7 @@ if (!url) {
 
 const shots = [
   { name: "portrait", select: '[data-still="portrait"]', width: 420 },
+  { name: "portrait-expanded", select: '[data-still="portrait-expanded"]', width: 420 },
   { name: "portrait-light", select: '[data-still="portrait-light"]', dark: false, width: 420 },
   { name: "portrait-edit", select: '[data-still="portrait-edit"]', width: 420 },
   { name: "portrait-applied", select: '[data-still="portrait-applied"]', width: 420 },
