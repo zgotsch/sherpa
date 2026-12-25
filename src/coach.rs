@@ -1217,6 +1217,7 @@ fn publish_debug(
         flags.paused(),
         crate::prefs::interrupt_level(),
         now_ms,
+        crate::debug::last_judge(),
     );
     crate::debug::publish(snap.clone());
     handle.update(move |s, _| {

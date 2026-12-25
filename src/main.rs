@@ -205,18 +205,18 @@ fn placeholder_state() -> State {
         api_key_present: false,
         api_key_source: None,
         last_frontmost: None,
-            last_editor_pid: None,
+        last_editor_pid: None,
         ix: interactions::InteractionState::default(),
         attention: None,
         window: Arc::new(Mutex::new(None)),
         flags: Arc::new(ControlFlags::default()),
-            tray: StatusTray::new(),
-            settings: SettingsBridge::new(),
-            debug: debug::DebugSnapshot::default(),
-            debug_expanded: true,
-            debug_preview: false,
-        }
+        tray: StatusTray::new(),
+        settings: SettingsBridge::new(),
+        debug: debug::DebugSnapshot::default(),
+        debug_expanded: true,
+        debug_preview: false,
     }
+}
 
 fn main() {
     let args: Vec<String> = std::env::args().collect();

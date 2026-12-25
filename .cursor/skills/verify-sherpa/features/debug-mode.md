@@ -17,8 +17,8 @@ Opt-in live pipeline strip. Off by default: Settings → General → Debug, or `
 
 ## Driving it with cargo test / live E2E
 
-- `cargo test debug::` — snapshot updates across focus/allowlist, batch counts, stall, `secure_input`, `OnlyWhenAsked`, and judge outcomes.
-- `mise run e2e` with `SHERPA_DEBUG=1` — control `status.debug` must move when the testing editor is focused and typed into, then show `not_allowlisted` / `paused` on those live switches.
+- `cargo test debug::` — snapshot updates across focus/allowlist, batch counts, stall, `secure_input`, `OnlyWhenAsked`, and judge outcomes. Identical focus polls plus Tick leave `incoming_events` unchanged; HID or AX raises it.
+- `mise run e2e` with `SHERPA_DEBUG=1` — `status.debug.incoming_events` must stay flat across idle focus polls, then rise after real testing-editor typing (HID if Input Monitoring is granted; otherwise AX or the focus switch). Missing Input Monitoring is `SKIP_TCC`, not an UNMOCKED HID claim. Then show `not_allowlisted` / `paused` on those live switches.
 
 ## Gotchas
 

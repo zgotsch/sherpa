@@ -2419,7 +2419,10 @@ mod tests {
     fn debug_chrome_stays_off_unless_preview_or_enabled() {
         let mut s = sample_state();
         assert!(!s.debug_preview);
-        assert!(!debug_chrome_visible(&s) || crate::debug::env_override());
+        assert!(!crate::prefs::Prefs::default().debug_mode);
+        assert!(!crate::debug::enabled_from(false, false));
+        assert!(crate::debug::enabled_from(true, false));
+        assert!(crate::debug::enabled_from(false, true));
         s.debug_preview = true;
         s.debug = crate::debug::scene_snapshot();
         assert!(debug_chrome_visible(&s));

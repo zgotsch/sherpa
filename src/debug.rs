@@ -34,9 +34,9 @@ impl LastJudge {
     fn reason(&self) -> &str {
         match self {
             Self::NoneYet => "",
-            Self::Spoke { reason, .. } | Self::Quiet { reason, .. } | Self::Error { reason, .. } => {
-                reason
-            }
+            Self::Spoke { reason, .. }
+            | Self::Quiet { reason, .. }
+            | Self::Error { reason, .. } => reason,
         }
     }
 
@@ -133,13 +133,20 @@ fn judge_slot() -> &'static Mutex<LastJudge> {
 }
 
 fn env_flag(name: &str) -> bool {
+    env_flag_enabled(&std::env::var(name).unwrap_or_default())
+}
+
+/// Parse a `SHERPA_DEBUG` value without reading process env.
+pub fn env_flag_enabled(value: &str) -> bool {
     matches!(
-        std::env::var(name)
-            .unwrap_or_default()
-            .to_ascii_lowercase()
-            .as_str(),
+        value.to_ascii_lowercase().as_str(),
         "1" | "true" | "yes" | "on"
     )
+}
+
+/// Effective debug chrome from explicit env + pref bits. Tests pass these in.
+pub fn enabled_from(env_on: bool, pref_on: bool) -> bool {
+    env_on || pref_on
 }
 
 /// `SHERPA_DEBUG=1` turns the strip on for this process only.
@@ -149,7 +156,7 @@ pub fn env_override() -> bool {
 
 /// Effective debug chrome: env override or the persisted Settings toggle.
 pub fn enabled() -> bool {
-    env_override() || prefs::debug_mode()
+    enabled_from(env_override(), prefs::debug_mode())
 }
 
 pub fn current() -> DebugSnapshot {
@@ -195,13 +202,8 @@ fn note_judge(value: LastJudge) {
     *judge_slot().lock().unwrap_or_else(|e| e.into_inner()) = value;
 }
 
-#[cfg(test)]
-pub fn reset_for_test() {
-    publish(DebugSnapshot::default());
-    note_judge(LastJudge::NoneYet);
-}
-
 /// Build a snapshot from the live engine and the focused-app probe.
+/// `last_judge` is passed in so tests do not share process-wide judge state.
 pub fn from_live(
     engine: &ActivityEngine,
     focused_app: Option<&str>,
@@ -209,6 +211,7 @@ pub fn from_live(
     paused: bool,
     interrupt: InterruptLevel,
     now_ms: u64,
+    last_judge: LastJudge,
 ) -> DebugSnapshot {
     let presence = engine.presence();
     DebugSnapshot {
@@ -223,7 +226,7 @@ pub fn from_live(
         presence,
         paused,
         gates: active_gates(engine, allowlisted, paused, interrupt, presence, now_ms),
-        last_judge: last_judge(),
+        last_judge,
     }
 }
 
@@ -298,10 +301,7 @@ pub fn view_model(snapshot: &DebugSnapshot) -> DebugView {
     };
     let summary = format!(
         "{} · {} · {}",
-        snapshot
-            .focused_app
-            .as_deref()
-            .unwrap_or("No focused app"),
+        snapshot.focused_app.as_deref().unwrap_or("No focused app"),
         snapshot.incoming_events,
         gate
     );
@@ -354,12 +354,7 @@ fn format_local_hms(unix_secs: u64) -> String {
         }
     }
     let day = unix_secs % 86_400;
-    format!(
-        "{:02}:{:02}:{:02}",
-        day / 3600,
-        (day % 3600) / 60,
-        day % 60
-    )
+    format!("{:02}:{:02}:{:02}", day / 3600, (day % 3600) / 60, day % 60)
 }
 
 /// Deterministic still fixture for `--scene debug`.
@@ -406,23 +401,39 @@ mod tests {
             .unwrap_or_else(|e| panic!("{e}"));
     }
 
+    fn live(
+        engine: &ActivityEngine,
+        focused_app: Option<&str>,
+        allowlisted: bool,
+        paused: bool,
+        interrupt: InterruptLevel,
+        now_ms: u64,
+    ) -> DebugSnapshot {
+        from_live(
+            engine,
+            focused_app,
+            allowlisted,
+            paused,
+            interrupt,
+            now_ms,
+            LastJudge::NoneYet,
+        )
+    }
+
     #[test]
     fn debug_off_by_default_unless_env_or_pref() {
         assert!(!crate::prefs::Prefs::default().debug_mode);
-        let previous = std::env::var("SHERPA_DEBUG").ok();
-        unsafe { std::env::remove_var("SHERPA_DEBUG") };
-        assert!(!env_override());
-        unsafe { std::env::set_var("SHERPA_DEBUG", "1") };
-        assert!(env_override());
-        match previous {
-            Some(v) => unsafe { std::env::set_var("SHERPA_DEBUG", v) },
-            None => unsafe { std::env::remove_var("SHERPA_DEBUG") },
-        }
+        assert!(!env_flag_enabled(""));
+        assert!(!env_flag_enabled("0"));
+        assert!(env_flag_enabled("1"));
+        assert!(env_flag_enabled("true"));
+        assert!(!enabled_from(false, false));
+        assert!(enabled_from(true, false));
+        assert!(enabled_from(false, true));
     }
 
     #[test]
     fn snapshot_tracks_focus_allowlist_and_batch_events() {
-        reset_for_test();
         let mut engine = fresh_engine();
         focus(&mut engine, 0, "dev.zed.Zed", true);
         engine
@@ -431,7 +442,7 @@ mod tests {
         engine
             .ingest(2, ActivityEvent::Hid(HidSample::key()), None)
             .unwrap_or_else(|e| panic!("{e}"));
-        let snap = from_live(
+        let snap = live(
             &engine,
             Some("Zed"),
             true,
@@ -454,7 +465,7 @@ mod tests {
         assert_eq!(vm.judge, "none yet");
 
         focus(&mut engine, 3, "com.apple.Safari", false);
-        let away = from_live(
+        let away = live(
             &engine,
             Some("Safari"),
             false,
@@ -469,6 +480,41 @@ mod tests {
     }
 
     #[test]
+    fn incoming_count_ignores_identical_focus_polls_and_ticks() {
+        let mut engine = fresh_engine();
+        focus(&mut engine, 0, "dev.zed.Zed", true);
+        let after_focus = engine.incoming_events();
+        assert_eq!(after_focus, 1);
+        focus(&mut engine, 1, "dev.zed.Zed", true);
+        focus(&mut engine, 2, "dev.zed.Zed", true);
+        engine
+            .ingest(3, ActivityEvent::Tick, None)
+            .unwrap_or_else(|e| panic!("{e}"));
+        engine
+            .ingest(4, ActivityEvent::Tick, None)
+            .unwrap_or_else(|e| panic!("{e}"));
+        assert_eq!(engine.incoming_events(), after_focus);
+
+        engine
+            .ingest(5, ActivityEvent::Hid(HidSample::key()), None)
+            .unwrap_or_else(|e| panic!("{e}"));
+        assert_eq!(engine.incoming_events(), after_focus + 1);
+
+        engine
+            .ingest(
+                6,
+                ActivityEvent::Ax(crate::activity::event::AxHint {
+                    pid: 1,
+                    title: Some("main.rs".into()),
+                    error_hint: false,
+                }),
+                None,
+            )
+            .unwrap_or_else(|e| panic!("{e}"));
+        assert_eq!(engine.incoming_events(), after_focus + 2);
+    }
+
+    #[test]
     fn snapshot_reports_stall_window_after_quiet_hid() {
         let mut engine = fresh_engine();
         focus(&mut engine, 0, "dev.zed.Zed", true);
@@ -479,7 +525,7 @@ mod tests {
         engine
             .ingest(1 + stall_ms, ActivityEvent::Tick, None)
             .unwrap_or_else(|e| panic!("{e}"));
-        let snap = from_live(
+        let snap = live(
             &engine,
             Some("Zed"),
             true,
@@ -496,7 +542,7 @@ mod tests {
         let mut engine = fresh_engine();
         focus(&mut engine, 0, "dev.zed.Zed", true);
         engine.set_secure_input(true);
-        let secure = from_live(
+        let secure = live(
             &engine,
             Some("Zed"),
             true,
@@ -511,7 +557,7 @@ mod tests {
         engine
             .ingest(1, ActivityEvent::Pause(true), None)
             .unwrap_or_else(|e| panic!("{e}"));
-        let paused = from_live(
+        let paused = live(
             &engine,
             Some("Zed"),
             true,
@@ -524,7 +570,7 @@ mod tests {
 
         let mut engine = fresh_engine();
         focus(&mut engine, 0, "dev.zed.Zed", true);
-        let asked = from_live(
+        let asked = live(
             &engine,
             Some("Zed"),
             true,
@@ -539,8 +585,6 @@ mod tests {
 
     #[test]
     fn last_judge_records_spoke_quiet_and_error() {
-        reset_for_test();
-        note_judge_spoke("stuck on the error title");
         let mut engine = fresh_engine();
         focus(&mut engine, 0, "dev.zed.Zed", true);
         let spoke = from_live(
@@ -550,11 +594,17 @@ mod tests {
             false,
             InterruptLevel::AlsoWhenStuck,
             0,
+            LastJudge::Spoke {
+                reason: "stuck on the error title".into(),
+                stamp: "14:02:11".into(),
+            },
         );
         assert!(matches!(spoke.last_judge, LastJudge::Spoke { .. }));
-        assert!(view_model(&spoke).judge.starts_with("spoke · stuck on the error title · "));
+        assert_eq!(
+            view_model(&spoke).judge,
+            "spoke · stuck on the error title · 14:02:11"
+        );
 
-        note_judge_quiet("reading");
         let quiet = from_live(
             &engine,
             Some("Zed"),
@@ -562,10 +612,16 @@ mod tests {
             false,
             InterruptLevel::AlsoWhenIErr,
             0,
+            LastJudge::Quiet {
+                reason: "reading".into(),
+                stamp: "14:02:12".into(),
+            },
         );
-        assert!(view_model(&quiet).judge.starts_with("stayed quiet · reading · "));
+        assert_eq!(
+            view_model(&quiet).judge,
+            "stayed quiet · reading · 14:02:12"
+        );
 
-        note_judge_error("sidecar timeout");
         let err = from_live(
             &engine,
             Some("Zed"),
@@ -573,9 +629,12 @@ mod tests {
             false,
             InterruptLevel::AlsoWhenIErr,
             0,
+            LastJudge::Error {
+                reason: "sidecar timeout".into(),
+                stamp: "14:02:13".into(),
+            },
         );
-        assert!(view_model(&err).judge.starts_with("error · sidecar timeout · "));
-        reset_for_test();
+        assert_eq!(view_model(&err).judge, "error · sidecar timeout · 14:02:13");
     }
 
     #[test]
@@ -586,7 +645,7 @@ mod tests {
             .ingest(1, ActivityEvent::Hid(HidSample::key()), None)
             .unwrap_or_else(|e| panic!("{e}"));
         engine.note_model_call(1);
-        let cooling = from_live(
+        let cooling = live(
             &engine,
             Some("Zed"),
             true,
@@ -600,7 +659,7 @@ mod tests {
         engine
             .ingest(1 + afk_ms, ActivityEvent::Tick, None)
             .unwrap_or_else(|e| panic!("{e}"));
-        let afk = from_live(
+        let afk = live(
             &engine,
             Some("Zed"),
             true,

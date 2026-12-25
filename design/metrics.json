@@ -92,14 +92,14 @@
       "settings-apps",
       "settings-access",
       "settings-access-ax-off",
-      "settings-access-mismatch"
+      "settings-access-mismatch",
+      "portrait-debug"
     ],
     "advisory_surfaces": [
       "portrait-paused",
       "portrait-missing-key",
       "portrait-network",
-      "portrait-capture",
-      "portrait-debug"
+      "portrait-capture"
     ],
     "surface_size_pt": {
       "portrait-dark": [
