@@ -41,7 +41,7 @@ final class EditorDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         scroll.documentView = textView
         window.contentView = scroll
         window.makeKeyAndOrderFront(nil)
-        NSApp.activate(ignoringOtherApps: true)
+        NSApp.activate()
 
         startSocket()
         fputs("testing-editor: ready role=\(role) pid=\(ProcessInfo.processInfo.processIdentifier)\n", stderr)
@@ -145,7 +145,7 @@ final class EditorDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     func focus() {
         window.makeKeyAndOrderFront(nil)
-        NSApp.activate(ignoringOtherApps: true)
+        NSApp.activate()
     }
 
     func typeCadence(text: String, delayMs: Int) -> [String: Any] {
@@ -164,7 +164,7 @@ final class EditorDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         let bundle = otherBundle
         let apps = NSRunningApplication.runningApplications(withBundleIdentifier: bundle)
         if let app = apps.first {
-            app.activate(options: [.activateIgnoringOtherApps])
+            app.activate()
             return ["ok": true, "activated": bundle, "pid": Int(app.processIdentifier)]
         }
         return ["ok": false, "error": "other app \(bundle) is not running"]

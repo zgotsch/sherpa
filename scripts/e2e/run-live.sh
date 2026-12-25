@@ -125,16 +125,30 @@ pass "testing editor apps packaged"
 
 note ""
 note "## Stub sidecar (model/network boundary only)"
-node "$ROOT/harness/e2e/stub-sidecar.mjs" >"$EVIDENCE/stub.log" 2>&1 &
+SHERPA_PI_DURABLE_PORT="$PORT" \
+SHERPA_PI_DURABLE_HOST="127.0.0.1" \
+SHERPA_E2E_STUB_LOG="$STUB_LOG" \
+  node "$ROOT/harness/e2e/stub-sidecar.mjs" >"$EVIDENCE/stub.log" 2>&1 &
 STUB_PID=$!
 record_pid "$STUB_PID"
-for i in $(seq 1 40); do
-  if curl -fsS "http://127.0.0.1:${PORT}/health" >/dev/null 2>&1; then
+STUB_UP=0
+for i in $(seq 1 50); do
+  if curl -fsS "http://127.0.0.1:${PORT}/health" >"$EVIDENCE/stub-health.json" 2>/dev/null; then
+    STUB_UP=1
+    break
+  fi
+  if ! kill -0 "$STUB_PID" 2>/dev/null; then
     break
   fi
   sleep 0.1
 done
-curl -fsS "http://127.0.0.1:${PORT}/health" | tee "$EVIDENCE/stub-health.json" >/dev/null
+if [[ "$STUB_UP" -ne 1 ]]; then
+  echo "e2e: stub sidecar did not become healthy on port $PORT" >&2
+  echo "----- stub.log -----" >&2
+  cat "$EVIDENCE/stub.log" >&2 || true
+  fail "stub sidecar health on port $PORT"
+  exit 1
+fi
 pass "stub sidecar health on port $PORT"
 
 note ""
