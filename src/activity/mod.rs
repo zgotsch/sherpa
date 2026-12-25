@@ -15,6 +15,8 @@ pub(crate) mod judge;
 mod presence;
 mod privacy;
 #[cfg(test)]
+mod pbt;
+#[cfg(test)]
 pub(crate) mod replay;
 mod speak;
 pub(crate) mod wake;

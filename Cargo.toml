@@ -99,3 +99,6 @@ dbg_macro = "deny"
 todo = "warn"
 unwrap_used = "warn"
 expect_used = "warn"
+
+[dev-dependencies]
+hegeltest = "0.54.10"

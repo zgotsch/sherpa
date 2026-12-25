@@ -22,3 +22,5 @@ dist/fidelity/
 !/.agents/skills/sherpa-ui-copy
 skills-lock.json
 __pycache__/
+.hegel/
+

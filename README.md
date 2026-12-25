@@ -57,6 +57,9 @@ Checks:
 
 ```sh
 cargo test
+# Hegel (`hegeltest`) property tests run in the same `cargo test`.
+# No Python, Hegel CLI, or extra server. CI uses Hegel's `ci` profile
+# (derandomized). Failures print a reproduce blob.
 cargo clippy --all-targets -- -D warnings
 mise run smoke-fake
 mise run sidecar-test
