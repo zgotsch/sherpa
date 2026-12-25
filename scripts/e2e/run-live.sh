@@ -387,11 +387,11 @@ else
   fi
 fi
 
-if [[ "${ROWS:-0}" -gt 0 ]] && activity_has_allowlisted_editor "$STATUS"; then
+if [[ "${ROWS:-0}" -gt 0 ]] && activity_has_allowlisted_editor "$STATUS" && activity_has_hid_keys "$STATUS"; then
   unmocked "SQLite activity_buffer persistence from live allowlisted focus/AX/HID ingest"
-  pass "positive control: allowlisted activity recorded before switch rows=$ROWS"
+  pass "positive control: allowlisted HID rows recorded before switch rows=$ROWS"
 else
-  fail "no allowlisted SQLite activity rows after testing editor focus"
+  fail "no allowlisted SQLite HID rows after testing editor focus"
 fi
 
 note ""
@@ -399,6 +399,8 @@ note "## Privacy: non-allowlisted window"
 BEFORE_STUB="$(stub_line_count "$STUB_LOG")"
 sock "$EDITOR_SOCK" '{"cmd":"activate_other"}' >/dev/null || true
 wait_other_frontmost || fail "non-allowlisted window did not become focused"
+sleep 1.5
+OFFLIST_BEFORE="$(sherpa_status)"
 sock "$OTHER_SOCK" '{"cmd":"type","text":"secret notes","delay_ms":20}' >/dev/null
 if truthy "$SCREEN_TCC"; then
   # Past the default batch-close / stall window so a leaked judge would have time to POST.
@@ -410,11 +412,18 @@ STATUS="$(sherpa_status)"
 echo "$STATUS" >"$EVIDENCE/sherpa-status-offlist.json"
 AFTER_STUB="$(stub_line_count "$STUB_LOG")"
 NEW_STUB="$(stub_lines_after "$STUB_LOG" "$BEFORE_STUB")"
-if activity_has_leak "$STATUS" >/dev/null; then
-  fail "non-allowlisted activity leaked into SQLite"
-else
-  pass "local capture: no secret notes / testing-other rows after off-list switch"
+OFFLIST_DELTA_OK=1
+if activity_gained_rows "$OFFLIST_BEFORE" "$STATUS"; then
+  OFFLIST_DELTA_OK=0
+fi
+if activity_has_offlist_bundle "$STATUS"; then
+  OFFLIST_DELTA_OK=0
+fi
+if [[ "$OFFLIST_DELTA_OK" -eq 1 ]]; then
+  pass "local capture: zero new SQLite rows and no testing-other bundle after off-list switch"
   unmocked "SQLite privacy gate on real NSWorkspace switch to non-allowlisted app"
+else
+  fail "non-allowlisted activity wrote SQLite rows (delta or testing-other bundle)"
 fi
 if truthy "$SCREEN_TCC"; then
   if [[ -z "$NEW_STUB" ]]; then
@@ -436,11 +445,11 @@ sleep 2
 STATUS="$(sherpa_status)"
 echo "$STATUS" >"$EVIDENCE/sherpa-status-back.json"
 ROWS="$(printf '%s' "$STATUS" | json_get "['activity_rows']")"
-if [[ "${ROWS:-0}" -gt 0 ]] && activity_has_allowlisted_editor "$STATUS"; then
-  pass "positive control: allowlisted activity recorded after switching back rows=$ROWS"
+if [[ "${ROWS:-0}" -gt 0 ]] && activity_has_allowlisted_editor "$STATUS" && activity_has_hid_keys "$STATUS"; then
+  pass "positive control: allowlisted HID rows recorded after switching back rows=$ROWS"
   unmocked "allowlisted capture resumes after returning to the testing editor"
 else
-  fail "allowlisted activity was not recorded after switching back"
+  fail "allowlisted HID rows were not recorded after switching back"
 fi
 
 note ""
@@ -448,6 +457,8 @@ note "## Privacy: Pause"
 wait_editor_frontmost || fail "testing editor was not focused before Pause"
 sleep 0.6
 sock "$CONTROL_SOCK" '{"cmd":"pause"}' >/dev/null
+sleep 1.2
+PAUSE_BEFORE="$(sherpa_status)"
 BEFORE_STUB="$(stub_line_count "$STUB_LOG")"
 sock "$EDITOR_SOCK" '{"cmd":"type","text":"paused typing","delay_ms":20}' >/dev/null
 if truthy "$SCREEN_TCC"; then
@@ -465,10 +476,10 @@ if truthy "$PAUSED"; then
 else
   fail "Pause control path failed paused=$PAUSED"
 fi
-if activity_has_leak "$STATUS" >/dev/null; then
-  fail "paused typing leaked into SQLite"
+if activity_gained_rows "$PAUSE_BEFORE" "$STATUS"; then
+  fail "paused typing wrote new SQLite activity rows"
 else
-  pass "local capture: no paused typing rows while paused"
+  pass "local capture: zero new SQLite rows during Pause"
   unmocked "SQLite privacy gate while paused"
 fi
 if truthy "$SCREEN_TCC"; then
@@ -487,16 +498,17 @@ pass "resume accepted"
 note ""
 note "## Positive control: resume allowlisted capture"
 wait_editor_frontmost || fail "testing editor was not focused after resume"
+RESUME_BEFORE="$(sherpa_status)"
 sock "$EDITOR_SOCK" '{"cmd":"type","text":"after resume","delay_ms":25}' >/dev/null
 sleep 2
 STATUS="$(sherpa_status)"
 echo "$STATUS" >"$EVIDENCE/sherpa-status-resumed.json"
 ROWS="$(printf '%s' "$STATUS" | json_get "['activity_rows']")"
-if [[ "${ROWS:-0}" -gt 0 ]] && activity_has_allowlisted_editor "$STATUS"; then
-  pass "positive control: allowlisted activity recorded after resume rows=$ROWS"
+if activity_gained_rows "$RESUME_BEFORE" "$STATUS" && activity_has_hid_keys "$STATUS"; then
+  pass "positive control: allowlisted HID rows recorded after resume rows=$ROWS"
   unmocked "allowlisted capture resumes after Pause"
 else
-  fail "allowlisted activity was not recorded after resume"
+  fail "allowlisted HID rows were not recorded after resume"
 fi
 
 note ""

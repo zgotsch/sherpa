@@ -23,22 +23,69 @@ stub_lines_after() {
   tail -n +"$((before + 1))" "$log"
 }
 
-# Fail if activity JSON contains leaked off-list / paused typing content.
-# Allows empty buffers and legitimate allowlisted focus/control rows.
-activity_has_leak() {
+activity_row_count() {
   local json="$1"
   python3 - "$json" <<'PY'
 import json, sys
-raw = sys.argv[1]
-data = json.loads(raw) if raw.strip() else {}
+data = json.loads(sys.argv[1]) if sys.argv[1].strip() else {}
 rows = data.get("activity") or []
-needles = ("secret notes", "paused typing", "testing-other", "com.zgotsch.sherpa.testing-other")
-for row in rows:
-    blob = " ".join(
-        str(row.get(k) or "") for k in ("kind", "summary", "bundle_id")
-    ).lower()
-    if any(n in blob for n in needles):
-        print(blob)
+print(data.get("activity_rows", len(rows)))
+PY
+}
+
+activity_max_id() {
+  local json="$1"
+  python3 - "$json" <<'PY'
+import json, sys
+data = json.loads(sys.argv[1]) if sys.argv[1].strip() else {}
+ids = [int(row.get("id") or 0) for row in (data.get("activity") or [])]
+print(max(ids) if ids else 0)
+PY
+}
+
+# True when any row belongs to the non-allowlisted sibling app.
+activity_has_offlist_bundle() {
+  local json="$1"
+  python3 - "$json" <<'PY'
+import json, sys
+data = json.loads(sys.argv[1]) if sys.argv[1].strip() else {}
+for row in data.get("activity") or []:
+    bundle = (row.get("bundle_id") or "").lower()
+    summary = (row.get("summary") or "").lower()
+    if "com.zgotsch.sherpa.testing-other" in bundle or "testing-other" in summary:
+        sys.exit(0)
+sys.exit(1)
+PY
+}
+
+# True when a new row appeared after baseline id/count. Used for privacy deltas.
+activity_gained_rows() {
+  local before_json="$1" after_json="$2"
+  python3 - "$before_json" "$after_json" <<'PY'
+import json, sys
+before = json.loads(sys.argv[1]) if sys.argv[1].strip() else {}
+after = json.loads(sys.argv[2]) if sys.argv[2].strip() else {}
+before_ids = {int(row.get("id") or 0) for row in (before.get("activity") or [])}
+after_rows = after.get("activity") or []
+new_rows = [row for row in after_rows if int(row.get("id") or 0) not in before_ids]
+before_count = int(before.get("activity_rows") or len(before.get("activity") or []))
+after_count = int(after.get("activity_rows") or len(after_rows))
+if new_rows or after_count > before_count:
+    sys.exit(0)
+sys.exit(1)
+PY
+}
+
+activity_has_hid_keys() {
+  local json="$1"
+  python3 - "$json" <<'PY'
+import json, sys
+data = json.loads(sys.argv[1]) if sys.argv[1].strip() else {}
+for row in data.get("activity") or []:
+    kind = (row.get("kind") or "").lower()
+    summary = (row.get("summary") or "").lower()
+    bundle = (row.get("bundle_id") or "").lower()
+    if kind == "hid" and "key×" in summary and "testing-editor" in bundle:
         sys.exit(0)
 sys.exit(1)
 PY

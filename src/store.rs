@@ -706,14 +706,16 @@ pub fn activity_buffer_len() -> i64 {
 pub fn activity_buffer_snapshot() -> Vec<serde_json::Value> {
     with_conn(|conn| {
         let mut stmt = conn
-            .prepare("SELECT kind, summary, bundle_id FROM activity_buffer ORDER BY id ASC")
+            .prepare("SELECT id, at_ms, kind, summary, bundle_id FROM activity_buffer ORDER BY id ASC")
             .map_err(|e| e.to_string())?;
         let rows = stmt
             .query_map([], |row| {
                 Ok(serde_json::json!({
-                    "kind": row.get::<_, String>(0)?,
-                    "summary": row.get::<_, String>(1)?,
-                    "bundle_id": row.get::<_, Option<String>>(2)?,
+                    "id": row.get::<_, i64>(0)?,
+                    "at_ms": row.get::<_, i64>(1)?,
+                    "kind": row.get::<_, String>(2)?,
+                    "summary": row.get::<_, String>(3)?,
+                    "bundle_id": row.get::<_, Option<String>>(4)?,
                 }))
             })
             .map_err(|e| e.to_string())?;
