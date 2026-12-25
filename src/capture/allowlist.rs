@@ -124,20 +124,22 @@ pub fn remove_bundle(bundle_id: &str) -> bool {
     guard.len() != before
 }
 
+/// Global allowlist is process-wide; serialize tests that mutate it.
+#[cfg(test)]
+pub(crate) static TEST_LOCK: Mutex<()> = Mutex::new(());
+
+/// Install the default list under [`TEST_LOCK`] for the duration of `body`.
+#[cfg(test)]
+pub(crate) fn with_defaults(body: impl FnOnce()) {
+    let _guard = TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    install(default_allowlist_entries());
+    body();
+    install(default_allowlist_entries());
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::sync::Mutex;
-
-    /// Global allowlist is process-wide; serialize tests that mutate it.
-    static TEST_LOCK: Mutex<()> = Mutex::new(());
-
-    fn with_defaults(body: impl FnOnce()) {
-        let _guard = TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-        install(default_allowlist_entries());
-        body();
-        install(default_allowlist_entries());
-    }
 
     #[test]
     fn f5_known_editors_are_allowed_case_insensitive() {

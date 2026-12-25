@@ -15,6 +15,8 @@ pub(crate) mod judge;
 mod presence;
 mod privacy;
 #[cfg(test)]
+mod pbt;
+#[cfg(test)]
 pub(crate) mod replay;
 mod speak;
 pub(crate) mod wake;
@@ -23,14 +25,15 @@ pub(crate) mod wake;
 pub(crate) mod macos;
 
 pub use auto_judge::{
-    AutoJudgeEnv, AutoMissingKeyNotice, auto_missing_key_opens_settings, may_apply_judge_result,
-    may_auto_capture_or_send, plan_auto_judge, screenshot_matches_batch,
+    AutoJudgeEnv, AutoMissingKeyNotice, JudgeApplyOutcome, apply_judge_result,
+    auto_missing_key_opens_settings, may_auto_capture_or_send, plan_auto_judge,
+    screenshot_matches_batch,
 };
 pub use config::ActivityConfig;
 pub use engine::ActivityEngine;
 pub use event::ActivityEvent;
 pub use judge::ActivityJudge;
-pub use speak::{ladder_allows_speak, speak_situation_for_tag};
+pub use speak::speak_situation_for_tag;
 pub use wake::{drain_live, notify_control, wait as wait_wake};
 
 #[cfg(test)]

@@ -33,6 +33,9 @@ mod theme;
 mod tray;
 mod ui;
 
+#[cfg(test)]
+mod pbt_core;
+
 use std::sync::{Arc, Mutex};
 
 use rune::{

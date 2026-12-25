@@ -1,0 +1,10 @@
+# Hegel property tests run inside `cargo test`. No Python, CLI, or extra server.
+# CI selects the shipped `ci` profile (derandomized, example database off).
+# Locally the development profile uses a fresh seed; failures print a
+# `#[hegel::reproduce_failure("…")]` blob.
+
+[profiles.development]
+test_cases = 40
+
+[profiles.ci]
+test_cases = 48
