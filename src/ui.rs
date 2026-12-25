@@ -12,7 +12,7 @@
 //! Always-on-top + Appearance live in Settings → General. TTS / `say` deferred.
 //! Agent name is only ever "Sherpa".
 
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 
 use rune::{
     AppHandle, ChromeInsets, Color, Cx, El, Icon, TextEdit, WindowHandle, col, el, icon, row, text,
@@ -56,6 +56,131 @@ pub const PORTRAIT_MAX: (f32, f32) = (420.0, 900.0);
 /// Height of the Rune custom titlebar band (traffic lights + drag).
 /// Matches a normal macOS caption strip; Rune centers the lights in this band.
 pub const TITLEBAR_H: f32 = 38.0;
+
+/// Gap after `ChromeInsets.leading` (the trailing edge of the traffic lights).
+/// Rune's custom titlebar example uses the same 12pt so the title never sits
+/// flush against the green button.
+pub const TITLE_AFTER_LIGHTS: f32 = 12.0;
+
+/// Headless / no-chrome fallback when `ChromeInsets.leading` is 0.
+pub const TITLE_LEADING_FALLBACK: f32 = 75.0;
+
+/// Left inset for the custom titlebar title. Live macOS uses the traffic-light
+/// inset plus breathing room; fidelity snaps paint their own 12pt lights at 13pt.
+pub fn titlebar_leading(paint_lights: bool, insets: ChromeInsets) -> f32 {
+    if paint_lights {
+        TITLE_LEADING_FIDELITY
+    } else {
+        title_after_lights(insets.leading)
+    }
+}
+
+/// Fidelity chrome paints 12pt lights inside this left inset (mock title X).
+const TITLE_LEADING_FIDELITY: f32 = 13.0;
+
+fn title_after_lights(leading: f32) -> f32 {
+    if leading < 1.0 {
+        TITLE_LEADING_FALLBACK
+    } else {
+        leading + TITLE_AFTER_LIGHTS
+    }
+}
+
+/// Last live titlebar chrome recorded from `view` / `titlebar`.
+#[derive(Clone, Copy, Debug)]
+pub struct LiveTitlebar {
+    pub inset: f32,
+    pub title_x: f32,
+}
+
+static LIVE_TITLEBAR: OnceLock<Mutex<Option<LiveTitlebar>>> = OnceLock::new();
+static LIVE_HISTORY: OnceLock<Mutex<LiveHistory>> = OnceLock::new();
+
+#[derive(Clone, Debug, Default)]
+struct LiveHistory {
+    expanded: bool,
+    toggle: Option<String>,
+}
+
+fn live_titlebar_slot() -> &'static Mutex<Option<LiveTitlebar>> {
+    LIVE_TITLEBAR.get_or_init(|| Mutex::new(None))
+}
+
+fn live_history_slot() -> &'static Mutex<LiveHistory> {
+    LIVE_HISTORY.get_or_init(|| Mutex::new(LiveHistory::default()))
+}
+
+fn title_left_x(paint_lights: bool, insets: ChromeInsets) -> f32 {
+    let leading = titlebar_leading(paint_lights, insets);
+    if paint_lights {
+        // Fidelity chrome paints 12pt lights after the 13pt inset, then 14pt pad.
+        leading + 52.0 + 14.0
+    } else {
+        leading
+    }
+}
+
+fn record_live_titlebar(paint_lights: bool, insets: ChromeInsets) {
+    let snap = LiveTitlebar {
+        inset: insets.leading,
+        title_x: title_left_x(paint_lights, insets),
+    };
+    *live_titlebar_slot()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner()) = Some(snap);
+}
+
+/// Runtime `ChromeInsets.leading` and title left x from the last portrait frame.
+pub fn live_titlebar() -> Option<LiveTitlebar> {
+    *live_titlebar_slot()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+}
+
+fn record_live_history(s: &State) {
+    *live_history_slot()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner()) = LiveHistory {
+        expanded: s.history_expanded,
+        toggle: history_toggle_label(s),
+    };
+}
+
+/// History expand state from the last portrait frame.
+pub fn live_history() -> (bool, Option<String>) {
+    let snap = live_history_slot()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .clone();
+    (snap.expanded, snap.toggle)
+}
+
+/// Label of the history disclosure, if the thread currently shows one.
+pub fn history_toggle_label(s: &State) -> Option<String> {
+    let vm = thread_view_model(
+        &s.history,
+        s.history_expanded,
+        s.notice.as_deref(),
+        s.paused,
+        s.ix.open.is_some(),
+    );
+    if vm.earlier_hidden > 0 {
+        Some(format!("{} earlier", vm.earlier_hidden))
+    } else if s.history_expanded && s.history.len() > HISTORY_COLLAPSED_VISIBLE + 1 {
+        Some("Show less".into())
+    } else {
+        None
+    }
+}
+
+/// Same press path as the history disclosure button. Returns false if hidden.
+pub fn toggle_history_expanded(s: &mut State) -> bool {
+    if history_toggle_label(s).is_none() {
+        return false;
+    }
+    s.history_expanded = !s.history_expanded;
+    true
+}
 
 /// First-run / empty Sherpa card copy — peer tone, no Decisions jargon.
 pub const FIRST_RUN_COPY: &str = "Ask Sherpa if you want a take.";
@@ -880,6 +1005,13 @@ static CHEVRON_RIGHT_ICON: Icon = Icon {
     body: r#"<path d="M4.5 2.5L8 6l-3.5 3.5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>"#,
 };
 
+/// Matching 12 viewBox chevron for the expanded “Show less” history toggle.
+static CHEVRON_DOWN_SM_ICON: Icon = Icon {
+    name: "chevron-down-sm",
+    view: 12.0,
+    body: r#"<path d="M2.5 4.5L6 8l3.5-3.5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>"#,
+};
+
 fn pause_glyph(color: Color) -> El {
     // Match mock Lucide Pause ~13pt / 1.6 stroke (reads heavier than prior thin).
     icon(&PAUSE_ICON, 13.0).color(color).icon_stroke_scale(1.0)
@@ -901,6 +1033,10 @@ fn chevron_down(color: Color) -> El {
 
 fn chevron_right(color: Color) -> El {
     icon(&CHEVRON_RIGHT_ICON, 12.0).color(color)
+}
+
+fn history_chevron_down(color: Color) -> El {
+    icon(&CHEVRON_DOWN_SM_ICON, 12.0).color(color)
 }
 
 /// Stageshow paints traffic lights into the window; headless snaps do not.
@@ -939,14 +1075,11 @@ fn titlebar(s: &State, dark: bool, insets: ChromeInsets) -> El {
     };
     let pause_label = if s.paused { "Resume" } else { "Pause" };
     let paint_lights = theme::fidelity_chrome();
-    // After lights (~14+12*3+8*2 ≈ 66) + 12pt gap ≈ 78pt to title — matches mock.
-    let leading = if paint_lights {
-        14.0
-    } else if insets.leading < 1.0 {
-        75.0
-    } else {
-        insets.leading.max(75.0)
-    };
+    // Live: ChromeInsets.leading is the trailing edge of the traffic lights, so
+    // add TITLE_AFTER_LIGHTS. Fidelity snaps paint 12pt lights at 13pt and keep
+    // the mock title X (~79pt).
+    let leading = titlebar_leading(paint_lights, insets);
+    record_live_titlebar(paint_lights, insets);
     let mut bar = row()
         .w_full()
         .h(insets.height.max(TITLEBAR_H))
@@ -957,8 +1090,8 @@ fn titlebar(s: &State, dark: bool, insets: ChromeInsets) -> El {
         .border_sides([0.0, 0.0, 1.0, 0.0], t.hair)
         .window_drag();
     if paint_lights {
-        // pl(14)+lights(52)+pr(8) ≈ 74pt to title (mock ~75).
-        bar = bar.child(fidelity_traffic_lights().pr(8.0));
+        // pl(13)+lights(52)+pr(14) ≈ 79pt to title, matching the large-light mock.
+        bar = bar.child(fidelity_traffic_lights().pr(14.0));
     }
     bar.child(text("Sherpa").font(ty::TITLE).color(t.t1).window_drag())
         .child(el().grow(1.0).window_drag())
@@ -1075,6 +1208,48 @@ fn one_liner_row(index: usize, who: HistoryWho, text_body: &str, expanded: bool,
     row_el
 }
 
+/// Shared expand/collapse control: same x/y, hit target, and chevron slot.
+fn history_toggle(expanded: bool, hidden: usize, dark: bool) -> El {
+    let t = theme::get(dark);
+    let label = if expanded {
+        "Show less".to_string()
+    } else {
+        format!("{hidden} earlier")
+    };
+    let chevron = if expanded {
+        history_chevron_down(t.t2)
+    } else {
+        chevron_right(t.t2)
+    };
+    row()
+        .w_full()
+        .h(26.0)
+        .px(8.0)
+        .child(
+            el().w_full()
+                .h_full()
+                .px(6.0)
+                .radius(5.0)
+                .role("button")
+                .label(label.clone())
+                .focusable(true)
+                .hover(t.hover)
+                .key("history-toggle")
+                .on_press(|s: &mut State| {
+                    toggle_history_expanded(s);
+                })
+                .child(
+                    row()
+                        .w_full()
+                        .h_full()
+                        .gap(4.0)
+                        .center_y()
+                        .child(chevron)
+                        .child(text(label).font(ty::META).color(t.t2)),
+                ),
+        )
+}
+
 fn thread_panel(s: &State, dark: bool) -> El {
     let t = theme::get(dark);
     let vm = thread_view_model(
@@ -1088,40 +1263,9 @@ fn thread_panel(s: &State, dark: bool) -> El {
     let mut thread = col().w_full().grow(1.0).pt(2.0).pb(4.0);
 
     if vm.earlier_hidden > 0 {
-        let n = vm.earlier_hidden;
-        thread = thread.child(
-            el().w_full()
-                .h(26.0)
-                .px(14.0)
-                .role("button")
-                .label(format!("{n} earlier"))
-                .focusable(true)
-                .on_press(|s: &mut State| {
-                    s.history_expanded = true;
-                })
-                .child(
-                    row()
-                        .w_full()
-                        .h_full()
-                        .gap(4.0)
-                        .center_y()
-                        .child(chevron_right(t.t3))
-                        .child(text(format!("{n} earlier")).font(ty::META).color(t.t3)),
-                ),
-        );
+        thread = thread.child(history_toggle(false, vm.earlier_hidden, dark));
     } else if s.history_expanded && s.history.len() > HISTORY_COLLAPSED_VISIBLE + 1 {
-        thread = thread.child(
-            el().w_full()
-                .h(26.0)
-                .px(14.0)
-                .role("button")
-                .label("Show less")
-                .focusable(true)
-                .on_press(|s: &mut State| {
-                    s.history_expanded = false;
-                })
-                .child(text("Show less").font(ty::META).color(t.text_secondary)),
-        );
+        thread = thread.child(history_toggle(true, 0, dark));
     }
 
     for (i, (who, line)) in vm.one_liners.iter().enumerate() {
@@ -1891,6 +2035,12 @@ pub fn scene_capture(s: &mut State) {
     s.set_notice(CAPTURE_FAILED);
 }
 
+/// Headless `--scene populated-expanded` still: same fixture with history open.
+pub fn scene_populated_expanded(s: &mut State) {
+    scene_populated(s);
+    s.history_expanded = true;
+}
+
 /// Headless `--scene populated` still: mock thread density (history + open Mistake).
 pub fn scene_populated(s: &mut State) {
     s.privacy = PrivacyStatus::Watching;
@@ -1979,6 +2129,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     let dark = prefs::appearance().is_dark(cx.system_dark());
     let t = theme::get(dark);
     let insets = cx.chrome_insets();
+    record_live_history(s);
 
     let mut body = col().w_full().grow(1.0).child(place_row(s, dark));
 
@@ -2140,6 +2291,28 @@ mod tests {
         assert!(copy.contains("This edits line 41 only."));
         assert!(!copy.contains("List.sort"));
         assert!(!copy.contains("compare s1 s2"));
+    }
+
+    #[test]
+    fn titlebar_leading_clears_traffic_lights() {
+        // macOS 26 lights: 14pt on a 23pt pitch from x=16, so leading ends at 76.
+        assert_eq!(title_after_lights(76.0), 88.0);
+        assert_eq!(title_after_lights(0.0), TITLE_LEADING_FALLBACK);
+        assert!(title_after_lights(76.0) - 76.0 >= TITLE_AFTER_LIGHTS);
+    }
+
+    #[test]
+    fn history_toggle_expands_then_collapses() {
+        let mut s = sample_state();
+        scene_populated(&mut s);
+        s.history_expanded = false;
+        assert_eq!(history_toggle_label(&s).as_deref(), Some("2 earlier"));
+        assert!(toggle_history_expanded(&mut s));
+        assert!(s.history_expanded);
+        assert_eq!(history_toggle_label(&s).as_deref(), Some("Show less"));
+        assert!(toggle_history_expanded(&mut s));
+        assert!(!s.history_expanded);
+        assert_eq!(history_toggle_label(&s).as_deref(), Some("2 earlier"));
     }
 
     #[test]

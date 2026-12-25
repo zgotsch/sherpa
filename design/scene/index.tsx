@@ -1,4 +1,4 @@
-import { Settings as Gear, Pause, Play, ChevronRight, Check, X, Plus } from 'lucide-react'
+import { Settings as Gear, Pause, Play, ChevronRight, ChevronDown, Check, X, Plus } from 'lucide-react'
 import { Stage, Window, Code, Toggle } from '../../stageshow/kit'
 import { CODE, CODE_START, EDITOR, FILE, R2_HISTORY, R2_LATEST } from './content'
 import './v.css'
@@ -40,10 +40,13 @@ function Mark({ k }: { k: string }) {
   )
 }
 
-type Mode = 'default' | 'edit' | 'applied' | 'listening' | 'show' | 'paused' | 'missing-key' | 'network' | 'capture'
+type Mode = 'default' | 'edit' | 'applied' | 'listening' | 'show' | 'paused' | 'missing-key' | 'network' | 'capture' | 'expanded'
 function Portrait({ mode = 'default' }: { mode?: Mode }) {
   const earlier = R2_HISTORY.slice(0, -1)
-  const shown = mode === 'edit' || mode === 'applied' ? [R2_HISTORY[3], R2_HISTORY[4]] : earlier.slice(-3)
+  const expanded = mode === 'expanded'
+  const shown = expanded
+    ? earlier
+    : mode === 'edit' || mode === 'applied' ? [R2_HISTORY[3], R2_HISTORY[4]] : earlier.slice(-3)
   const hidden = earlier.length - shown.length
   const paused = mode === 'paused'
   const state = mode === 'listening' ? 'listening' : paused ? 'paused' : 'watching'
@@ -54,7 +57,7 @@ function Portrait({ mode = 'default' }: { mode?: Mode }) {
     : mode === 'capture' ? "Couldn't capture the editor window."
     : null
   return (
-    <Window title="Sherpa" className="p-win" toolbar={
+    <Window title="Sherpa" className="p-win" lightsSize="large" toolbar={
       <span className="p-tools" data-story="2,8,1">
         <span className="p-status" data-k={state} data-story="2"><Mark k={state} />{label}</span>
         <button aria-label={paused ? 'Resume' : 'Pause'} data-story="8">{paused ? ic(Play, 13) : ic(Pause, 13)}</button>
@@ -65,13 +68,17 @@ function Portrait({ mode = 'default' }: { mode?: Mode }) {
           <span className="p-placetext">{PLACE}</span>
         </div>
         <div className="p-thread" data-story="10">
-          <button className="p-row p-earlier" data-story="10"><span className="p-chev">{ic(ChevronRight, 12)}</span>{hidden} earlier</button>
+          {expanded ? (
+            <button className="p-row p-earlier" data-story="10"><span className="p-chev">{ic(ChevronDown, 12)}</span>Show less</button>
+          ) : hidden > 0 ? (
+            <button className="p-row p-earlier" data-story="10"><span className="p-chev">{ic(ChevronRight, 12)}</span>{hidden} earlier</button>
+          ) : null}
           {shown.map((e) => (
             <div key={e.id} className="p-row" data-who={e.who}><span className="p-who">{e.who === 'you' ? 'You' : 'Sherpa'}</span><span className="p-etext">{e.text}</span></div>
           ))}
           {(mode === 'edit' || mode === 'applied') && <div className="p-row" data-who="you"><span className="p-who">You</span><span className="p-etext">Can you fix that?</span></div>}
           {notice && <p className="p-notice" data-story="1">{notice}</p>}
-          {(mode === 'default' || mode === 'edit' || mode === 'applied' || mode === 'listening' || mode === 'show' || mode === 'paused') && (
+          {(mode === 'default' || mode === 'expanded' || mode === 'edit' || mode === 'applied' || mode === 'listening' || mode === 'show' || mode === 'paused') && (
           <div className="p-open" data-story={mode === 'edit' || mode === 'applied' ? '9' : '4,5'}>
             {mode === 'edit' ? (
               <>
@@ -242,6 +249,7 @@ export default function R3() {
   return (
     <div className="p3root">
       <section id="portrait" data-still="portrait"><Stage {...mk('dark')} width={420} height={430}>{() => <Portrait />}</Stage></section>
+      <section id="portrait-expanded" data-still="portrait-expanded"><Stage {...mk('dark')} width={420} height={490}>{() => <Portrait mode="expanded" />}</Stage></section>
       <section id="portrait-light" data-still="portrait-light"><Stage {...mk('light')} width={420} height={430}>{() => <Portrait />}</Stage></section>
       <section id="portrait-edit" data-still="portrait-edit"><Stage {...mk('dark')} width={420} height={488}>{() => <Portrait mode="edit" />}</Stage></section>
       <section id="portrait-applied" data-still="portrait-applied"><Stage {...mk('dark')} width={420} height={460}>{() => <Portrait mode="applied" />}</Stage></section>

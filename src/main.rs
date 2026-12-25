@@ -265,6 +265,7 @@ fn main() {
         on_key: Some(on_portrait_key),
         scenes: &[
             ("populated", ui::scene_populated),
+            ("populated-expanded", ui::scene_populated_expanded),
             ("edit-request", ui::scene_edit_request),
             ("applied", ui::scene_applied),
             ("show-line", ui::scene_show_line),

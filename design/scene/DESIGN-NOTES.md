@@ -21,7 +21,7 @@ Every element in `index.tsx` carries a `data-story` attribute naming the story n
 | Pause button (pause glyph) | 8 | Always visible | Same glyph as the "Paused" status mark |
 | Settings button (gear) | 1, 7, 11 | Always visible | |
 | "Your place" label + one editable line | 6 | Always visible | Dotted underline = editable. No pencil, no "inferred" badge (cut). Empty state would show the quiet "What are you working on?" in this slot |
-| "N earlier" disclosure | 10 | On demand | Older turns collapsed; chevron = expand |
+| "N earlier" / "Show less" disclosure | 10 | On demand | Same x/y and hit target; `>` expands, `v` collapses |
 | Last 2–3 turns as one-liners (You amber, Sherpa blue) | 10 | Always visible | No timestamps, no route-line spine (cut) |
 | Open comment: author, tag, `day07.ml:8`, text | 4, 5 | Always visible when present | The only expanded row; replaces r1/r2's focal card |
 | Tag "Mistake ▾" | 4, 7 | Always visible on a proactive comment | Says why Sherpa spoke; opens the ladder menu (see ring) |
@@ -81,14 +81,14 @@ Every element in `index.tsx` carries a `data-story` attribute naming the story n
 ## Icons (each earns its place)
 - **Pause** (two bars) — the Pause control and the Paused status, same glyph.
 - **Gear** — Settings entry, universal.
-- **Chevron right** — "N earlier" expands. **Chevron down** (10px) — the tag opens a menu.
+- **Chevron right** — "N earlier" expands. **Chevron down** (12px) — "Show less" collapses history. **Chevron down** (10px) — the tag opens a menu.
 - **Check** — the current level in the menu; "done" on Show line; Screen Recording allowed.
 - **✕** — remove an allowed app. **+** — add the frontmost app.
 - **Status marks** (own set, none copied from Linear): hollow dot = idle; filled blue dot = watching; dot with halo = thinking; three bars = a live mic; pause bars = paused; amber ! = blocked.
 - Dropped from r2: dashed/half/arc Linear status glyphs, the pencil, route-line nodes, nav icons.
 
 ## Space decisions
-- Titlebar still carries status, Pause and Settings (3 items, one row, no status row).
+- Titlebar still carries status, Pause and Settings (3 items, one row, no status row). Title sits 12px after the traffic lights.
 - "Your place" is one 32px row with a label instead of a badge plus a pencil.
 - History is 2–3 one-line turns (30px each) plus a disclosure row; timestamps and the spine are gone, and the open comment is the only expanded row.
 - Hold-to-talk costs one 11px phrase inside the composer; listening reuses the composer's space.
