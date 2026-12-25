@@ -5,6 +5,9 @@
 //! verification run does not share the user's tray id, Keychain service, or
 //! sidecar SQLite with a live dogfood instance.
 //!
+//! Test mode does **not** skip `install_live()`, the HID tap, observer threads,
+//! `sherpa-decide`, or SQLite persistence. Those stay on in the live binary.
+//!
 //! `SHERPA_TRAY_ID` / `SHERPA_KEYCHAIN_SERVICE` / `SHERPA_STATE_DB` are
 //! ignored unless test mode is on, so a stray env cannot spoof production
 //! identities or redirect the app state DB.

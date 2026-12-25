@@ -38,6 +38,37 @@ pub fn default_allowlist_entries() -> Vec<AllowedApp> {
     ]
 }
 
+/// Bundle id of the scriptable E2E testing editor. Never on the product default list.
+pub const TESTING_EDITOR_BUNDLE_ID: &str = "com.zgotsch.sherpa.testing-editor";
+pub const TESTING_EDITOR_DISPLAY_NAME: &str = "Sherpa Testing Editor";
+
+fn e2e_testing_editor_enabled() -> bool {
+    crate::test_mode::enabled()
+        && matches!(
+            std::env::var("SHERPA_E2E")
+                .unwrap_or_default()
+                .to_ascii_lowercase()
+                .as_str(),
+            "1" | "true" | "yes" | "on"
+        )
+}
+
+fn merge_testing_editor(list: &mut Vec<AllowedApp>) {
+    if !e2e_testing_editor_enabled() {
+        return;
+    }
+    if list
+        .iter()
+        .any(|app| app.bundle_id.eq_ignore_ascii_case(TESTING_EDITOR_BUNDLE_ID))
+    {
+        return;
+    }
+    list.push(AllowedApp::new(
+        TESTING_EDITOR_DISPLAY_NAME,
+        TESTING_EDITOR_BUNDLE_ID,
+    ));
+}
+
 static ACTIVE: OnceLock<Mutex<Vec<AllowedApp>>> = OnceLock::new();
 
 fn active() -> &'static Mutex<Vec<AllowedApp>> {
@@ -46,11 +77,12 @@ fn active() -> &'static Mutex<Vec<AllowedApp>> {
 
 /// Replace the runtime allowlist (called from prefs load/save).
 pub fn install(entries: Vec<AllowedApp>) {
-    let list = if entries.is_empty() {
+    let mut list = if entries.is_empty() {
         default_allowlist_entries()
     } else {
         entries
     };
+    merge_testing_editor(&mut list);
     *active().lock().unwrap_or_else(|e| e.into_inner()) = list;
 }
 

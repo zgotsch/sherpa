@@ -690,7 +690,42 @@ pub fn refresh_live_allowlist_from_store() -> Vec<AllowedApp> {
         list
     };
     allowlist::install(list.clone());
-    list
+    allowlist::current()
+}
+
+/// Rows currently in the live activity SQLite buffer.
+pub fn activity_buffer_len() -> i64 {
+    with_conn(|conn| {
+        conn.query_row("SELECT COUNT(*) FROM activity_buffer", [], |row| row.get(0))
+            .map_err(|e| e.to_string())
+    })
+    .unwrap_or(0)
+}
+
+/// Compact activity rows for the live E2E control socket. Summaries never include typed characters.
+pub fn activity_buffer_snapshot() -> Vec<serde_json::Value> {
+    with_conn(|conn| {
+        let mut stmt = conn
+            .prepare("SELECT id, at_ms, kind, summary, bundle_id FROM activity_buffer ORDER BY id ASC")
+            .map_err(|e| e.to_string())?;
+        let rows = stmt
+            .query_map([], |row| {
+                Ok(serde_json::json!({
+                    "id": row.get::<_, i64>(0)?,
+                    "at_ms": row.get::<_, i64>(1)?,
+                    "kind": row.get::<_, String>(2)?,
+                    "summary": row.get::<_, String>(3)?,
+                    "bundle_id": row.get::<_, Option<String>>(4)?,
+                }))
+            })
+            .map_err(|e| e.to_string())?;
+        let mut out = Vec::new();
+        for row in rows {
+            out.push(row.map_err(|e| e.to_string())?);
+        }
+        Ok(out)
+    })
+    .unwrap_or_default()
 }
 
 #[cfg(test)]

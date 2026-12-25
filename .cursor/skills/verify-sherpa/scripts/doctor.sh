@@ -53,7 +53,7 @@ else
 fi
 
 if [[ "${SHERPA_TEST_MODE:-}" == "1" ]]; then
-  echo "  test mode: on (disposable tray/Keychain)"
+  echo "  test mode: on (disposable tray/Keychain; live hooks stay on in the real binary)"
 else
   echo "  test mode: off (will use product tray id + Keychain service)"
 fi

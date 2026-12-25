@@ -29,6 +29,9 @@ echo "→ sidecar decision contract"
 echo "→ signing stability"
 bash scripts/check-signing-stability.sh 2>&1 | tee "$SHERPA_VERIFY_EVIDENCE/signing.txt"
 
+echo "→ e2e stub sidecar"
+node --test harness/e2e/stub-sidecar.test.mjs 2>&1 | tee "$SHERPA_VERIFY_EVIDENCE/e2e-stub.txt"
+
 echo "→ screen permission CLI (best-effort; exit codes recorded)"
 set +e
 cargo run -- --check-screen-permission >"$SHERPA_VERIFY_EVIDENCE/check-screen-permission.txt" 2>&1

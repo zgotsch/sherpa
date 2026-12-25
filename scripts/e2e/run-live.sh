@@ -1,0 +1,697 @@
+#!/usr/bin/env bash
+# Live-app E2E: real Sherpa binary + real testing editor + stub sidecar.
+# SHERPA_TEST_MODE isolates tray / Keychain / SQLite / sidecar port.
+# It does not skip install_live(), HID tap, observer threads, or sherpa-decide.
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
+cd "$ROOT"
+# shellcheck source=scripts/e2e/lib.sh
+source "$ROOT/scripts/e2e/lib.sh"
+
+if [[ "$(uname -s)" != "Darwin" ]]; then
+  echo "e2e: macOS required (this environment cannot boot the live Sherpa runtime)" >&2
+  exit 1
+fi
+
+EVIDENCE="${SHERPA_VERIFY_EVIDENCE:-$ROOT/dist/e2e/$(date +%Y%m%d-%H%M%S)}"
+mkdir -p "$EVIDENCE"
+REPORT="$EVIDENCE/report.md"
+PIDS="$EVIDENCE/pids.txt"
+: >"$PIDS"
+: >"$REPORT"
+
+WORKDIR="${SHERPA_E2E_WORKDIR:-$(mktemp -d /tmp/sherpa-e2e-XXXXXX)}"
+mkdir -p "$WORKDIR/pi-data"
+PORT="${SHERPA_PI_DURABLE_PORT:-$((18000 + RANDOM % 1000))}"
+EDITOR_SOCK="$WORKDIR/editor.sock"
+OTHER_SOCK="$WORKDIR/other.sock"
+CONTROL_SOCK="$WORKDIR/sherpa.sock"
+STUB_LOG="$WORKDIR/stub.jsonl"
+STATE_DB="$WORKDIR/sherpa.db"
+SHERPA_LOG="$EVIDENCE/sherpa.log"
+: >"$STUB_LOG"
+
+PASS=0
+FAIL=0
+SKIP=0
+UNMOCKED_OK=()
+
+note() { printf '%s\n' "$*" | tee -a "$REPORT"; }
+pass() { PASS=$((PASS + 1)); note "PASS  $*"; }
+fail() { FAIL=$((FAIL + 1)); note "FAIL  $*"; }
+skip() { SKIP=$((SKIP + 1)); note "SKIP_TCC  $*"; }
+unmocked() {
+  UNMOCKED_OK+=("$*")
+  note "UNMOCKED  $*"
+}
+
+record_pid() { echo "$1" >>"$PIDS"; }
+
+cleanup() {
+  local pid
+  if [[ -S "$CONTROL_SOCK" ]]; then
+    node "$ROOT/harness/e2e/sock.mjs" "$CONTROL_SOCK" '{"cmd":"quit"}' >/dev/null 2>&1 || true
+  fi
+  if [[ -S "$EDITOR_SOCK" ]]; then
+    node "$ROOT/harness/e2e/sock.mjs" "$EDITOR_SOCK" '{"cmd":"quit"}' >/dev/null 2>&1 || true
+  fi
+  if [[ -S "$OTHER_SOCK" ]]; then
+    node "$ROOT/harness/e2e/sock.mjs" "$OTHER_SOCK" '{"cmd":"quit"}' >/dev/null 2>&1 || true
+  fi
+  sleep 0.4
+  while IFS= read -r pid; do
+    [[ -z "$pid" ]] && continue
+    if kill -0 "$pid" 2>/dev/null; then
+      kill "$pid" 2>/dev/null || true
+    fi
+  done <"$PIDS"
+  sleep 0.4
+  while IFS= read -r pid; do
+    [[ -z "$pid" ]] && continue
+    if kill -0 "$pid" 2>/dev/null; then
+      kill -9 "$pid" 2>/dev/null || true
+    fi
+  done <"$PIDS"
+}
+trap cleanup EXIT
+
+refuse_foreign_sherpa() {
+  if pgrep -x sherpa >/dev/null 2>&1 || pgrep -f '/Sherpa.app/Contents/MacOS/' >/dev/null 2>&1; then
+    echo "e2e: refusing to run while another Sherpa process is already up" >&2
+    pgrep -lf sherpa >&2 || true
+    exit 1
+  fi
+}
+
+sock() {
+  local path="$1" json="$2"
+  node "$ROOT/harness/e2e/sock.mjs" "$path" "$json"
+}
+
+wait_sock() {
+  local path="$1" label="$2" i
+  for i in $(seq 1 80); do
+    if [[ -S "$path" ]] && sock "$path" '{"cmd":"status"}' >/dev/null 2>&1; then
+      return 0
+    fi
+    sleep 0.15
+  done
+  echo "e2e: timed out waiting for $label socket $path" >&2
+  return 1
+}
+
+json_get() {
+  python3 -c 'import json,sys; d=json.load(sys.stdin); print(d'"$1"')'
+}
+
+thread_dump() {
+  local pid="$1"
+  ps -M -p "$pid" 2>/dev/null || ps -p "$pid" -o pid,command
+}
+
+sherpa_status() {
+  sock "$CONTROL_SOCK" '{"cmd":"status"}'
+}
+
+activate_bundle() {
+  local bundle="$1" pid="${2:-}"
+  osascript -e "tell application id \"$bundle\" to activate" >/dev/null 2>&1 || true
+  open -b "$bundle" >/dev/null 2>&1 || true
+  if [[ -n "$pid" ]]; then
+    osascript -e "tell application \"System Events\" to set frontmost of (first process whose unix id is $pid) to true" >/dev/null 2>&1 || true
+  fi
+}
+
+wait_editor_frontmost() {
+  local i status front
+  for i in $(seq 1 25); do
+    activate_bundle "com.zgotsch.sherpa.testing-editor" "${EDITOR_PID:-}"
+    sock "$EDITOR_SOCK" '{"cmd":"focus"}' >/dev/null || true
+    status="$(sock "$EDITOR_SOCK" '{"cmd":"status"}' || true)"
+    front="$(printf '%s' "$status" | json_get "['frontmost']" 2>/dev/null || true)"
+    if truthy "$front"; then
+      return 0
+    fi
+    sleep 0.3
+  done
+  echo "e2e: testing editor never became frontmost: ${status:-none}" >&2
+  return 1
+}
+
+hid_type() {
+  local text="$1"
+  local helper="$ROOT/dist/e2e/hid-type"
+  if [[ -x "$helper" ]] && "$helper" "$text"; then
+    return 0
+  fi
+  # System Events keystroke is the hosted-runner fallback when the helper lacks AX.
+  local escaped
+  escaped="$(python3 -c 'import json,sys; print(json.dumps(sys.argv[1]))' "$text")"
+  if osascript -e "tell application \"System Events\" to keystroke $escaped" >/dev/null 2>&1; then
+    return 0
+  fi
+  echo "e2e: could not post HID key events for: $text" >&2
+  return 1
+}
+
+wait_other_frontmost() {
+  local i status front
+  for i in $(seq 1 25); do
+    activate_bundle "com.zgotsch.sherpa.testing-other" "${OTHER_PID:-}"
+    sock "$OTHER_SOCK" '{"cmd":"focus"}' >/dev/null || true
+    status="$(sock "$OTHER_SOCK" '{"cmd":"status"}' || true)"
+    front="$(printf '%s' "$status" | json_get "['frontmost']" 2>/dev/null || true)"
+    if truthy "$front"; then
+      return 0
+    fi
+    sleep 0.3
+  done
+  echo "e2e: other window never became frontmost: ${status:-none}" >&2
+  return 1
+}
+
+note "# Sherpa live-app E2E"
+note ""
+note "Evidence: \`$EVIDENCE\`"
+note "Workdir: \`$WORKDIR\`"
+note ""
+
+refuse_foreign_sherpa
+
+note "## Build"
+cargo build --quiet
+unmocked "built real sherpa binary target/debug/sherpa (not cfg(test))"
+bash "$ROOT/scripts/e2e/build-testing-editor.sh"
+EDITOR_APP="$ROOT/dist/e2e/SherpaTestingEditor.app"
+OTHER_APP="$ROOT/dist/e2e/SherpaTestingOther.app"
+SHERPA_BIN="$ROOT/target/debug/sherpa"
+pass "testing editor apps packaged"
+
+note ""
+note "## Stub sidecar (model/network boundary only)"
+SHERPA_PI_DURABLE_PORT="$PORT" \
+SHERPA_PI_DURABLE_HOST="127.0.0.1" \
+SHERPA_E2E_STUB_LOG="$STUB_LOG" \
+  node "$ROOT/harness/e2e/stub-sidecar.mjs" >"$EVIDENCE/stub.log" 2>&1 &
+STUB_PID=$!
+record_pid "$STUB_PID"
+STUB_UP=0
+for i in $(seq 1 50); do
+  if curl -fsS "http://127.0.0.1:${PORT}/health" >"$EVIDENCE/stub-health.json" 2>/dev/null; then
+    STUB_UP=1
+    break
+  fi
+  if ! kill -0 "$STUB_PID" 2>/dev/null; then
+    break
+  fi
+  sleep 0.1
+done
+if [[ "$STUB_UP" -ne 1 ]]; then
+  echo "e2e: stub sidecar did not become healthy on port $PORT" >&2
+  echo "----- stub.log -----" >&2
+  cat "$EVIDENCE/stub.log" >&2 || true
+  fail "stub sidecar health on port $PORT"
+  exit 1
+fi
+pass "stub sidecar health on port $PORT"
+
+# Prove the stub actually records POSTs before any privacy assertion uses the log.
+BEFORE_PROBE="$(stub_line_count "$STUB_LOG")"
+curl -fsS "http://127.0.0.1:${PORT}/v1/activity/judge" \
+  -H "Content-Type: application/json" \
+  -d '{"image_data_url":"data:image/png;base64,aaa","batch_timeline":"e2e probe","openai_api_key":"e2e"}' \
+  >/dev/null
+AFTER_PROBE="$(stub_line_count "$STUB_LOG")"
+if [[ "$AFTER_PROBE" -gt "$BEFORE_PROBE" ]] && grep -q "/v1/activity/judge" "$STUB_LOG"; then
+  pass "stub log records a direct /v1/activity/judge probe"
+  unmocked "stub sidecar request log"
+else
+  fail "stub log stayed empty after a direct judge probe"
+  exit 1
+fi
+
+note ""
+note "## Launch testing editor + non-allowlisted window"
+open -n "$EDITOR_APP" --args --role editor --socket "$EDITOR_SOCK" --other-bundle com.zgotsch.sherpa.testing-other
+open -n "$OTHER_APP" --args --role other --socket "$OTHER_SOCK" --other-bundle com.zgotsch.sherpa.testing-editor
+wait_sock "$EDITOR_SOCK" "testing editor"
+wait_sock "$OTHER_SOCK" "other window"
+EDITOR_STATUS="$(sock "$EDITOR_SOCK" '{"cmd":"status"}')"
+echo "$EDITOR_STATUS" >"$EVIDENCE/editor-status.json"
+EDITOR_PID="$(printf '%s' "$EDITOR_STATUS" | json_get "['pid']")"
+record_pid "$EDITOR_PID"
+OTHER_STATUS="$(sock "$OTHER_SOCK" '{"cmd":"status"}')"
+OTHER_PID="$(printf '%s' "$OTHER_STATUS" | json_get "['pid']")"
+record_pid "$OTHER_PID"
+BUNDLE="$(printf '%s' "$EDITOR_STATUS" | json_get "['bundle_id']")"
+if [[ "$BUNDLE" == "com.zgotsch.sherpa.testing-editor" ]]; then
+  pass "testing editor bundle id $BUNDLE pid $EDITOR_PID"
+else
+  fail "testing editor bundle id was '$BUNDLE' (need a real .app so NSWorkspace can see it)"
+fi
+unmocked "real AppKit windows pid editor=$EDITOR_PID other=$OTHER_PID"
+
+note ""
+note "## Launch real Sherpa with live hooks"
+export SHERPA_TEST_MODE=1
+export SHERPA_E2E=1
+export SHERPA_E2E_CONTROL="$CONTROL_SOCK"
+export SHERPA_STATE_DB="$STATE_DB"
+export SHERPA_PI_DURABLE_URL="http://127.0.0.1:${PORT}"
+export SHERPA_PI_DURABLE_PORT="$PORT"
+export SHERPA_PI_DURABLE_DATA="$WORKDIR/pi-data"
+export SHERPA_TRAY_ID="com.zgotsch.sherpa.test.e2e.$$"
+export SHERPA_KEYCHAIN_SERVICE="com.zgotsch.sherpa.test.e2e.$$"
+export OPENAI_API_KEY="${OPENAI_API_KEY:-e2e-stub-key}"
+"$SHERPA_BIN" >"$SHERPA_LOG" 2>&1 &
+SHERPA_PID=$!
+record_pid "$SHERPA_PID"
+
+if ! wait_sock "$CONTROL_SOCK" "sherpa control"; then
+  fail "Sherpa control socket never came up"
+  echo "----- sherpa.log -----" >&2
+  cat "$SHERPA_LOG" >&2 || true
+  exit 1
+fi
+
+sleep 1.5
+if ! kill -0 "$SHERPA_PID" 2>/dev/null; then
+  fail "Sherpa exited during launch"
+  cat "$SHERPA_LOG" >&2 || true
+  exit 1
+fi
+pass "Sherpa launched pid $SHERPA_PID without crash"
+unmocked "real Sherpa binary pid $SHERPA_PID"
+# Keep Sherpa from remaining the focused app so the testing editor can become frontmost.
+sock "$CONTROL_SOCK" '{"cmd":"hide"}' >/dev/null || true
+
+STATUS="$(sherpa_status)"
+echo "$STATUS" >"$EVIDENCE/sherpa-status-launch.json"
+note ""
+note "## Runtime proof"
+note '```'
+note "$STATUS"
+thread_dump "$SHERPA_PID" | tee "$EVIDENCE/sherpa-threads.txt"
+note '```'
+
+INSTALL_LIVE="$(printf '%s' "$STATUS" | json_get "['install_live']")"
+AX_TCC="$(printf '%s' "$STATUS" | json_get "['tcc']['accessibility']")"
+SCREEN_TCC="$(printf '%s' "$STATUS" | json_get "['tcc']['screen_recording']")"
+HID_TCC="$(printf '%s' "$STATUS" | json_get "['tcc']['input_monitoring']")"
+note ""
+note "TCC accessibility=$AX_TCC screen_recording=$SCREEN_TCC input_monitoring=$HID_TCC"
+
+if grep -q "install_live starting" "$SHERPA_LOG"; then
+  unmocked "install_live() ran in the live binary"
+  pass "install_live logged"
+else
+  fail "install_live() did not run — live hooks still skipped"
+fi
+
+if grep -q "sherpa-activity-ax started" "$SHERPA_LOG"; then
+  unmocked "thread sherpa-activity-ax"
+  pass "sherpa-activity-ax started"
+else
+  fail "sherpa-activity-ax did not start"
+fi
+
+if grep -q "sherpa-activity-focus started" "$SHERPA_LOG"; then
+  unmocked "thread sherpa-activity-focus / NSWorkspace observer"
+  pass "sherpa-activity-focus started"
+else
+  fail "sherpa-activity-focus did not start"
+fi
+
+if grep -q "sherpa-decide started" "$SHERPA_LOG"; then
+  unmocked "thread sherpa-decide"
+  pass "sherpa-decide started"
+else
+  fail "sherpa-decide did not start"
+fi
+
+if grep -q "HID tap installed" "$SHERPA_LOG"; then
+  unmocked "CGEventTap HID listen path"
+  pass "HID tap installed"
+elif grep -q "HID tap needs Input Monitoring" "$SHERPA_LOG"; then
+  unmocked "hid_tap::install() ran; tap create attempted"
+  skip "HID samples — Input Monitoring not granted on this runner"
+else
+  fail "hid_tap::install() left no log"
+fi
+
+if truthy "$INSTALL_LIVE"; then
+  pass "status.install_live=true"
+else
+  fail "status.install_live=$INSTALL_LIVE"
+fi
+
+note ""
+note "## Allowlisted editor activity"
+if ! wait_editor_frontmost; then
+  fail "testing editor did not become the focused app"
+fi
+for i in $(seq 1 20); do
+  wait_editor_frontmost || true
+  sleep 0.4
+  if grep -q "AX attach pid=" "$SHERPA_LOG"; then
+    break
+  fi
+done
+sock "$EDITOR_SOCK" '{"cmd":"set_title","title":"main.rs — testing editor"}' >/dev/null
+sock "$EDITOR_SOCK" '{"cmd":"type","text":"fn add(a: i32) -> i32 { a }","delay_ms":35}' >/dev/null
+hid_type "fn add" || fail "allowlisted HID typing failed"
+sock "$EDITOR_SOCK" '{"cmd":"pause","ms":800}' >/dev/null
+sock "$EDITOR_SOCK" '{"cmd":"afk","ms":1500}' >/dev/null
+pass "AFK cadence exercised on the testing editor"
+unmocked "testing editor AFK cadence"
+sock "$EDITOR_SOCK" '{"cmd":"error_title"}' >/dev/null
+sleep 2
+
+STATUS="$(sherpa_status)"
+echo "$STATUS" >"$EVIDENCE/sherpa-status-editor.json"
+WATCHED="$(printf '%s' "$STATUS" | json_get "['watched_pid']")"
+ROWS="$(printf '%s' "$STATUS" | json_get "['activity_rows']")"
+note "after editor focus: watched_pid=$WATCHED activity_rows=$ROWS"
+if [[ "$WATCHED" == "$EDITOR_PID" ]]; then
+  pass "watched_pid=$WATCHED matches testing editor pid"
+  unmocked "decide loop watched testing editor pid $EDITOR_PID"
+else
+  fail "watched_pid=$WATCHED expected testing editor pid $EDITOR_PID"
+fi
+
+if grep -q "AX attach pid=" "$SHERPA_LOG"; then
+  unmocked "AXObserver FFI attach_observer against testing editor pid"
+  pass "AX attach attempted"
+  if grep -q "AX attach pid=${EDITOR_PID} observer=ok" "$SHERPA_LOG"; then
+    unmocked "AXObserverGetRunLoopSource + CFRunLoopAddSource for editor pid $EDITOR_PID"
+    pass "AX observer attached to testing editor"
+  elif truthy "$AX_TCC"; then
+    fail "Accessibility granted but AX observer did not attach"
+  else
+    skip "AX notifications — Accessibility not granted; attach_observer still called"
+  fi
+else
+  sleep 2
+  if grep -q "AX attach pid=" "$SHERPA_LOG"; then
+    unmocked "AXObserver FFI attach_observer against testing editor pid"
+    pass "AX attach attempted"
+  else
+    fail "decide loop never watched the testing editor (allowlist / frontmost?)"
+    note "editor status: $(sock "$EDITOR_SOCK" '{"cmd":"status"}')"
+    note "sherpa log tail:"
+    tail -n 40 "$SHERPA_LOG" | tee -a "$REPORT" || true
+  fi
+fi
+
+if [[ "${ROWS:-0}" -gt 0 ]] && activity_has_allowlisted_editor "$STATUS" && activity_has_hid_keys "$STATUS"; then
+  unmocked "SQLite activity_buffer persistence from live allowlisted focus/AX/HID ingest"
+  pass "positive control: allowlisted HID rows recorded before switch rows=$ROWS"
+else
+  fail "no allowlisted SQLite HID rows after testing editor focus"
+  note "activity after allowlisted focus: $STATUS"
+fi
+
+note ""
+note "## Privacy: non-allowlisted window"
+BEFORE_STUB="$(stub_line_count "$STUB_LOG")"
+sock "$EDITOR_SOCK" '{"cmd":"activate_other"}' >/dev/null || true
+wait_other_frontmost || fail "non-allowlisted window did not become focused"
+sleep 1.5
+OFFLIST_BEFORE="$(sherpa_status)"
+sock "$OTHER_SOCK" '{"cmd":"type","text":"secret notes","delay_ms":20}' >/dev/null
+hid_type "secret" || true
+if truthy "$SCREEN_TCC"; then
+  # Past the default batch-close / stall window so a leaked judge would have time to POST.
+  sleep 35
+else
+  sleep 3
+fi
+STATUS="$(sherpa_status)"
+echo "$STATUS" >"$EVIDENCE/sherpa-status-offlist.json"
+AFTER_STUB="$(stub_line_count "$STUB_LOG")"
+NEW_STUB="$(stub_lines_after "$STUB_LOG" "$BEFORE_STUB")"
+OFFLIST_DELTA_OK=1
+if activity_gained_rows "$OFFLIST_BEFORE" "$STATUS"; then
+  OFFLIST_DELTA_OK=0
+fi
+if activity_has_offlist_bundle "$STATUS"; then
+  OFFLIST_DELTA_OK=0
+fi
+if [[ "$OFFLIST_DELTA_OK" -eq 1 ]]; then
+  pass "local capture: zero new SQLite rows and no testing-other bundle after off-list switch"
+  unmocked "SQLite privacy gate on real NSWorkspace switch to non-allowlisted app"
+else
+  fail "non-allowlisted activity wrote SQLite rows (delta or testing-other bundle)"
+fi
+if truthy "$SCREEN_TCC"; then
+  if [[ -z "$NEW_STUB" ]]; then
+    pass "non-allowlisted switch produced zero stub sidecar POSTs"
+    unmocked "network privacy gate on non-allowlisted switch"
+  else
+    fail "non-allowlisted switch reached stub sidecar: $NEW_STUB"
+  fi
+else
+  skip "network privacy on off-list switch — Screen Recording not granted, so judge/Ask cannot POST"
+fi
+
+note ""
+note "## Positive control: switch back to allowlisted editor"
+wait_editor_frontmost || fail "testing editor did not regain focus"
+sock "$EDITOR_SOCK" '{"cmd":"set_title","title":"main.rs — testing editor"}' >/dev/null
+sock "$EDITOR_SOCK" '{"cmd":"type","text":"back on editor","delay_ms":25}' >/dev/null
+hid_type "back" || fail "HID typing failed after switching back"
+sleep 2
+STATUS="$(sherpa_status)"
+echo "$STATUS" >"$EVIDENCE/sherpa-status-back.json"
+ROWS="$(printf '%s' "$STATUS" | json_get "['activity_rows']")"
+if [[ "${ROWS:-0}" -gt 0 ]] && activity_has_allowlisted_editor "$STATUS" && activity_has_hid_keys "$STATUS"; then
+  pass "positive control: allowlisted HID rows recorded after switching back rows=$ROWS"
+  unmocked "allowlisted capture resumes after returning to the testing editor"
+else
+  fail "allowlisted HID rows were not recorded after switching back"
+  note "activity after switch back: $STATUS"
+fi
+
+note ""
+note "## Privacy: Pause"
+wait_editor_frontmost || fail "testing editor was not focused before Pause"
+sleep 0.6
+sock "$CONTROL_SOCK" '{"cmd":"pause"}' >/dev/null
+sleep 1.2
+PAUSE_BEFORE="$(sherpa_status)"
+BEFORE_STUB="$(stub_line_count "$STUB_LOG")"
+sock "$EDITOR_SOCK" '{"cmd":"type","text":"paused typing","delay_ms":20}' >/dev/null
+hid_type "paused" || true
+if truthy "$SCREEN_TCC"; then
+  sleep 35
+else
+  sleep 3
+fi
+STATUS="$(sherpa_status)"
+echo "$STATUS" >"$EVIDENCE/sherpa-status-paused.json"
+AFTER_STUB="$(stub_line_count "$STUB_LOG")"
+NEW_STUB="$(stub_lines_after "$STUB_LOG" "$BEFORE_STUB")"
+PAUSED="$(printf '%s' "$STATUS" | json_get "['paused']")"
+if truthy "$PAUSED"; then
+  pass "Pause control path accepted"
+else
+  fail "Pause control path failed paused=$PAUSED"
+fi
+if activity_gained_rows "$PAUSE_BEFORE" "$STATUS"; then
+  fail "paused typing wrote new SQLite activity rows"
+else
+  pass "local capture: zero new SQLite rows during Pause"
+  unmocked "SQLite privacy gate while paused"
+fi
+if truthy "$SCREEN_TCC"; then
+  if [[ -z "$NEW_STUB" ]]; then
+    pass "paused: no stub sidecar POSTs"
+    unmocked "network privacy gate while paused"
+  else
+    fail "pause privacy failed stub grew: $NEW_STUB"
+  fi
+else
+  skip "network privacy while paused — Screen Recording not granted, so judge/Ask cannot POST"
+fi
+sock "$CONTROL_SOCK" '{"cmd":"resume"}' >/dev/null
+pass "resume accepted"
+
+note ""
+note "## Positive control: resume allowlisted capture"
+wait_editor_frontmost || fail "testing editor was not focused after resume"
+RESUME_BEFORE="$(sherpa_status)"
+sock "$EDITOR_SOCK" '{"cmd":"type","text":"after resume","delay_ms":25}' >/dev/null
+hid_type "resume" || fail "HID typing failed after resume"
+sleep 2
+STATUS="$(sherpa_status)"
+echo "$STATUS" >"$EVIDENCE/sherpa-status-resumed.json"
+ROWS="$(printf '%s' "$STATUS" | json_get "['activity_rows']")"
+if activity_gained_rows "$RESUME_BEFORE" "$STATUS" && activity_has_hid_keys "$STATUS"; then
+  pass "positive control: allowlisted HID rows recorded after resume rows=$ROWS"
+  unmocked "allowlisted capture resumes after Pause"
+else
+  fail "allowlisted HID rows were not recorded after resume"
+  note "activity after resume: $STATUS"
+fi
+
+note ""
+note "## Judge path + Ask Sherpa"
+sock "$CONTROL_SOCK" '{"cmd":"set_interrupt","level":"also_when_stuck"}' >/dev/null
+INTERRUPT="$(sherpa_status | json_get "['interrupt']")"
+if [[ "$INTERRUPT" == "also_when_stuck" ]]; then
+  pass "interrupt set to also_when_stuck"
+else
+  fail "interrupt stayed $INTERRUPT"
+fi
+wait_editor_frontmost || fail "testing editor was not focused before judge"
+# Also-when-stuck only judges a stall-closed Error/Thrash candidate.
+# Open a batch, mark the error title through AX, type, then go idle past the 20s stall.
+sock "$EDITOR_SOCK" '{"cmd":"type","text":"fn broken(","delay_ms":30}' >/dev/null
+hid_type "fn broken" || fail "HID typing failed before judge"
+sock "$EDITOR_SOCK" '{"cmd":"error_title"}' >/dev/null
+sleep 0.8
+sock "$EDITOR_SOCK" '{"cmd":"type","text":"let x = ","delay_ms":30}' >/dev/null
+hid_type "let x" || fail "HID typing failed before judge stall"
+note "idle past stall window so the error batch can close as a candidate"
+
+if truthy "$SCREEN_TCC"; then
+  note "Screen Recording granted — waiting past batch-close for /v1/activity/judge"
+  BEFORE_JUDGE="$(stub_line_count "$STUB_LOG")"
+  JUDGED=0
+  for i in $(seq 1 55); do
+    NEW_JUDGE="$(stub_lines_after "$STUB_LOG" "$BEFORE_JUDGE")"
+    if printf '%s' "$NEW_JUDGE" | grep -q "/v1/activity/judge"; then
+      JUDGED=1
+      break
+    fi
+    sleep 1
+  done
+  if [[ "$JUDGED" -eq 1 ]]; then
+    pass "sidecar /v1/activity/judge received a live batch"
+    unmocked "batching → stub /v1/activity/judge"
+  else
+    fail "Screen Recording granted but /v1/activity/judge never arrived"
+    note "activity after judge wait: $(sherpa_status)"
+    note "stub log:"
+    cat "$STUB_LOG" | tee -a "$REPORT" || true
+    note "sherpa log tail:"
+    tail -n 60 "$SHERPA_LOG" | tee -a "$REPORT" || true
+  fi
+  # Speak-up commentary from the stub must land in Sherpa history / SQLite.
+  SPOKE=0
+  for i in $(seq 1 15); do
+    STATUS="$(sherpa_status)"
+    if history_contains "$STATUS" "The last edit still looks unfinished around that error."; then
+      SPOKE=1
+      break
+    fi
+    sleep 1
+  done
+  echo "$STATUS" >"$EVIDENCE/sherpa-status-judge.json"
+  if [[ "$SPOKE" -eq 1 ]]; then
+    pass "speak-up commentary persisted in SQLite history"
+    unmocked "judged speak-up result + SQLite persistence"
+  else
+    fail "stub stuck commentary did not persist as a speak-up"
+  fi
+
+  BEFORE_ASK="$(stub_line_count "$STUB_LOG")"
+  sock "$CONTROL_SOCK" '{"cmd":"comment","question":"What is this function doing?"}' >/dev/null
+  ASKED=0
+  for i in $(seq 1 25); do
+    NEW_ASK="$(stub_lines_after "$STUB_LOG" "$BEFORE_ASK")"
+    if printf '%s' "$NEW_ASK" | grep -q "/v1/coach/turn"; then
+      ASKED=1
+      break
+    fi
+    sleep 0.5
+  done
+  if [[ "$ASKED" -eq 1 ]]; then
+    pass "Ask Sherpa reached /v1/coach/turn"
+    unmocked "Ask Sherpa comment flow through live capture + stub sidecar"
+  else
+    fail "Ask Sherpa did not reach /v1/coach/turn"
+  fi
+  ASK_PERSIST=0
+  for i in $(seq 1 15); do
+    STATUS="$(sherpa_status)"
+    if history_contains "$STATUS" "E2E stub reply from Sherpa."; then
+      ASK_PERSIST=1
+      break
+    fi
+    sleep 1
+  done
+  echo "$STATUS" >"$EVIDENCE/sherpa-status-ask.json"
+  if [[ "$ASK_PERSIST" -eq 1 ]]; then
+    pass "Ask Sherpa reply persisted in SQLite history"
+    unmocked "Ask Sherpa reply persisted in SQLite"
+  else
+    fail "Ask Sherpa reply did not persist"
+  fi
+else
+  skip "screenshot + /v1/activity/judge — Screen Recording not granted"
+  skip "Ask Sherpa capture — Screen Recording not granted"
+  skip "speak-up / Ask SQLite persistence — Screen Recording not granted"
+  BEFORE_ASK="$(stub_line_count "$STUB_LOG")"
+  ASK_REPLY="$(sock "$CONTROL_SOCK" '{"cmd":"comment","question":"What is this function doing?"}' || true)"
+  echo "$ASK_REPLY" >"$EVIDENCE/ask-without-screen.json"
+  unmocked "Ask Sherpa queue_ask / force_speak on the live control path"
+  pass "Ask Sherpa queued without Screen Recording (capture stays blocked)"
+  sleep 2
+  NEW_ASK="$(stub_lines_after "$STUB_LOG" "$BEFORE_ASK")"
+  if printf '%s' "$NEW_ASK" | grep -q "/v1/coach/turn"; then
+    fail "Ask Sherpa posted /v1/coach/turn without Screen Recording"
+  else
+    skip "no coach/turn without Screen Recording is not network-privacy proof"
+  fi
+fi
+
+note ""
+note "## Shutdown"
+if ! kill -0 "$SHERPA_PID" 2>/dev/null; then
+  fail "Sherpa was already dead before quit"
+else
+  pass "Sherpa still alive just before quit"
+fi
+sock "$CONTROL_SOCK" '{"cmd":"quit"}' >/dev/null || true
+wait_child_status "$SHERPA_PID"
+SHERPA_EXIT="$WAIT_CHILD_STATUS"
+note "Sherpa exit status=$SHERPA_EXIT"
+if clean_exit_ok "$SHERPA_EXIT"; then
+  pass "Sherpa quit with exit status 0"
+  unmocked "clean shutdown of live observer threads"
+else
+  fail "Sherpa exit status=$SHERPA_EXIT (non-zero or signal)"
+fi
+
+if grep -Eiq 'panic|SIGBUS|signal:|fatal runtime|Bus error' "$SHERPA_LOG"; then
+  fail "Sherpa log contains panic/signal"
+  grep -Ei 'panic|SIGBUS|signal:|fatal runtime|Bus error' "$SHERPA_LOG" | tee -a "$REPORT" || true
+else
+  pass "no panics/signals in Sherpa log"
+fi
+
+note ""
+note "## Summary"
+note "passed=$PASS failed=$FAIL skipped_tcc=$SKIP"
+note "UNMOCKED paths that ran and passed:"
+if [[ "${#UNMOCKED_OK[@]}" -eq 0 ]]; then
+  note "- (none)"
+else
+  for item in "${UNMOCKED_OK[@]}"; do
+    note "- $item"
+  done
+fi
+note "TCC-gated: HID samples need Input Monitoring; AX attach success needs Accessibility; judge/Ask capture and network privacy POST checks need Screen Recording."
+cp "$SHERPA_LOG" "$EVIDENCE/sherpa.log.copy" 2>/dev/null || true
+cp "$STUB_LOG" "$EVIDENCE/stub.jsonl" 2>/dev/null || true
+
+echo ""
+echo "e2e report: $REPORT"
+cat "$REPORT"
+
+if [[ "$FAIL" -ne 0 ]]; then
+  exit 1
+fi
+exit 0

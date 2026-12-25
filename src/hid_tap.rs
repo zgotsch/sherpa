@@ -1,18 +1,32 @@
 //! Shared listen-only HID tap. Uses the same Input Monitoring grant as P1 shortcuts.
 //!
 //! Samples never include typed characters. Secure Event Input drops the sample.
-//! Test / `SHERPA_TEST_MODE` builds do not install a live tap.
+//! `cfg(test)` builds do not install a live tap. `SHERPA_TEST_MODE` is isolation
+//! only and still installs the real tap in the live binary.
+
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use crate::activity::event::HidSample;
 
-/// Install the shared session tap (shortcuts + activity HID). No-op in tests.
+static TAP_ACTIVE: AtomicBool = AtomicBool::new(false);
+
+/// True when the session CGEventTap is listening.
+pub fn tap_active() -> bool {
+    TAP_ACTIVE.load(Ordering::SeqCst)
+}
+
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+pub(crate) fn set_tap_active(active: bool) {
+    TAP_ACTIVE.store(active, Ordering::SeqCst);
+}
+
+/// Install the shared session tap (shortcuts + activity HID). No-op in unit tests.
 pub fn install() {
-    if cfg!(test) || crate::test_mode::enabled() {
+    if cfg!(test) {
         return;
     }
     #[cfg(target_os = "macos")]
     {
-        use std::sync::atomic::{AtomicBool, Ordering};
         static INSTALLED: AtomicBool = AtomicBool::new(false);
         if INSTALLED.swap(true, Ordering::SeqCst) {
             return;
@@ -105,9 +119,14 @@ mod macos {
                     CFRunLoop::get_current().add_source(&source, unsafe { kCFRunLoopCommonModes });
                     tap.enable();
                     std::mem::forget((tap, source));
+                    crate::hid_tap::set_tap_active(true);
+                    eprintln!("sherpa: HID tap installed");
+                } else {
+                    eprintln!("sherpa: HID tap run-loop source failed");
                 }
             }
             Err(_) => {
+                crate::hid_tap::set_tap_active(false);
                 eprintln!("sherpa: HID tap needs Input Monitoring");
             }
         }

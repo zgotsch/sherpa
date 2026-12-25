@@ -261,6 +261,7 @@ pub fn spawn(
         .name("sherpa-decide".into())
         .spawn(move || run_loop(handle, flags, attention, settings))
         .ok();
+    eprintln!("sherpa: thread sherpa-decide started");
 }
 
 fn run_loop(
