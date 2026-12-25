@@ -57,7 +57,7 @@ run = "bash .cursor/skills/verify-sherpa/scripts/run-headless.sh"
 
 [tasks.e2e]
 description = "Live-app E2E: real Sherpa binary + testing editor + stub sidecar"
-run = "bash scripts/e2e/run-live.sh"
+run = "bash scripts/e2e/prove-breaks.sh && bash scripts/e2e/run-live.sh"
 
 [tasks.e2e-stub-test]
 description = "Deterministic stub sidecar contract (no OpenAI)"

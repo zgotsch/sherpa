@@ -1,8 +1,9 @@
 //! Test-mode control socket for the live-app E2E suite.
 //!
-//! Honored only when `SHERPA_TEST_MODE=1` and `SHERPA_E2E_CONTROL` is a Unix
-//! socket path. Does not skip live observers, capture, or the decide loop —
-//! it is a scriptable stand-in for tray Pause / Ask Sherpa.
+//! Honored only when `SHERPA_TEST_MODE=1`, `SHERPA_E2E=1`, and
+//! `SHERPA_E2E_CONTROL` is a Unix socket path. Does not skip live observers,
+//! capture, or the decide loop — it is a scriptable stand-in for tray Pause /
+//! Ask Sherpa.
 
 use std::io::{BufRead, BufReader, Write};
 use std::os::unix::net::{UnixListener, UnixStream};
@@ -26,8 +27,18 @@ struct ControlCtx {
 
 static CTX: OnceLock<ControlCtx> = OnceLock::new();
 
+fn e2e_enabled() -> bool {
+    matches!(
+        std::env::var("SHERPA_E2E")
+            .unwrap_or_default()
+            .to_ascii_lowercase()
+            .as_str(),
+        "1" | "true" | "yes" | "on"
+    )
+}
+
 fn e2e_control_path() -> Option<String> {
-    if !crate::test_mode::enabled() {
+    if !crate::test_mode::enabled() || !e2e_enabled() {
         return None;
     }
     std::env::var("SHERPA_E2E_CONTROL")
@@ -61,6 +72,13 @@ fn serve(path: &str) {
             return;
         }
     };
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        if let Err(err) = std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600)) {
+            eprintln!("sherpa: e2e control chmod 0600 failed ({path}): {err}");
+        }
+    }
     eprintln!("sherpa: e2e control listening on {path}");
     for incoming in listener.incoming() {
         match incoming {
@@ -140,6 +158,7 @@ fn status_json() -> String {
     };
     let history = crate::store::load_history();
     let last_history = history.last().map(|h| h.body.clone());
+    let history_bodies: Vec<String> = history.iter().map(|h| h.body.clone()).collect();
     json!({
         "ok": true,
         "pid": std::process::id(),
@@ -148,8 +167,10 @@ fn status_json() -> String {
         "hid_tap": crate::hid_tap::tap_active(),
         "watched_pid": crate::activity::watched_editor_pid(),
         "activity_rows": crate::store::activity_buffer_len(),
+        "activity": crate::store::activity_buffer_snapshot(),
         "history_len": history.len(),
         "last_history": last_history,
+        "history": history_bodies,
         "interrupt": interrupt_wire(crate::prefs::interrupt_level()),
         "tcc": {
             "accessibility": accessibility_trusted(),

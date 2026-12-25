@@ -116,6 +116,9 @@ jobs:
       - name: signing stamp stability
         run: bash scripts/check-signing-stability.sh
 
+      - name: live-app E2E break proofs
+        run: bash scripts/e2e/prove-breaks.sh
+
       - name: live-app E2E (real Sherpa + testing editor)
         run: |
           export SHERPA_VERIFY_EVIDENCE="${RUNNER_TEMP}/sherpa-e2e"
