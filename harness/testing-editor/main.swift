@@ -217,6 +217,8 @@ func postKeyIfPossible(_ ch: Character) {
     up?.keyboardSetUnicodeString(stringLength: 1, unicodeString: &chars)
     down?.post(tap: .cghidEventTap)
     up?.post(tap: .cghidEventTap)
+    down?.post(tap: .cgSessionEventTap)
+    up?.post(tap: .cgSessionEventTap)
 }
 
 func serve(path: String, owner: EditorDelegate) {

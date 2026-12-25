@@ -139,6 +139,22 @@ wait_editor_frontmost() {
   return 1
 }
 
+hid_type() {
+  local text="$1"
+  local helper="$ROOT/dist/e2e/hid-type"
+  if [[ -x "$helper" ]] && "$helper" "$text"; then
+    return 0
+  fi
+  # System Events keystroke is the hosted-runner fallback when the helper lacks AX.
+  local escaped
+  escaped="$(python3 -c 'import json,sys; print(json.dumps(sys.argv[1]))' "$text")"
+  if osascript -e "tell application \"System Events\" to keystroke $escaped" >/dev/null 2>&1; then
+    return 0
+  fi
+  echo "e2e: could not post HID key events for: $text" >&2
+  return 1
+}
+
 wait_other_frontmost() {
   local i status front
   for i in $(seq 1 25); do
@@ -344,6 +360,7 @@ for i in $(seq 1 20); do
 done
 sock "$EDITOR_SOCK" '{"cmd":"set_title","title":"main.rs — testing editor"}' >/dev/null
 sock "$EDITOR_SOCK" '{"cmd":"type","text":"fn add(a: i32) -> i32 { a }","delay_ms":35}' >/dev/null
+hid_type "fn add" || fail "allowlisted HID typing failed"
 sock "$EDITOR_SOCK" '{"cmd":"pause","ms":800}' >/dev/null
 sock "$EDITOR_SOCK" '{"cmd":"afk","ms":1500}' >/dev/null
 pass "AFK cadence exercised on the testing editor"
@@ -392,6 +409,7 @@ if [[ "${ROWS:-0}" -gt 0 ]] && activity_has_allowlisted_editor "$STATUS" && acti
   pass "positive control: allowlisted HID rows recorded before switch rows=$ROWS"
 else
   fail "no allowlisted SQLite HID rows after testing editor focus"
+  note "activity after allowlisted focus: $STATUS"
 fi
 
 note ""
@@ -402,6 +420,7 @@ wait_other_frontmost || fail "non-allowlisted window did not become focused"
 sleep 1.5
 OFFLIST_BEFORE="$(sherpa_status)"
 sock "$OTHER_SOCK" '{"cmd":"type","text":"secret notes","delay_ms":20}' >/dev/null
+hid_type "secret" || true
 if truthy "$SCREEN_TCC"; then
   # Past the default batch-close / stall window so a leaked judge would have time to POST.
   sleep 35
@@ -441,6 +460,7 @@ note "## Positive control: switch back to allowlisted editor"
 wait_editor_frontmost || fail "testing editor did not regain focus"
 sock "$EDITOR_SOCK" '{"cmd":"set_title","title":"main.rs — testing editor"}' >/dev/null
 sock "$EDITOR_SOCK" '{"cmd":"type","text":"back on editor","delay_ms":25}' >/dev/null
+hid_type "back" || fail "HID typing failed after switching back"
 sleep 2
 STATUS="$(sherpa_status)"
 echo "$STATUS" >"$EVIDENCE/sherpa-status-back.json"
@@ -450,6 +470,7 @@ if [[ "${ROWS:-0}" -gt 0 ]] && activity_has_allowlisted_editor "$STATUS" && acti
   unmocked "allowlisted capture resumes after returning to the testing editor"
 else
   fail "allowlisted HID rows were not recorded after switching back"
+  note "activity after switch back: $STATUS"
 fi
 
 note ""
@@ -461,6 +482,7 @@ sleep 1.2
 PAUSE_BEFORE="$(sherpa_status)"
 BEFORE_STUB="$(stub_line_count "$STUB_LOG")"
 sock "$EDITOR_SOCK" '{"cmd":"type","text":"paused typing","delay_ms":20}' >/dev/null
+hid_type "paused" || true
 if truthy "$SCREEN_TCC"; then
   sleep 35
 else
@@ -500,6 +522,7 @@ note "## Positive control: resume allowlisted capture"
 wait_editor_frontmost || fail "testing editor was not focused after resume"
 RESUME_BEFORE="$(sherpa_status)"
 sock "$EDITOR_SOCK" '{"cmd":"type","text":"after resume","delay_ms":25}' >/dev/null
+hid_type "resume" || fail "HID typing failed after resume"
 sleep 2
 STATUS="$(sherpa_status)"
 echo "$STATUS" >"$EVIDENCE/sherpa-status-resumed.json"
@@ -509,6 +532,7 @@ if activity_gained_rows "$RESUME_BEFORE" "$STATUS" && activity_has_hid_keys "$ST
   unmocked "allowlisted capture resumes after Pause"
 else
   fail "allowlisted HID rows were not recorded after resume"
+  note "activity after resume: $STATUS"
 fi
 
 note ""
@@ -524,9 +548,11 @@ wait_editor_frontmost || fail "testing editor was not focused before judge"
 # Also-when-stuck only judges a stall-closed Error/Thrash candidate.
 # Open a batch, mark the error title through AX, type, then go idle past the 20s stall.
 sock "$EDITOR_SOCK" '{"cmd":"type","text":"fn broken(","delay_ms":30}' >/dev/null
+hid_type "fn broken" || fail "HID typing failed before judge"
 sock "$EDITOR_SOCK" '{"cmd":"error_title"}' >/dev/null
 sleep 0.8
 sock "$EDITOR_SOCK" '{"cmd":"type","text":"let x = ","delay_ms":30}' >/dev/null
+hid_type "let x" || fail "HID typing failed before judge stall"
 note "idle past stall window so the error batch can close as a candidate"
 
 if truthy "$SCREEN_TCC"; then

@@ -18,6 +18,9 @@ fi
 mkdir -p "$OUT"
 BIN="$OUT/SherpaTestingEditor.bin"
 swiftc -O -o "$BIN" "$SRC/main.swift" -framework AppKit -framework Foundation
+swiftc -O -o "$OUT/hid-type" "$SRC/hid-type.swift" -framework ApplicationServices -framework CoreGraphics
+chmod +x "$OUT/hid-type"
+echo "built $OUT/hid-type"
 
 package() {
   local name="$1" plist="$2" exe="$3"
