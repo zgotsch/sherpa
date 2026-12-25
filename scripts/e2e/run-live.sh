@@ -114,6 +114,47 @@ sherpa_status() {
   sock "$CONTROL_SOCK" '{"cmd":"status"}'
 }
 
+activate_bundle() {
+  local bundle="$1" pid="${2:-}"
+  osascript -e "tell application id \"$bundle\" to activate" >/dev/null 2>&1 || true
+  open -b "$bundle" >/dev/null 2>&1 || true
+  if [[ -n "$pid" ]]; then
+    osascript -e "tell application \"System Events\" to set frontmost of (first process whose unix id is $pid) to true" >/dev/null 2>&1 || true
+  fi
+}
+
+wait_editor_frontmost() {
+  local i status front
+  for i in $(seq 1 25); do
+    activate_bundle "com.zgotsch.sherpa.testing-editor" "${EDITOR_PID:-}"
+    sock "$EDITOR_SOCK" '{"cmd":"focus"}' >/dev/null || true
+    status="$(sock "$EDITOR_SOCK" '{"cmd":"status"}' || true)"
+    front="$(printf '%s' "$status" | json_get "['frontmost']" 2>/dev/null || true)"
+    if truthy "$front"; then
+      return 0
+    fi
+    sleep 0.3
+  done
+  echo "e2e: testing editor never became frontmost: ${status:-none}" >&2
+  return 1
+}
+
+wait_other_frontmost() {
+  local i status front
+  for i in $(seq 1 25); do
+    activate_bundle "com.zgotsch.sherpa.testing-other" "${OTHER_PID:-}"
+    sock "$OTHER_SOCK" '{"cmd":"focus"}' >/dev/null || true
+    status="$(sock "$OTHER_SOCK" '{"cmd":"status"}' || true)"
+    front="$(printf '%s' "$status" | json_get "['frontmost']" 2>/dev/null || true)"
+    if truthy "$front"; then
+      return 0
+    fi
+    sleep 0.3
+  done
+  echo "e2e: other window never became frontmost: ${status:-none}" >&2
+  return 1
+}
+
 note "# Sherpa live-app E2E"
 note ""
 note "Evidence: \`$EVIDENCE\`"
@@ -226,6 +267,8 @@ if ! kill -0 "$SHERPA_PID" 2>/dev/null; then
 fi
 pass "Sherpa launched pid $SHERPA_PID without crash"
 unmocked "real Sherpa binary pid $SHERPA_PID"
+# Keep Sherpa from remaining the focused app so the testing editor can become frontmost.
+sock "$CONTROL_SOCK" '{"cmd":"hide"}' >/dev/null || true
 
 STATUS="$(sherpa_status)"
 echo "$STATUS" >"$EVIDENCE/sherpa-status-launch.json"
@@ -289,8 +332,11 @@ fi
 
 note ""
 note "## Allowlisted editor activity"
-for i in $(seq 1 15); do
-  sock "$EDITOR_SOCK" '{"cmd":"focus"}' >/dev/null
+if ! wait_editor_frontmost; then
+  fail "testing editor did not become the focused app"
+fi
+for i in $(seq 1 20); do
+  wait_editor_frontmost || true
   sleep 0.4
   if grep -q "AX attach pid=" "$SHERPA_LOG"; then
     break
@@ -310,6 +356,12 @@ echo "$STATUS" >"$EVIDENCE/sherpa-status-editor.json"
 WATCHED="$(printf '%s' "$STATUS" | json_get "['watched_pid']")"
 ROWS="$(printf '%s' "$STATUS" | json_get "['activity_rows']")"
 note "after editor focus: watched_pid=$WATCHED activity_rows=$ROWS"
+if [[ "$WATCHED" == "$EDITOR_PID" ]]; then
+  pass "watched_pid=$WATCHED matches testing editor pid"
+  unmocked "decide loop watched testing editor pid $EDITOR_PID"
+else
+  fail "watched_pid=$WATCHED expected testing editor pid $EDITOR_PID"
+fi
 
 if grep -q "AX attach pid=" "$SHERPA_LOG"; then
   unmocked "AXObserver FFI attach_observer against testing editor pid"
@@ -330,6 +382,8 @@ else
   else
     fail "decide loop never watched the testing editor (allowlist / frontmost?)"
     note "editor status: $(sock "$EDITOR_SOCK" '{"cmd":"status"}')"
+    note "sherpa log tail:"
+    tail -n 40 "$SHERPA_LOG" | tee -a "$REPORT" || true
   fi
 fi
 
@@ -343,8 +397,8 @@ fi
 note ""
 note "## Privacy: non-allowlisted window"
 BEFORE_STUB="$(stub_line_count "$STUB_LOG")"
-sock "$EDITOR_SOCK" '{"cmd":"activate_other"}' >/dev/null
-sock "$OTHER_SOCK" '{"cmd":"focus"}' >/dev/null
+sock "$EDITOR_SOCK" '{"cmd":"activate_other"}' >/dev/null || true
+wait_other_frontmost || fail "non-allowlisted window did not become focused"
 sock "$OTHER_SOCK" '{"cmd":"type","text":"secret notes","delay_ms":20}' >/dev/null
 if truthy "$SCREEN_TCC"; then
   # Past the default batch-close / stall window so a leaked judge would have time to POST.
@@ -375,7 +429,7 @@ fi
 
 note ""
 note "## Positive control: switch back to allowlisted editor"
-sock "$EDITOR_SOCK" '{"cmd":"focus"}' >/dev/null
+wait_editor_frontmost || fail "testing editor did not regain focus"
 sock "$EDITOR_SOCK" '{"cmd":"set_title","title":"main.rs — testing editor"}' >/dev/null
 sock "$EDITOR_SOCK" '{"cmd":"type","text":"back on editor","delay_ms":25}' >/dev/null
 sleep 2
@@ -391,7 +445,7 @@ fi
 
 note ""
 note "## Privacy: Pause"
-sock "$EDITOR_SOCK" '{"cmd":"focus"}' >/dev/null
+wait_editor_frontmost || fail "testing editor was not focused before Pause"
 sleep 0.6
 sock "$CONTROL_SOCK" '{"cmd":"pause"}' >/dev/null
 BEFORE_STUB="$(stub_line_count "$STUB_LOG")"
@@ -432,7 +486,7 @@ pass "resume accepted"
 
 note ""
 note "## Positive control: resume allowlisted capture"
-sock "$EDITOR_SOCK" '{"cmd":"focus"}' >/dev/null
+wait_editor_frontmost || fail "testing editor was not focused after resume"
 sock "$EDITOR_SOCK" '{"cmd":"type","text":"after resume","delay_ms":25}' >/dev/null
 sleep 2
 STATUS="$(sherpa_status)"
@@ -448,12 +502,12 @@ fi
 note ""
 note "## Judge path + Ask Sherpa"
 sock "$CONTROL_SOCK" '{"cmd":"set_interrupt","level":"also_when_stuck"}' >/dev/null
-sock "$EDITOR_SOCK" '{"cmd":"focus"}' >/dev/null
+wait_editor_frontmost || fail "testing editor was not focused before judge"
 sock "$EDITOR_SOCK" '{"cmd":"error_title"}' >/dev/null
 sock "$EDITOR_SOCK" '{"cmd":"type","text":"let x = ","delay_ms":30}' >/dev/null
 
 if truthy "$SCREEN_TCC"; then
-  unmocked "Screen Recording granted — waiting past batch-close for /v1/activity/judge"
+  note "Screen Recording granted — waiting past batch-close for /v1/activity/judge"
   BEFORE_JUDGE="$(stub_line_count "$STUB_LOG")"
   JUDGED=0
   for i in $(seq 1 55); do

@@ -40,7 +40,9 @@ final class EditorDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         textView.autoresizingMask = [.width]
         scroll.documentView = textView
         window.contentView = scroll
+        window.orderFrontRegardless()
         window.makeKeyAndOrderFront(nil)
+        NSRunningApplication.current.activate(options: [.activateAllWindows])
         NSApp.activate()
 
         startSocket()
@@ -144,7 +146,9 @@ final class EditorDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     func focus() {
+        window.orderFrontRegardless()
         window.makeKeyAndOrderFront(nil)
+        NSRunningApplication.current.activate(options: [.activateAllWindows])
         NSApp.activate()
     }
 
@@ -164,7 +168,7 @@ final class EditorDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         let bundle = otherBundle
         let apps = NSRunningApplication.runningApplications(withBundleIdentifier: bundle)
         if let app = apps.first {
-            app.activate()
+            app.activate(options: [.activateAllWindows])
             return ["ok": true, "activated": bundle, "pid": Int(app.processIdentifier)]
         }
         return ["ok": false, "error": "other app \(bundle) is not running"]

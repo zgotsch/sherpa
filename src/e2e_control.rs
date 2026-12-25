@@ -129,6 +129,7 @@ fn dispatch(line: &str) -> String {
         "status" => status_json(),
         "pause" => set_paused(true),
         "resume" => set_paused(false),
+        "hide" => hide_portrait(),
         "comment" | "ask" => {
             let question = value
                 .get("question")
@@ -267,6 +268,15 @@ fn set_interrupt(level: &str) -> String {
     };
     crate::prefs::update(|p| p.interrupt_level = parsed);
     json!({ "ok": true, "interrupt": interrupt_wire(parsed) }).to_string()
+}
+
+fn hide_portrait() -> String {
+    let Some(ctx) = ctx() else {
+        return err_json("control context missing");
+    };
+    ctx.handle.hide();
+    ctx.tray.set_portrait_visible(false, ctx.flags.paused());
+    json!({ "ok": true, "hidden": true }).to_string()
 }
 
 fn quit_app() -> String {
