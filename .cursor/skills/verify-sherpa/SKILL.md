@@ -5,9 +5,9 @@ description: Drive and prove Sherpa (macOS Rune companion) via CLI harnesses, sm
 
 # Verify Sherpa
 
-Sherpa is a **macOS desktop companion** (Rune GPU UI + menu-bar tray) with a **Node Pi Durable sidecar**. Primary verification surfaces are CLI flags, `cargo test`, `smoke-fake`, and sidecar unit tests. Live portrait clicks need a Mac with Accessibility; treat those as Tier C.
+Sherpa is a **macOS desktop companion** (Rune GPU UI + menu-bar tray) with a **Node Pi Durable sidecar**. Headless surfaces are CLI flags, `cargo test`, `smoke-fake`, and sidecar unit tests. The live-app suite (`mise run e2e`) launches the real Sherpa binary with `install_live()` on and drives a scriptable testing editor. `cargo test` still skips live taps via `cfg(test)` — that is not live observer proof.
 
-Never drive a shared live dogfood instance. Prefer `SHERPA_TEST_MODE=1` (disposable tray id + Keychain service) and an ephemeral sidecar port/data dir.
+Never drive a shared live dogfood instance. Prefer `SHERPA_TEST_MODE=1` (disposable tray id + Keychain service) and an ephemeral sidecar port/data dir. Test mode does **not** skip live OS hooks in the real binary.
 
 ## Launch
 
@@ -26,6 +26,9 @@ cargo test
 cargo run -- --smoke-fake
 (cd harness/pi-durable && npm test)
 bash scripts/check-signing-stability.sh
+
+# Live-app E2E (real binary + testing editor; TCC steps degrade explicitly):
+mise run e2e
 
 # Optional live companion (Mac UI) — refuse if another Sherpa tray is already up:
 bash .cursor/skills/verify-sherpa/scripts/doctor.sh
@@ -54,7 +57,8 @@ Requires: macOS, Rust toolchain, Node ≥22, `harness/pi-durable/node_modules`, 
 | Goal | Command / handle |
 | --- | --- |
 | Privacy gate (F5/F11) | `cargo run -- --smoke-fake` — assert `privacy_gate_no_network` PASS in `dist/smoke/report.md` |
-| Ask Sherpa (SHE-20) | `cargo test she20_` / `thinking_label` / `lead_history` — plus smoke `comment_now_paused` / `comment_now_no_key` |
+| Live privacy + observers | `mise run e2e` — real Sherpa + testing editor; read `UNMOCKED` / `SKIP_TCC` in the report |
+| Ask Sherpa (SHE-20) | `cargo test she20_` / `thinking_label` / `lead_history` — plus smoke `comment_now_paused` / `comment_now_no_key`; live Ask is in `mise run e2e` when Screen Recording is granted |
 | Sidecar decisions (F7) | `cd harness/pi-durable && npm test` |
 | Screen Recording CLI | `cargo run -- --check-screen-permission`; `cargo run -- --diagnose-screen-permission` (exit 0/1/2) |
 | Signing stamp | `bash scripts/check-signing-stability.sh` |
@@ -97,7 +101,8 @@ See [`features/README.md`](features/README.md). Keep the map honest via `/mainta
 
 | Knob | Default | Test mode |
 | --- | --- | --- |
-| `SHERPA_TEST_MODE` | off | `1` → disposable tray + Keychain names |
+| `SHERPA_TEST_MODE` | off | `1` → disposable tray + Keychain names. Does **not** skip `install_live()` in the live binary |
+| `SHERPA_E2E` | off | `1` with test mode → allowlist the testing editor + optional `SHERPA_E2E_CONTROL` socket |
 | `SHERPA_TRAY_ID` | ignored unless test mode | override or auto `…test.<pid>` (test mode only) |
 | `SHERPA_KEYCHAIN_SERVICE` | ignored unless test mode | override or auto `…test.<pid>` (test mode only) |
 | `SHERPA_PI_DURABLE_PORT` / `URL` | `8787` | use ephemeral port |

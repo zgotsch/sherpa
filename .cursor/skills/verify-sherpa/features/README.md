@@ -5,8 +5,9 @@ Maintained source for verifying user-facing Sherpa behavior. Read this index bef
 ## Baseline preconditions
 
 - macOS 15+ for live UI / Screen Recording / codesign DR checks.
-- Headless CI suite may run on `macos-latest` without a display for: `cargo test`, `cargo clippy`, `smoke-fake`, sidecar `npm test`, signing stamp determinism.
-- Set `SHERPA_TEST_MODE=1` and an ephemeral `SHERPA_PI_DURABLE_PORT` / `SHERPA_PI_DURABLE_DATA` so concurrent agents do not share tray, Keychain, or SQLite.
+- Headless CI suite may run on `macos-latest` for: `cargo test`, `cargo clippy`, `smoke-fake`, sidecar `npm test`, signing stamp determinism.
+- Live-app E2E (`mise run e2e`) launches the real Sherpa binary and testing editor on `macos-latest`. Missing TCC grants are reported as `SKIP_TCC`; `install_live()` still runs.
+- Set `SHERPA_TEST_MODE=1` and an ephemeral `SHERPA_PI_DURABLE_PORT` / `SHERPA_PI_DURABLE_DATA` so concurrent agents do not share tray, Keychain, or SQLite. Test mode does not skip live observers in the real binary.
 - Put evidence under `SHERPA_VERIFY_EVIDENCE` (default `dist/verify/<run>/`).
 - Run `bash .cursor/skills/verify-sherpa/scripts/doctor.sh` before any live drive.
 - Never drive an instance that was not started by this verification run.
@@ -17,7 +18,8 @@ Maintained source for verifying user-facing Sherpa behavior. Read this index bef
 - Prefer chip labels and tray menu ids over coordinates.
 - Treat every command as literal.
 - Headless actions go through `cargo test`, `cargo run -- --smoke-fake`, sidecar `npm test`, and CLI flags.
-- Live actions use the portrait chips or tray menu.
+- Live-app E2E goes through `mise run e2e` (testing editor sockets + Sherpa `SHERPA_E2E_CONTROL`).
+- Live portrait actions use the chips or tray menu.
 - Restore disposable Keychain items created under test service names; keep proof artifacts.
 
 ## Proof and skip reporting
@@ -40,4 +42,5 @@ Each feature file starts with an H1 and one paragraph of user-visible behavior, 
 - [Decide path and Sherpa card](./coach-decisions-and-sherpa.md) — F6, F7, sidecar contract
 - [Screen Recording permission](./screen-recording-permission.md) — TCC CLI + classifier
 - [Packaging and CLI](./packaging-and-cli.md) — signing stability, smoke-fake, mise tasks
+- [Live-app E2E](./live-e2e.md) — real Sherpa binary, testing editor, TCC reporting
 - [Speak](./speak.md) — hold until TTS replacement (minimal CI only)

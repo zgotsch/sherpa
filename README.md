@@ -61,6 +61,7 @@ cargo clippy --all-targets -- -D warnings
 mise run smoke-fake
 mise run sidecar-test
 mise run signing-check
+mise run e2e
 # or the full headless suite with evidence under dist/verify/:
 mise run verify-headless
 ```
@@ -70,6 +71,8 @@ Use `sherpa-ui-copy` for any user-visible interface string.
 All copy in a new or revised mock is written with `sherpa-ui-copy`.
 For parallel runs set `SHERPA_TEST_MODE=1` plus ephemeral `SHERPA_PI_DURABLE_PORT` / `SHERPA_PI_DURABLE_DATA`.
 `SHERPA_TRAY_ID` / `SHERPA_KEYCHAIN_SERVICE` / `SHERPA_STATE_DB` apply **only** when `SHERPA_TEST_MODE` is on.
+Test mode isolates those identities. It does not skip live `install_live()` observers in the real Sherpa binary.
+`mise run e2e` drives a scriptable testing editor against that live runtime and stubs only the sidecar model boundary.
 
 ## App state (SQLite)
 

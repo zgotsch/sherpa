@@ -690,7 +690,16 @@ pub fn refresh_live_allowlist_from_store() -> Vec<AllowedApp> {
         list
     };
     allowlist::install(list.clone());
-    list
+    allowlist::current()
+}
+
+/// Rows currently in the live activity SQLite buffer.
+pub fn activity_buffer_len() -> i64 {
+    with_conn(|conn| {
+        conn.query_row("SELECT COUNT(*) FROM activity_buffer", [], |row| row.get(0))
+            .map_err(|e| e.to_string())
+    })
+    .unwrap_or(0)
 }
 
 #[cfg(test)]

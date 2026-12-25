@@ -8,6 +8,7 @@ mod attention;
 mod cadence;
 mod capture;
 mod coach;
+mod e2e_control;
 mod hid_tap;
 mod edit_splice;
 mod editor_bridge;
@@ -387,6 +388,11 @@ fn main() {
         app_handle.clone(),
         Arc::clone(&flags),
         settings_for_tray,
+    );
+    e2e_control::install(
+        app_handle.clone(),
+        Arc::clone(&flags),
+        Arc::clone(&status_tray),
     );
     coach::spawn(app_handle, flags, attention, settings_for_coach);
     app.run();

@@ -1,0 +1,261 @@
+//! Test-mode control socket for the live-app E2E suite.
+//!
+//! Honored only when `SHERPA_TEST_MODE=1` and `SHERPA_E2E_CONTROL` is a Unix
+//! socket path. Does not skip live observers, capture, or the decide loop —
+//! it is a scriptable stand-in for tray Pause / Ask Sherpa.
+
+use std::io::{BufRead, BufReader, Write};
+use std::os::unix::net::{UnixListener, UnixStream};
+use std::sync::atomic::Ordering;
+use std::sync::{Arc, OnceLock};
+use std::thread;
+use std::time::Duration;
+
+use rune::AppHandle;
+use serde_json::{Value, json};
+
+use crate::coach::ControlFlags;
+use crate::tray::StatusTray;
+use crate::ui::{self, State};
+
+struct ControlCtx {
+    handle: AppHandle<State>,
+    flags: Arc<ControlFlags>,
+    tray: Arc<StatusTray>,
+}
+
+static CTX: OnceLock<ControlCtx> = OnceLock::new();
+
+fn e2e_control_path() -> Option<String> {
+    if !crate::test_mode::enabled() {
+        return None;
+    }
+    std::env::var("SHERPA_E2E_CONTROL")
+        .ok()
+        .map(|v| v.trim().to_string())
+        .filter(|v| !v.is_empty())
+}
+
+/// Bind the E2E control socket when the live suite asked for one.
+pub fn install(handle: AppHandle<State>, flags: Arc<ControlFlags>, tray: Arc<StatusTray>) {
+    let Some(path) = e2e_control_path() else {
+        return;
+    };
+    let _ = CTX.set(ControlCtx {
+        handle,
+        flags,
+        tray,
+    });
+    let _ = std::fs::remove_file(&path);
+    thread::Builder::new()
+        .name("sherpa-e2e-control".into())
+        .spawn(move || serve(&path))
+        .ok();
+}
+
+fn serve(path: &str) {
+    let listener = match UnixListener::bind(path) {
+        Ok(listener) => listener,
+        Err(err) => {
+            eprintln!("sherpa: e2e control bind failed ({path}): {err}");
+            return;
+        }
+    };
+    eprintln!("sherpa: e2e control listening on {path}");
+    for incoming in listener.incoming() {
+        match incoming {
+            Ok(stream) => {
+                if let Err(err) = handle_client(stream) {
+                    eprintln!("sherpa: e2e control client error: {err}");
+                }
+            }
+            Err(err) => eprintln!("sherpa: e2e control accept failed: {err}"),
+        }
+    }
+}
+
+fn handle_client(stream: UnixStream) -> Result<(), String> {
+    stream
+        .set_read_timeout(Some(Duration::from_secs(5)))
+        .map_err(|e| e.to_string())?;
+    stream
+        .set_write_timeout(Some(Duration::from_secs(5)))
+        .map_err(|e| e.to_string())?;
+    let mut reader = BufReader::new(stream.try_clone().map_err(|e| e.to_string())?);
+    let mut line = String::new();
+    reader.read_line(&mut line).map_err(|e| e.to_string())?;
+    let reply = dispatch(line.trim());
+    let mut stream = stream;
+    writeln!(stream, "{reply}").map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+fn dispatch(line: &str) -> String {
+    if line.is_empty() {
+        return err_json("empty command");
+    }
+    let value: Value = match serde_json::from_str(line) {
+        Ok(v) => v,
+        Err(_) => {
+            // Bare verbs stay usable from shell one-liners.
+            json!({ "cmd": line })
+        }
+    };
+    let cmd = value
+        .get("cmd")
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .trim()
+        .to_ascii_lowercase();
+    match cmd.as_str() {
+        "status" => status_json(),
+        "pause" => set_paused(true),
+        "resume" => set_paused(false),
+        "comment" | "ask" => {
+            let question = value
+                .get("question")
+                .and_then(|v| v.as_str())
+                .map(str::to_string);
+            queue_comment(question)
+        }
+        "set_interrupt" => {
+            let level = value
+                .get("level")
+                .and_then(|v| v.as_str())
+                .unwrap_or("also_when_stuck");
+            set_interrupt(level)
+        }
+        "quit" => quit_app(),
+        other => err_json(&format!("unknown command {other}")),
+    }
+}
+
+fn ctx() -> Option<&'static ControlCtx> {
+    CTX.get()
+}
+
+fn status_json() -> String {
+    let Some(ctx) = ctx() else {
+        return err_json("control context missing");
+    };
+    let history = crate::store::load_history();
+    let last_history = history.last().map(|h| h.body.clone());
+    json!({
+        "ok": true,
+        "pid": std::process::id(),
+        "paused": ctx.flags.paused(),
+        "install_live": crate::activity::live_installed(),
+        "hid_tap": crate::hid_tap::tap_active(),
+        "watched_pid": crate::activity::watched_editor_pid(),
+        "activity_rows": crate::store::activity_buffer_len(),
+        "history_len": history.len(),
+        "last_history": last_history,
+        "interrupt": interrupt_wire(crate::prefs::interrupt_level()),
+        "tcc": {
+            "accessibility": accessibility_trusted(),
+            "screen_recording": crate::capture::screen_recording_granted(),
+            "input_monitoring": crate::hid_tap::tap_active(),
+        },
+        "allowlist": crate::capture::allowlist::current()
+            .into_iter()
+            .map(|a| a.bundle_id)
+            .collect::<Vec<_>>(),
+    })
+    .to_string()
+}
+
+fn interrupt_wire(level: crate::prefs::InterruptLevel) -> &'static str {
+    match level {
+        crate::prefs::InterruptLevel::OnlyWhenAsked => "only_when_asked",
+        crate::prefs::InterruptLevel::AlsoWhenStuck => "also_when_stuck",
+        crate::prefs::InterruptLevel::AlsoWhenIErr => "also_when_i_err",
+    }
+}
+
+fn accessibility_trusted() -> bool {
+    #[cfg(target_os = "macos")]
+    {
+        crate::editor_ax::accessibility_trusted()
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        false
+    }
+}
+
+fn set_paused(paused: bool) -> String {
+    let Some(ctx) = ctx() else {
+        return err_json("control context missing");
+    };
+    ctx.flags.paused.store(paused, Ordering::Relaxed);
+    if paused {
+        crate::activity::set_input_paused(true);
+        crate::activity::discard_queued_live();
+        crate::speech::speaker().stop();
+    }
+    crate::activity::notify_control();
+    ctx.tray.refresh_menu(paused);
+    ctx.handle.update(move |s, _| {
+        s.paused = paused;
+        if paused {
+            crate::interactions::halt_in_flight_hold(&mut s.ix);
+        }
+    });
+    json!({ "ok": true, "paused": paused }).to_string()
+}
+
+fn queue_comment(question: Option<String>) -> String {
+    let Some(ctx) = ctx() else {
+        return err_json("control context missing");
+    };
+    let slot = Arc::new(std::sync::Mutex::new(None::<String>));
+    let slot_for_ui = Arc::clone(&slot);
+    ctx.handle.update(move |s, _| {
+        if let Some(q) = question {
+            s.ask_draft = rune::TextEdit::new(q);
+        }
+        ui::queue_ask(s);
+        *slot_for_ui.lock().unwrap_or_else(|e| e.into_inner()) = s.notice.clone();
+    });
+    let deadline = std::time::Instant::now() + Duration::from_secs(2);
+    while std::time::Instant::now() < deadline {
+        if ctx.flags.force_speak_pending() || ctx.flags.paused() {
+            break;
+        }
+        if slot.lock().unwrap_or_else(|e| e.into_inner()).is_some() {
+            break;
+        }
+        thread::sleep(Duration::from_millis(20));
+    }
+    let notice = slot.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    json!({
+        "ok": true,
+        "force_speak": ctx.flags.force_speak_pending(),
+        "paused": ctx.flags.paused(),
+        "notice": notice,
+    })
+    .to_string()
+}
+
+fn set_interrupt(level: &str) -> String {
+    let parsed = match level {
+        "only_when_asked" => crate::prefs::InterruptLevel::OnlyWhenAsked,
+        "also_when_stuck" => crate::prefs::InterruptLevel::AlsoWhenStuck,
+        "also_when_i_err" | "also_when_mistake" => crate::prefs::InterruptLevel::AlsoWhenIErr,
+        other => return err_json(&format!("unknown interrupt {other}")),
+    };
+    crate::prefs::update(|p| p.interrupt_level = parsed);
+    json!({ "ok": true, "interrupt": interrupt_wire(parsed) }).to_string()
+}
+
+fn quit_app() -> String {
+    let Some(ctx) = ctx() else {
+        return err_json("control context missing");
+    };
+    ctx.handle.quit();
+    json!({ "ok": true, "quit": true }).to_string()
+}
+
+fn err_json(message: &str) -> String {
+    json!({ "ok": false, "error": message }).to_string()
+}

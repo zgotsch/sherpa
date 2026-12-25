@@ -1,7 +1,9 @@
 //! Live macOS wake sources: NSWorkspace focus + non-activating AXObserver.
 //!
 //! Never calls `activate_editor`. Background observation must not steal focus.
-//! Skipped entirely under `cfg(test)` and `SHERPA_TEST_MODE`.
+//! Skipped under `cfg(test)` so unit tests stay in-process. `SHERPA_TEST_MODE`
+//! is isolation only (tray / Keychain / SQLite / sidecar) and does **not** skip
+//! these live hooks.
 
 #![cfg(target_os = "macos")]
 
@@ -51,17 +53,23 @@ pub fn secure_input_enabled() -> bool {
     unsafe { IsSecureEventInputEnabled() != 0 }
 }
 
+pub fn live_installed() -> bool {
+    INSTALLED.load(Ordering::SeqCst)
+}
+
 pub fn install_live() {
-    if cfg!(test) || crate::test_mode::enabled() {
+    if cfg!(test) {
         return;
     }
     if INSTALLED.swap(true, Ordering::SeqCst) {
         return;
     }
+    eprintln!("sherpa: install_live starting (AXObserver + NSWorkspace focus)");
     std::thread::Builder::new()
         .name("sherpa-activity-ax".into())
         .spawn(run_ax_loop)
         .ok();
+    eprintln!("sherpa: thread sherpa-activity-ax started");
     install_workspace_observer();
 }
 
@@ -76,7 +84,6 @@ pub fn watch_pid(pid: i32) -> bool {
     true
 }
 
-#[cfg(test)]
 pub fn watched_pid() -> i32 {
     WATCH_PID.load(Ordering::Relaxed)
 }
@@ -112,9 +119,11 @@ fn install_workspace_observer() {
                 ];
             }
             std::mem::forget(block);
+            eprintln!("sherpa: thread sherpa-activity-focus observing NSWorkspace");
             CFRunLoop::run_current();
         })
         .ok();
+    eprintln!("sherpa: thread sherpa-activity-focus started");
 }
 
 fn run_ax_loop() {
@@ -126,7 +135,17 @@ fn run_ax_loop() {
             detach_observer(observer);
             observer = attach_observer(pid);
             attached_pid = pid;
+            if observer.is_null() {
+                eprintln!("sherpa: AX attach pid={pid} observer=none");
+            } else {
+                eprintln!("sherpa: AX attach pid={pid} observer=ok");
+            }
             emit_ax_snapshot(pid);
+        } else if pid <= 0 && attached_pid != 0 {
+            detach_observer(observer);
+            observer = ptr::null();
+            eprintln!("sherpa: AX detach pid={attached_pid}");
+            attached_pid = 0;
         }
         unsafe {
             CFRunLoop::run_in_mode(

@@ -55,10 +55,35 @@ pub use replay::{
     AFK, READING, STEADY_CODING, STUCK_ERROR, THRASHING, presence_label, run_eval, run_fixture,
 };
 
-/// Install live HID-adjacent observers. No-op in tests / `SHERPA_TEST_MODE`.
+/// Install live HID-adjacent observers. No-op in `cfg(test)` unit tests.
+/// `SHERPA_TEST_MODE` does not skip this path.
 pub fn install_live() {
     #[cfg(target_os = "macos")]
     macos::install_live();
+}
+
+/// True after the live AX + focus observer threads have been started.
+pub fn live_installed() -> bool {
+    #[cfg(target_os = "macos")]
+    {
+        macos::live_installed()
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        false
+    }
+}
+
+/// Pid currently attached to the live AXObserver, if any.
+pub fn watched_editor_pid() -> i32 {
+    #[cfg(target_os = "macos")]
+    {
+        macos::watched_pid()
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        0
+    }
 }
 
 /// Returns true when the watched editor pid changed and the loop was notified.
@@ -102,7 +127,7 @@ pub fn ingest_focus_then_queued_live(
 pub fn secure_input_enabled() -> bool {
     #[cfg(target_os = "macos")]
     {
-        if cfg!(test) || crate::test_mode::enabled() {
+        if cfg!(test) {
             return false;
         }
         macos::secure_input_enabled()
@@ -591,8 +616,12 @@ mod tests {
 
     #[test]
     fn live_observers_skip_under_test() {
+        // cfg!(test) still skips live taps so unit tests stay in-process.
+        // SHERPA_TEST_MODE must not be the skip switch for the live binary.
         install_live();
         crate::hid_tap::install();
+        assert!(!live_installed());
+        assert!(!crate::hid_tap::tap_active());
     }
 
     struct LiveInputGuard;

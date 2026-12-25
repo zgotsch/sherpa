@@ -55,6 +55,14 @@ run = "bash scripts/check-signing-stability.sh"
 description = "Full headless verification suite with evidence dir"
 run = "bash .cursor/skills/verify-sherpa/scripts/run-headless.sh"
 
+[tasks.e2e]
+description = "Live-app E2E: real Sherpa binary + testing editor + stub sidecar"
+run = "bash scripts/e2e/run-live.sh"
+
+[tasks.e2e-stub-test]
+description = "Deterministic stub sidecar contract (no OpenAI)"
+run = "node --test harness/e2e/stub-sidecar.test.mjs"
+
 [tasks.ci]
 description = "Everything CI would run locally"
 depends = ["lint"]
@@ -64,6 +72,8 @@ run = [
   "cargo run -- --smoke-fake",
   "npm test --prefix harness/pi-durable",
   "bash scripts/check-signing-stability.sh",
+  "node --test harness/e2e/stub-sidecar.test.mjs",
+  "bash scripts/e2e/run-live.sh",
 ]
 
 [tasks.fidelity-ban]
