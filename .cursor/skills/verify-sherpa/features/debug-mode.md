@@ -18,10 +18,11 @@ Opt-in live pipeline strip. Off by default: Settings → General → Debug, or `
 ## Driving it with cargo test / live E2E
 
 - `cargo test debug::` — snapshot updates across focus/allowlist, batch counts, stall, `secure_input`, `OnlyWhenAsked`, and judge outcomes. Identical focus polls plus Tick leave `incoming_events` unchanged; HID or AX raises it.
-- `mise run e2e` with `SHERPA_DEBUG=1` — `status.debug.incoming_events` must stay flat across idle focus polls, then rise after real testing-editor typing (HID if Input Monitoring is granted; otherwise AX or the focus switch). Missing Input Monitoring is `SKIP_TCC`, not an UNMOCKED HID claim. Then show `not_allowlisted` / `paused` on those live switches.
+- `mise run e2e` with `SHERPA_DEBUG=1` — `status.debug.incoming_events` must stay flat across idle focus polls, then rise after real testing-editor typing (HID if Input Monitoring is granted; otherwise AX or the focus switch). Missing Input Monitoring is `SKIP_TCC`, not an UNMOCKED HID claim. Then show `not_allowlisted` / `paused` on those live switches. After `set_interrupt`, `status.debug.interrupt` must match the live setting immediately.
 
 ## Gotchas
 
 - `cargo test` does not paint the strip. Live proof is `status.debug` from the real binary.
+- Interrupt on the strip and `status.debug` is the current Settings value, even if the decide loop is between turns.
 - Env override does not persist. The Settings toggle stays at the SQLite value.
 - Copy says focused, never frontmost.

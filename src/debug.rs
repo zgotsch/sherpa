@@ -166,6 +166,27 @@ pub fn current() -> DebugSnapshot {
         .clone()
 }
 
+/// Overlay a live interrupt onto a published snapshot.
+/// The decide loop can sleep up to 30s, so the strip must not wait for the next turn.
+pub fn with_interrupt(mut snapshot: DebugSnapshot, interrupt: InterruptLevel) -> DebugSnapshot {
+    snapshot.interrupt = interrupt;
+    snapshot.gates.retain(|gate| *gate != "only_when_asked");
+    if matches!(interrupt, InterruptLevel::OnlyWhenAsked) {
+        let idx = snapshot
+            .gates
+            .iter()
+            .position(|gate| *gate == "cooldown" || *gate == "AFK")
+            .unwrap_or(snapshot.gates.len());
+        snapshot.gates.insert(idx, "only_when_asked");
+    }
+    snapshot
+}
+
+/// Last published snapshot with the current Settings interrupt applied.
+pub fn live_snapshot() -> DebugSnapshot {
+    with_interrupt(current(), prefs::interrupt_level())
+}
+
 pub fn publish(snapshot: DebugSnapshot) {
     *live_slot().lock().unwrap_or_else(|e| e.into_inner()) = snapshot;
 }
@@ -670,6 +691,28 @@ mod tests {
         assert_eq!(afk.presence, Presence::Afk);
         assert!(afk.gates.contains(&"AFK"));
         assert_eq!(view_model(&afk).window, "AFK");
+    }
+
+    #[test]
+    fn live_interrupt_overrides_stale_snapshot_without_prefs() {
+        let mut engine = fresh_engine();
+        focus(&mut engine, 0, "dev.zed.Zed", true);
+        let stale = live(
+            &engine,
+            Some("Zed"),
+            true,
+            false,
+            InterruptLevel::OnlyWhenAsked,
+            0,
+        );
+        assert_eq!(stale.interrupt, InterruptLevel::OnlyWhenAsked);
+        assert!(stale.gates.contains(&"only_when_asked"));
+
+        let updated = with_interrupt(stale, InterruptLevel::AlsoWhenStuck);
+        assert_eq!(updated.interrupt, InterruptLevel::AlsoWhenStuck);
+        assert!(!updated.gates.contains(&"only_when_asked"));
+        assert_eq!(view_model(&updated).interrupt, "Also when I seem stuck");
+        assert_eq!(view_model(&updated).gate, "none");
     }
 
     #[test]
