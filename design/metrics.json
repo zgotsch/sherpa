@@ -81,6 +81,7 @@
     "blocking_surfaces": [
       "portrait-dark",
       "portrait-light",
+      "portrait-expanded",
       "show-line",
       "voice-composer",
       "edit-request",
@@ -107,6 +108,10 @@
       "portrait-light": [
         372,
         375
+      ],
+      "portrait-expanded": [
+        372,
+        435
       ],
       "show-line": [
         372,

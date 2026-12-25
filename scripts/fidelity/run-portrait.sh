@@ -24,9 +24,10 @@ capture() {
   cargo run --quiet -- --scene "$scene" --snap "$dest" --size "$size" --settle "$@"
 }
 
-# Mock window heights (pt): portrait/show 375, applied 387 (diff kept), edit 433.
+# Mock window heights (pt): portrait/show 375, expanded 435, applied 387 (diff kept), edit 433.
 capture populated "$out/portrait-dark.png" 372x375
 capture populated "$out/portrait-light.png" 372x375 --theme light
+capture populated-expanded "$out/portrait-expanded.png" 372x435
 capture edit-request "$out/edit-request.png" 372x433
 capture applied "$out/applied.png" 372x387
 capture show-line "$out/show-line.png" 372x375
@@ -39,6 +40,7 @@ capture capture "$out/portrait-capture.png" 372x375
 # surface|mock_path
 surfaces="portrait-dark|design/stills/r3/windows/portrait.png
 portrait-light|design/stills/r3/windows/portrait-light.png
+portrait-expanded|design/stills/r3/windows/portrait-expanded.png
 edit-request|design/stills/r3/windows/portrait-edit.png
 applied|design/stills/r3/windows/portrait-applied.png
 show-line|design/stills/r3/windows/portrait-show.png
