@@ -1,6 +1,7 @@
 // Print the live CoreGraphics frame of the Sherpa portrait for a PID.
-// Picks the on-screen layer-0 window whose size is closest to the portrait
-// (Settings is larger). Output is one JSON object.
+// Picks the on-screen window whose size is closest to the portrait
+// (Settings is larger). Always-on-top raises the AppKit level, so
+// kCGWindowLayer is not always 0. Output is one JSON object.
 import CoreGraphics
 import Foundation
 
@@ -39,7 +40,8 @@ for (index, info) in raw.enumerated() {
     let owner = (info[kCGWindowOwnerPID as String] as? NSNumber)?.int32Value ?? -1
     if owner != pid { continue }
     let layer = (info[kCGWindowLayer as String] as? NSNumber)?.intValue ?? 0
-    if layer != 0 { continue }
+    // Skip desktop/cursor overlays; keep normal (0) and floating always-on-top.
+    if layer < 0 || layer > 25 { continue }
     guard let bounds = info[kCGWindowBounds as String] as? [String: Any] else { continue }
     let x = (bounds["X"] as? NSNumber)?.doubleValue ?? 0
     let y = (bounds["Y"] as? NSNumber)?.doubleValue ?? 0

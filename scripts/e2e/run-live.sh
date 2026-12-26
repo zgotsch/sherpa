@@ -141,10 +141,19 @@ wait_editor_frontmost() {
 
 cg_portrait_frame() {
   local helper="$ROOT/dist/e2e/cg-portrait-frame"
+  local i frame
   if [[ ! -x "$helper" ]]; then
     echo "e2e: cg-portrait-frame helper missing" >&2
     return 1
   fi
+  for i in $(seq 1 12); do
+    frame="$("$helper" "$SHERPA_PID" 2>/dev/null || true)"
+    if [[ -n "$frame" ]]; then
+      printf '%s\n' "$frame"
+      return 0
+    fi
+    sleep 0.15
+  done
   "$helper" "$SHERPA_PID"
 }
 
@@ -593,7 +602,9 @@ if truthy "$AOT_ON"; then
 else
   fail "Always on top did not toggle on reply=${AOT:-none}"
 fi
-if [[ -n "$MOVED_FRAME" && -n "$AFTER_AOT" ]] && frames_match "$MOVED_FRAME" "$AFTER_AOT"; then
+if [[ -z "$AFTER_AOT" ]]; then
+  fail "CoreGraphics portrait frame missing after Always on top"
+elif [[ -n "$MOVED_FRAME" ]] && frames_match "$MOVED_FRAME" "$AFTER_AOT"; then
   pass "Always on top preserved the moved portrait position"
   unmocked "Settings Always on top kept the dragged CoreGraphics origin and size"
 else
@@ -606,7 +617,9 @@ sleep 0.8
 AFTER_CORNER="$(cg_portrait_frame || true)"
 echo "$AFTER_CORNER" >"$EVIDENCE/portrait-frame-after-corner.json"
 note "after Settings top_left CG frame: ${AFTER_CORNER:-missing}"
-if [[ -n "$MOVED_FRAME" && -n "$AFTER_CORNER" ]] && frames_origin_moved "$MOVED_FRAME" "$AFTER_CORNER" 40; then
+if [[ -z "$AFTER_CORNER" ]]; then
+  fail "CoreGraphics portrait frame missing after Settings top_left"
+elif [[ -n "$MOVED_FRAME" ]] && frames_origin_moved "$MOVED_FRAME" "$AFTER_CORNER" 40; then
   pass "Settings Window position top_left moved the portrait"
   unmocked "Settings corner change still places the live portrait"
 else
