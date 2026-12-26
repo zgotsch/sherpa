@@ -139,6 +139,15 @@ wait_editor_frontmost() {
   return 1
 }
 
+cg_portrait_frame() {
+  local helper="$ROOT/dist/e2e/cg-portrait-frame"
+  if [[ ! -x "$helper" ]]; then
+    echo "e2e: cg-portrait-frame helper missing" >&2
+    return 1
+  fi
+  "$helper" "$SHERPA_PID"
+}
+
 hid_type() {
   local text="$1"
   local helper="$ROOT/dist/e2e/hid-type"
@@ -493,6 +502,97 @@ else
   fail "no allowlisted SQLite HID rows after testing editor focus"
   note "activity after allowlisted focus: $STATUS"
 fi
+
+note ""
+note "## Portrait frame survives raise, show, and Settings corner"
+sock "$CONTROL_SOCK" '{"cmd":"show"}' >/dev/null || true
+sleep 0.5
+START_FRAME=""
+for i in $(seq 1 20); do
+  START_FRAME="$(cg_portrait_frame || true)"
+  if [[ -n "$START_FRAME" ]]; then
+    break
+  fi
+  sleep 0.15
+done
+echo "$START_FRAME" >"$EVIDENCE/portrait-frame-startup.json"
+note "startup CG frame: ${START_FRAME:-missing}"
+if [[ -z "$START_FRAME" ]]; then
+  fail "CoreGraphics portrait frame missing after show"
+else
+  unmocked "CoreGraphics window list frame for live Sherpa portrait pid $SHERPA_PID"
+  pass "recorded startup portrait CG frame"
+fi
+
+NUDGE="$(sock "$CONTROL_SOCK" '{"cmd":"nudge_portrait","dx":-180,"dy":140}' || true)"
+echo "$NUDGE" >"$EVIDENCE/portrait-nudge.json"
+sleep 0.4
+MOVED_FRAME="$(cg_portrait_frame || true)"
+echo "$MOVED_FRAME" >"$EVIDENCE/portrait-frame-moved.json"
+note "moved CG frame: ${MOVED_FRAME:-missing}"
+if [[ -n "$START_FRAME" && -n "$MOVED_FRAME" ]] && frames_origin_moved "$START_FRAME" "$MOVED_FRAME" 40; then
+  pass "portrait moved away from the startup corner"
+  unmocked "AppKit origin nudge of the live portrait (Rune place() left uncleared, same as a drag)"
+else
+  fail "portrait did not move away from startup frame start=${START_FRAME:-none} moved=${MOVED_FRAME:-none} nudge=$NUDGE"
+fi
+
+FOCUS_STEAL=0
+for cycle in 1 2 3; do
+  wait_editor_frontmost || fail "testing editor did not focus before raise cycle $cycle"
+  sleep 0.5
+  wait_other_frontmost || fail "non-allowlisted window did not focus in raise cycle $cycle"
+  sleep 0.6
+  wait_editor_frontmost || fail "testing editor did not regain focus in raise cycle $cycle"
+  sleep 0.8
+  EDITOR_AFTER="$(sock "$EDITOR_SOCK" '{"cmd":"status"}' || true)"
+  EDITOR_FRONT="$(printf '%s' "$EDITOR_AFTER" | json_get "['frontmost']" 2>/dev/null || true)"
+  if ! truthy "$EDITOR_FRONT"; then
+    FOCUS_STEAL=1
+    fail "raise cycle $cycle stole keyboard focus from the testing editor"
+  fi
+done
+AFTER_RAISE="$(cg_portrait_frame || true)"
+echo "$AFTER_RAISE" >"$EVIDENCE/portrait-frame-after-raise.json"
+note "after raise cycles CG frame: ${AFTER_RAISE:-missing}"
+if [[ -n "$MOVED_FRAME" && -n "$AFTER_RAISE" ]] && frames_match "$MOVED_FRAME" "$AFTER_RAISE"; then
+  pass "portrait CG frame stayed put across raise_without_focus cycles"
+  unmocked "raise_without_focus kept the dragged CoreGraphics origin and size"
+else
+  fail "portrait snapped back after editor refocus moved=${MOVED_FRAME:-none} after=${AFTER_RAISE:-none}"
+fi
+if [[ "$FOCUS_STEAL" -eq 0 ]]; then
+  pass "portrait raise left keyboard focus in the testing editor"
+  unmocked "orderFrontRegardless raise without activating Sherpa"
+fi
+
+sock "$CONTROL_SOCK" '{"cmd":"hide"}' >/dev/null || true
+sleep 0.4
+sock "$CONTROL_SOCK" '{"cmd":"show"}' >/dev/null || true
+sleep 0.6
+AFTER_SHOW="$(cg_portrait_frame || true)"
+echo "$AFTER_SHOW" >"$EVIDENCE/portrait-frame-after-show.json"
+note "after hide/show CG frame: ${AFTER_SHOW:-missing}"
+if [[ -n "$MOVED_FRAME" && -n "$AFTER_SHOW" ]] && frames_match "$MOVED_FRAME" "$AFTER_SHOW"; then
+  pass "tray/show preserved the moved portrait position"
+  unmocked "Rune show() after hide kept the dragged CoreGraphics frame"
+else
+  fail "show snapped the portrait back moved=${MOVED_FRAME:-none} after_show=${AFTER_SHOW:-none}"
+fi
+
+CORNER="$(sock "$CONTROL_SOCK" '{"cmd":"set_window_position","position":"top_left"}' || true)"
+echo "$CORNER" >"$EVIDENCE/portrait-set-corner.json"
+sleep 0.8
+AFTER_CORNER="$(cg_portrait_frame || true)"
+echo "$AFTER_CORNER" >"$EVIDENCE/portrait-frame-after-corner.json"
+note "after Settings top_left CG frame: ${AFTER_CORNER:-missing}"
+if [[ -n "$MOVED_FRAME" && -n "$AFTER_CORNER" ]] && frames_origin_moved "$MOVED_FRAME" "$AFTER_CORNER" 40; then
+  pass "Settings Window position top_left moved the portrait"
+  unmocked "Settings corner change still places the live portrait"
+else
+  fail "Settings corner change did not move the portrait moved=${MOVED_FRAME:-none} corner=${AFTER_CORNER:-none} reply=$CORNER"
+fi
+wait_editor_frontmost || true
 
 note ""
 note "## Debug pipeline (live runtime snapshot)"

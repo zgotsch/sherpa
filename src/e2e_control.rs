@@ -131,6 +131,8 @@ fn dispatch(line: &str) -> String {
         "resume" => set_paused(false),
         "hide" => hide_portrait(),
         "show" => show_portrait(),
+        "nudge_portrait" => nudge_portrait(&value),
+        "set_window_position" => set_window_position(&value),
         "seed_history" => seed_history(),
         "toggle_history" => toggle_history(),
         "comment" | "ask" => {
@@ -177,6 +179,8 @@ fn status_json() -> String {
         "history": history_bodies,
         "inset": ui::live_titlebar().map(|c| c.inset),
         "title_x": ui::live_titlebar().map(|c| c.title_x),
+        "visible": ctx.handle.is_visible(),
+        "window_position": window_position_wire(crate::prefs::current().window_position),
         "history_expanded": ui::live_history().0,
         "history_toggle": ui::live_history().1,
         "interrupt": interrupt_wire(crate::prefs::interrupt_level()),
@@ -297,6 +301,92 @@ fn show_portrait() -> String {
     json!({ "ok": true, "hidden": false }).to_string()
 }
 
+fn window_position_wire(position: crate::prefs::WindowPosition) -> &'static str {
+    match position {
+        crate::prefs::WindowPosition::BottomRight => "bottom_right",
+        crate::prefs::WindowPosition::BottomLeft => "bottom_left",
+        crate::prefs::WindowPosition::TopRight => "top_right",
+        crate::prefs::WindowPosition::TopLeft => "top_left",
+    }
+}
+
+fn parse_window_position(name: &str) -> Option<crate::prefs::WindowPosition> {
+    match name {
+        "bottom_right" => Some(crate::prefs::WindowPosition::BottomRight),
+        "bottom_left" => Some(crate::prefs::WindowPosition::BottomLeft),
+        "top_right" => Some(crate::prefs::WindowPosition::TopRight),
+        "top_left" => Some(crate::prefs::WindowPosition::TopLeft),
+        _ => None,
+    }
+}
+
+/// AppKit origin nudge — same Rune-side effect as a titlebar drag: the window
+/// moves, and a stored `place()` request is left untouched.
+fn nudge_portrait(value: &Value) -> String {
+    let Some(ctx) = ctx() else {
+        return err_json("control context missing");
+    };
+    let dx = value.get("dx").and_then(|v| v.as_f64()).unwrap_or(-180.0);
+    let dy = value.get("dy").and_then(|v| v.as_f64()).unwrap_or(140.0);
+    let slot = Arc::new(std::sync::Mutex::new(None::<bool>));
+    let slot_ui = Arc::clone(&slot);
+    ctx.handle.update(move |s, _| {
+        *slot_ui.lock().unwrap_or_else(|e| e.into_inner()) =
+            Some(crate::portrait::nudge_origin(&s.window, dx, dy));
+    });
+    let deadline = std::time::Instant::now() + Duration::from_secs(2);
+    while std::time::Instant::now() < deadline {
+        if slot.lock().unwrap_or_else(|e| e.into_inner()).is_some() {
+            break;
+        }
+        thread::sleep(Duration::from_millis(20));
+    }
+    match *slot.lock().unwrap_or_else(|e| e.into_inner()) {
+        Some(true) => json!({ "ok": true, "nudged": true, "dx": dx, "dy": dy }).to_string(),
+        Some(false) => err_json("portrait window missing"),
+        None => err_json("nudge_portrait timed out"),
+    }
+}
+
+fn set_window_position(value: &Value) -> String {
+    let Some(ctx) = ctx() else {
+        return err_json("control context missing");
+    };
+    let name = value
+        .get("position")
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .trim()
+        .to_ascii_lowercase();
+    let Some(parsed) = parse_window_position(&name) else {
+        return err_json(&format!("unknown window position {name}"));
+    };
+    crate::prefs::update(|p| p.window_position = parsed);
+    let slot = Arc::new(std::sync::Mutex::new(false));
+    let slot_ui = Arc::clone(&slot);
+    let app = ctx.handle.clone();
+    ctx.handle.update(move |s, _| {
+        if let Ok(guard) = s.window.lock()
+            && let Some(window) = guard.as_ref()
+        {
+            crate::portrait::place_corner(window, Some(&app), parsed);
+            *slot_ui.lock().unwrap_or_else(|e| e.into_inner()) = true;
+        }
+    });
+    let deadline = std::time::Instant::now() + Duration::from_secs(2);
+    while std::time::Instant::now() < deadline {
+        if *slot.lock().unwrap_or_else(|e| e.into_inner()) {
+            break;
+        }
+        thread::sleep(Duration::from_millis(20));
+    }
+    if *slot.lock().unwrap_or_else(|e| e.into_inner()) {
+        json!({ "ok": true, "window_position": window_position_wire(parsed) }).to_string()
+    } else {
+        err_json("set_window_position timed out")
+    }
+}
+
 fn seed_history() -> String {
     let Some(ctx) = ctx() else {
         return err_json("control context missing");
@@ -340,11 +430,8 @@ fn toggle_history() -> String {
     let slot_for_ui = Arc::clone(&slot);
     ctx.handle.update(move |s, _| {
         let pressed = ui::toggle_history_expanded(s);
-        *slot_for_ui.lock().unwrap_or_else(|e| e.into_inner()) = Some((
-            pressed,
-            s.history_expanded,
-            ui::history_toggle_label(s),
-        ));
+        *slot_for_ui.lock().unwrap_or_else(|e| e.into_inner()) =
+            Some((pressed, s.history_expanded, ui::history_toggle_label(s)));
     });
     let deadline = std::time::Instant::now() + Duration::from_secs(2);
     while std::time::Instant::now() < deadline {

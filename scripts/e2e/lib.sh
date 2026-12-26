@@ -136,3 +136,30 @@ clean_exit_ok() {
   local st="$1"
   [[ "$st" -eq 0 ]]
 }
+
+# True when two CoreGraphics frames match within `tol` points (origin + size).
+frames_match() {
+  local a="$1" b="$2" tol="${3:-1.5}"
+  python3 - "$a" "$b" "$tol" <<'PY'
+import json, sys
+a = json.loads(sys.argv[1])
+b = json.loads(sys.argv[2])
+tol = float(sys.argv[3])
+keys = ("x", "y", "w", "h")
+ok = all(abs(float(a[k]) - float(b[k])) <= tol for k in keys)
+sys.exit(0 if ok else 1)
+PY
+}
+
+frames_origin_moved() {
+  local a="$1" b="$2" min_delta="${3:-40}"
+  python3 - "$a" "$b" "$min_delta" <<'PY'
+import json, sys
+a = json.loads(sys.argv[1])
+b = json.loads(sys.argv[2])
+need = float(sys.argv[3])
+dx = abs(float(a["x"]) - float(b["x"]))
+dy = abs(float(a["y"]) - float(b["y"]))
+sys.exit(0 if (dx + dy) >= need else 1)
+PY
+}

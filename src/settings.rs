@@ -8,8 +8,8 @@
 use std::sync::{Arc, Mutex};
 
 use rune::{
-    App, AppHandle, AppSpec, Color, ColorScheme, Cx, DisplayTarget, El, Icon, ScrollSpec, TextEdit,
-    Tx, WindowHandle, WindowOptions, WindowSpec, col, el, icon, row, text, text_input,
+    App, AppHandle, AppSpec, Color, ColorScheme, Cx, El, Icon, ScrollSpec, TextEdit, Tx,
+    WindowHandle, WindowOptions, WindowSpec, col, el, icon, row, text, text_input,
 };
 
 use crate::capture::{self, allowlist::AllowedApp};
@@ -517,10 +517,7 @@ fn apply_window_prefs(s: &SettingsState) {
         return;
     };
     handle.set_always_on_top(s.prefs.always_on_top);
-    handle.place(
-        DisplayTarget::Primary,
-        s.prefs.window_position.overlay_placement(),
-    );
+    crate::portrait::place_corner(handle, s.portrait.as_ref(), s.prefs.window_position);
     if let Some(portrait) = &s.portrait {
         let on = s.prefs.always_on_top;
         portrait.update(move |st, _| {
