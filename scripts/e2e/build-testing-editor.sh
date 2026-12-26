@@ -21,6 +21,9 @@ swiftc -O -o "$BIN" "$SRC/main.swift" -framework AppKit -framework Foundation
 swiftc -O -o "$OUT/hid-type" "$SRC/hid-type.swift" -framework ApplicationServices -framework CoreGraphics
 chmod +x "$OUT/hid-type"
 echo "built $OUT/hid-type"
+swiftc -O -o "$OUT/cg-portrait-frame" "$SRC/cg-portrait-frame.swift" -framework CoreGraphics -framework Foundation
+chmod +x "$OUT/cg-portrait-frame"
+echo "built $OUT/cg-portrait-frame"
 
 package() {
   local name="$1" plist="$2" exe="$3"

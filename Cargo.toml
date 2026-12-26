@@ -24,7 +24,7 @@ core-foundation = "0.9"
 core-graphics = "0.23"
 foreign-types = "0.5"
 objc2 = "0.6"
-objc2-foundation = { version = "0.3", features = ["NSString", "NSArray", "NSError", "NSLocale"] }
+objc2-foundation = { version = "0.3", features = ["NSString", "NSArray", "NSError", "NSLocale", "NSGeometry"] }
 objc2-app-kit = { version = "0.3", features = [
     "NSWorkspace",
     "NSRunningApplication",

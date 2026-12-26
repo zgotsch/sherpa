@@ -265,7 +265,7 @@ fn main() {
     let window_position = prefs.window_position;
     let color_scheme = prefs.appearance.color_scheme();
 
-    let mut app = App::new(AppSpec {
+    let app = App::new(AppSpec {
         on_key: Some(on_portrait_key),
         scenes: &[
             ("populated", ui::scene_populated),
@@ -360,16 +360,15 @@ fn main() {
     .on_close(|s, _| {
         interactions::halt_in_flight_hold(&mut s.ix);
         s.tray.set_portrait_visible(false, s.paused);
-    })
-    .on_ready(move |handle| {
+    });
+
+    let app_for_ready = app.handle();
+    let mut app = app.on_ready(move |handle| {
         hotkeys::install_global_monitor();
         hid_tap::install();
         activity::install_live();
         handle.set_always_on_top(always_on_top);
-        handle.place(
-            rune::DisplayTarget::Primary,
-            window_position.overlay_placement(),
-        );
+        portrait::place_startup(handle, &app_for_ready, window_position);
         if let Ok(mut slot) = window_for_ready.lock() {
             *slot = Some(handle.clone());
         }

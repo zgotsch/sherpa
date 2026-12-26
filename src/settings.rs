@@ -8,8 +8,8 @@
 use std::sync::{Arc, Mutex};
 
 use rune::{
-    App, AppHandle, AppSpec, Color, ColorScheme, Cx, DisplayTarget, El, Icon, ScrollSpec, TextEdit,
-    Tx, WindowHandle, WindowOptions, WindowSpec, col, el, icon, row, text, text_input,
+    App, AppHandle, AppSpec, Color, ColorScheme, Cx, El, Icon, ScrollSpec, TextEdit, Tx,
+    WindowHandle, WindowOptions, WindowSpec, col, el, icon, row, text, text_input,
 };
 
 use crate::capture::{self, allowlist::AllowedApp};
@@ -140,6 +140,42 @@ impl SettingsBridge {
         self.open();
     }
 
+    /// Same path as Settings → Always on top. Returns the new value.
+    pub fn toggle_always_on_top(&self) -> Option<bool> {
+        self.with_settings(|s| {
+            toggle_always_on_top_pref(s);
+            s.prefs.always_on_top
+        })
+    }
+
+    /// Same path as Settings → Window position.
+    pub fn set_window_position(&self, position: WindowPosition) -> bool {
+        self.with_settings(move |s| {
+            choose_window_position(s, position);
+            true
+        })
+        .unwrap_or(false)
+    }
+
+    fn with_settings<T: Send + 'static>(
+        &self,
+        f: impl FnOnce(&mut SettingsState) -> T + Send + 'static,
+    ) -> Option<T> {
+        let app = self.app.lock().ok()?.clone()?;
+        let slot = Arc::new(Mutex::new(None::<T>));
+        let slot_ui = Arc::clone(&slot);
+        app.update(move |s, _| {
+            *slot_ui.lock().unwrap_or_else(|e| e.into_inner()) = Some(f(s));
+        });
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
+        while std::time::Instant::now() < deadline {
+            if let Some(value) = slot.lock().unwrap_or_else(|e| e.into_inner()).take() {
+                return Some(value);
+            }
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        None
+    }
 }
 
 fn restore_app_pid(pid: i32) {
@@ -509,7 +545,8 @@ fn radio_row(
         .child(text(label).font(ty::BODY).color(color).max_lines(1))
 }
 
-fn apply_window_prefs(s: &SettingsState) {
+/// Always on top: window level and portrait state only. Does not re-place.
+fn apply_always_on_top(s: &SettingsState) {
     let Ok(guard) = s.portrait_window.lock() else {
         return;
     };
@@ -517,16 +554,35 @@ fn apply_window_prefs(s: &SettingsState) {
         return;
     };
     handle.set_always_on_top(s.prefs.always_on_top);
-    handle.place(
-        DisplayTarget::Primary,
-        s.prefs.window_position.overlay_placement(),
-    );
     if let Some(portrait) = &s.portrait {
         let on = s.prefs.always_on_top;
         portrait.update(move |st, _| {
             st.always_on_top = on;
         });
     }
+}
+
+/// Window position: re-place the portrait in the chosen corner.
+fn apply_window_position(s: &SettingsState) {
+    let Ok(guard) = s.portrait_window.lock() else {
+        return;
+    };
+    let Some(handle) = guard.as_ref() else {
+        return;
+    };
+    crate::portrait::place_corner(handle, s.portrait.as_ref(), s.prefs.window_position);
+}
+
+fn toggle_always_on_top_pref(s: &mut SettingsState) {
+    s.prefs.always_on_top = !s.prefs.always_on_top;
+    persist(s);
+    apply_always_on_top(s);
+}
+
+fn choose_window_position(s: &mut SettingsState, value: WindowPosition) {
+    s.prefs.window_position = value;
+    persist(s);
+    apply_window_position(s);
 }
 
 fn persist(s: &mut SettingsState) {
@@ -1160,9 +1216,7 @@ fn pos_cell(value: WindowPosition, selected: WindowPosition, dark: bool) -> El {
         .checked(on)
         .focusable(true)
         .on_press(move |s: &mut SettingsState| {
-            s.prefs.window_position = value;
-            persist(s);
-            apply_window_prefs(s);
+            choose_window_position(s, value);
         })
         .child(text(value.label()).font(ty::META).color(color))
 }
@@ -1218,9 +1272,7 @@ fn general_pane(s: &SettingsState, dark: bool) -> El {
             None,
             dark,
             switch_toggle("Always on top", always_on_top, dark, |s| {
-                s.prefs.always_on_top = !s.prefs.always_on_top;
-                persist(s);
-                apply_window_prefs(s);
+                toggle_always_on_top_pref(s);
             }),
             true,
         ))

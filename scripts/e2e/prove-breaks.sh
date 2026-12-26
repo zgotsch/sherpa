@@ -62,4 +62,24 @@ else
   fail "normal exit reported status=$ST"
 fi
 
+# Portrait CG frames: identical origin+size pass; a snap-back fails.
+FRAME_A='{"x":120,"y":80,"w":372,"h":640}'
+FRAME_B='{"x":120.4,"y":80.2,"w":372,"h":640}'
+FRAME_SNAP='{"x":900,"y":40,"w":372,"h":640}'
+if frames_match "$FRAME_A" "$FRAME_B"; then
+  pass "near-identical portrait frames match"
+else
+  fail "near-identical portrait frames were treated as a move"
+fi
+if frames_match "$FRAME_A" "$FRAME_SNAP"; then
+  fail "snapped-back portrait frame was treated as unchanged"
+else
+  pass "snapped-back portrait frame is detected"
+fi
+if frames_origin_moved "$FRAME_A" "$FRAME_SNAP" 40; then
+  pass "portrait origin move is detected"
+else
+  fail "portrait origin move was not detected"
+fi
+
 echo "prove-breaks: OK"
