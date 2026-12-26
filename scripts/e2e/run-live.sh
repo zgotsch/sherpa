@@ -580,6 +580,26 @@ else
   fail "show snapped the portrait back moved=${MOVED_FRAME:-none} after_show=${AFTER_SHOW:-none}"
 fi
 
+AOT="$(sock "$CONTROL_SOCK" '{"cmd":"toggle_always_on_top"}' || true)"
+echo "$AOT" >"$EVIDENCE/portrait-toggle-always-on-top.json"
+sleep 0.5
+AFTER_AOT="$(cg_portrait_frame || true)"
+echo "$AFTER_AOT" >"$EVIDENCE/portrait-frame-after-always-on-top.json"
+note "always-on-top reply: ${AOT:-missing}"
+note "after Always on top CG frame: ${AFTER_AOT:-missing}"
+AOT_ON="$(printf '%s' "$AOT" | json_get "['always_on_top']" 2>/dev/null || true)"
+if truthy "$AOT_ON"; then
+  pass "Settings Always on top toggled on"
+else
+  fail "Always on top did not toggle on reply=${AOT:-none}"
+fi
+if [[ -n "$MOVED_FRAME" && -n "$AFTER_AOT" ]] && frames_match "$MOVED_FRAME" "$AFTER_AOT"; then
+  pass "Always on top preserved the moved portrait position"
+  unmocked "Settings Always on top kept the dragged CoreGraphics origin and size"
+else
+  fail "Always on top snapped the portrait moved=${MOVED_FRAME:-none} after=${AFTER_AOT:-none} reply=$AOT"
+fi
+
 CORNER="$(sock "$CONTROL_SOCK" '{"cmd":"set_window_position","position":"top_left"}' || true)"
 echo "$CORNER" >"$EVIDENCE/portrait-set-corner.json"
 sleep 0.8

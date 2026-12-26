@@ -11,7 +11,7 @@ The live suite launches the real `sherpa` binary with OS hooks on, drives a real
 - `titlebar-inset` — live `status.inset` / `status.title_x` prove `title_x >= inset + 12` on macOS.
 - `history-toggle` — seed populated history, then toggle collapsed → expanded → collapsed.
 - `debug-live` — `SHERPA_DEBUG=1` status.debug tracks real testing-editor events, off-list, Pause, and judge.
-- `portrait-frame` — after a live move, CoreGraphics origin+size stay put across editor refocus (`raise_without_focus`), hide/show, and still jump when Settings changes Window position.
+- `portrait-frame` — after a live move, CoreGraphics origin+size stay put across editor refocus (`raise_without_focus`), hide/show, Always on top, and still jump when Settings changes Window position.
 
 ## How to get to it (user POV)
 

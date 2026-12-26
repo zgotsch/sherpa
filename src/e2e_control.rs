@@ -132,6 +132,7 @@ fn dispatch(line: &str) -> String {
         "hide" => hide_portrait(),
         "show" => show_portrait(),
         "nudge_portrait" => nudge_portrait(&value),
+        "toggle_always_on_top" => toggle_always_on_top(),
         "set_window_position" => set_window_position(&value),
         "seed_history" => seed_history(),
         "toggle_history" => toggle_history(),
@@ -181,6 +182,7 @@ fn status_json() -> String {
         "title_x": ui::live_titlebar().map(|c| c.title_x),
         "visible": ctx.handle.is_visible(),
         "window_position": window_position_wire(crate::prefs::current().window_position),
+        "always_on_top": crate::prefs::current().always_on_top,
         "history_expanded": ui::live_history().0,
         "history_toggle": ui::live_history().1,
         "interrupt": interrupt_wire(crate::prefs::interrupt_level()),
@@ -348,10 +350,34 @@ fn nudge_portrait(value: &Value) -> String {
     }
 }
 
-fn set_window_position(value: &Value) -> String {
-    let Some(ctx) = ctx() else {
-        return err_json("control context missing");
+fn settings_bridge() -> Option<crate::settings::SettingsBridge> {
+    let ctx = ctx()?;
+    let slot = Arc::new(std::sync::Mutex::new(None::<crate::settings::SettingsBridge>));
+    let slot_ui = Arc::clone(&slot);
+    ctx.handle.update(move |s, _| {
+        *slot_ui.lock().unwrap_or_else(|e| e.into_inner()) = Some(s.settings.clone());
+    });
+    let deadline = std::time::Instant::now() + Duration::from_secs(2);
+    while std::time::Instant::now() < deadline {
+        if let Some(bridge) = slot.lock().unwrap_or_else(|e| e.into_inner()).clone() {
+            return Some(bridge);
+        }
+        thread::sleep(Duration::from_millis(20));
+    }
+    None
+}
+
+fn toggle_always_on_top() -> String {
+    let Some(bridge) = settings_bridge() else {
+        return err_json("settings bridge missing");
     };
+    match bridge.toggle_always_on_top() {
+        Some(on) => json!({ "ok": true, "always_on_top": on }).to_string(),
+        None => err_json("toggle_always_on_top timed out"),
+    }
+}
+
+fn set_window_position(value: &Value) -> String {
     let name = value
         .get("position")
         .and_then(|v| v.as_str())
@@ -361,26 +387,10 @@ fn set_window_position(value: &Value) -> String {
     let Some(parsed) = parse_window_position(&name) else {
         return err_json(&format!("unknown window position {name}"));
     };
-    crate::prefs::update(|p| p.window_position = parsed);
-    let slot = Arc::new(std::sync::Mutex::new(false));
-    let slot_ui = Arc::clone(&slot);
-    let app = ctx.handle.clone();
-    ctx.handle.update(move |s, _| {
-        if let Ok(guard) = s.window.lock()
-            && let Some(window) = guard.as_ref()
-        {
-            crate::portrait::place_corner(window, Some(&app), parsed);
-            *slot_ui.lock().unwrap_or_else(|e| e.into_inner()) = true;
-        }
-    });
-    let deadline = std::time::Instant::now() + Duration::from_secs(2);
-    while std::time::Instant::now() < deadline {
-        if *slot.lock().unwrap_or_else(|e| e.into_inner()) {
-            break;
-        }
-        thread::sleep(Duration::from_millis(20));
-    }
-    if *slot.lock().unwrap_or_else(|e| e.into_inner()) {
+    let Some(bridge) = settings_bridge() else {
+        return err_json("settings bridge missing");
+    };
+    if bridge.set_window_position(parsed) {
         json!({ "ok": true, "window_position": window_position_wire(parsed) }).to_string()
     } else {
         err_json("set_window_position timed out")
