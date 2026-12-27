@@ -484,6 +484,8 @@ pub struct State {
     pub debug_expanded: bool,
     /// Fidelity `--scene debug` paints the strip without flipping prefs.
     pub debug_preview: bool,
+    /// Fidelity `--scene os-hook` paints the Input Monitoring banner.
+    pub hook_banner_preview: Option<crate::hook_health::HookBanner>,
 }
 
 impl State {
@@ -1886,6 +1888,43 @@ fn permission_actions(dark: bool, _mismatch: bool) -> El {
         }))
 }
 
+fn visible_hook_banner(s: &State) -> Option<crate::hook_health::HookBanner> {
+    if s.paused || s.privacy.permission_blocked() {
+        return None;
+    }
+    if let Some(preview) = s.hook_banner_preview {
+        return Some(preview);
+    }
+    if crate::hook_health::scene_snap() {
+        return None;
+    }
+    crate::hook_health::HookHealth::live().im_ax_banner()
+}
+
+fn hook_banner_panel(banner: crate::hook_health::HookBanner, dark: bool) -> El {
+    let t = theme::get(dark);
+    let action = banner.action;
+    col()
+        .w_full()
+        .child(
+            el()
+                .w_full()
+                .px(14.0)
+                .py(10.0)
+                .child(body_copy(banner.hint, t.you)),
+        )
+        .child(
+            row()
+                .w_full()
+                .px(14.0)
+                .gap(8.0)
+                .flex_wrap()
+                .child(action_chip(action.label(), dark, move |s| {
+                    crate::hook_health::apply_banner_action(action, &s.settings);
+                })),
+        )
+}
+
 /// Headless `--scene edit-request` still: write-with-permission card (not Applied).
 pub fn scene_edit_request(s: &mut State) {
     s.privacy = PrivacyStatus::Watching;
@@ -2055,6 +2094,12 @@ pub fn scene_debug(s: &mut State) {
     s.debug = crate::debug::scene_snapshot();
 }
 
+/// Headless `--scene os-hook` still: Input Monitoring banner on the populated portrait.
+pub fn scene_os_hook(s: &mut State) {
+    scene_populated(s);
+    s.hook_banner_preview = Some(crate::hook_health::HookBanner::input_missing());
+}
+
 /// Headless `--scene populated` still: mock thread density (history + open Mistake).
 pub fn scene_populated(s: &mut State) {
     s.privacy = PrivacyStatus::Watching;
@@ -2162,6 +2207,8 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
             dark,
             s.privacy == PrivacyStatus::PermissionMismatch,
         ));
+    } else if let Some(banner) = visible_hook_banner(s) {
+        body = body.child(hook_banner_panel(banner, dark));
     }
 
     body = body.child(thread_panel(s, dark));
@@ -2294,6 +2341,7 @@ mod tests {
             debug: crate::debug::DebugSnapshot::default(),
             debug_expanded: true,
             debug_preview: false,
+            hook_banner_preview: None,
         }
     }
 
@@ -2468,6 +2516,33 @@ mod tests {
         assert_eq!(
             PrivacyStatus::NeedsPermission.label(None),
             "Needs Screen Recording"
+        );
+    }
+
+    #[test]
+    fn os_hook_banner_copy_is_amber_permission_and_never_frontmost() {
+        let banner = crate::hook_health::HookBanner::input_missing();
+        assert_eq!(
+            banner.hint,
+            "Turn on Input Monitoring for Sherpa in System Settings → Privacy & Security."
+        );
+        assert_eq!(banner.action.label(), "Open System Settings");
+        let combined = crate::hook_health::HookBanner::combined(false, false);
+        assert_eq!(combined.action.label(), "Open Apps & Access");
+        let blob = format!("{} {}", banner.hint, combined.hint).to_ascii_lowercase();
+        assert!(!blob.contains("frontmost"));
+        assert!(!blob.contains("in front"));
+        let mut s = sample_state();
+        s.privacy = PrivacyStatus::Watching;
+        s.hook_banner_preview = Some(banner);
+        assert_eq!(
+            visible_hook_banner(&s).map(|b| b.kind),
+            Some(crate::hook_health::BannerKind::InputMissing)
+        );
+        s.privacy = PrivacyStatus::NeedsPermission;
+        assert!(
+            visible_hook_banner(&s).is_none(),
+            "Screen Recording keeps the existing portrait path"
         );
     }
 

@@ -7,7 +7,7 @@ Opt-in live pipeline strip. Off by default: Settings → General → Debug, or `
 - `debug-toggle` — persisted SQLite pref `debug_mode`, default off.
 - `debug-env` — `SHERPA_DEBUG=1` enables the strip without writing prefs.
 - `debug-live` — snapshot published from the real activity engine after focus/HID ingest.
-- `debug-gates` — `paused`, `secure_input`, `not_allowlisted`, `only_when_asked`, `cooldown`, `AFK`.
+- `debug-gates` — `hid_tap_off`, `ax_off`, `paused`, `secure_input`, `not_allowlisted`, `only_when_asked`, `cooldown`, `AFK`.
 
 ## How to get to it (user POV)
 
@@ -18,7 +18,7 @@ Opt-in live pipeline strip. Off by default: Settings → General → Debug, or `
 ## Driving it with cargo test / live E2E
 
 - `cargo test debug::` — snapshot updates across focus/allowlist, batch counts, stall, `secure_input`, `OnlyWhenAsked`, and judge outcomes. Identical focus polls plus Tick leave `incoming_events` unchanged; HID or AX raises it.
-- `mise run e2e` with `SHERPA_DEBUG=1` — `status.debug.incoming_events` must stay flat across idle focus polls, then rise after real testing-editor typing (HID if Input Monitoring is granted; otherwise AX or the focus switch). Missing Input Monitoring is `SKIP_TCC`, not an UNMOCKED HID claim. Then show `not_allowlisted` / `paused` on those live switches. After `set_interrupt`, `status.debug.interrupt` must match the live setting immediately.
+- `mise run e2e` with `SHERPA_DEBUG=1` — `status.debug.incoming_events` must stay flat across idle focus polls, then rise after real testing-editor typing (HID if Input Monitoring is granted; otherwise AX or the focus switch). Missing Input Monitoring is `SKIP_TCC`, not an UNMOCKED HID claim. When the HID tap is inactive, `status.debug.gates` includes `hid_tap_off` and the portrait banner reports Input Monitoring; both clear when `hid_tap` is true. Same for Accessibility / `ax_off`. Then show `not_allowlisted` / `paused` on those live switches. After `set_interrupt`, `status.debug.interrupt` must match the live setting immediately.
 
 ## Gotchas
 

@@ -246,7 +246,54 @@ pub fn from_live(
         batch_events: engine.open_batch_events(),
         presence,
         paused,
-        gates: active_gates(engine, allowlisted, paused, interrupt, presence, now_ms),
+        gates: active_gates(
+            engine,
+            allowlisted,
+            paused,
+            interrupt,
+            presence,
+            now_ms,
+            crate::hook_health::HookHealth::live(),
+        ),
+        last_judge,
+    }
+}
+
+/// Test helper: same snapshot with injected hook health so `cfg(test)` live
+/// taps (always off) do not paint `hid_tap_off` on unrelated cases.
+#[cfg(test)]
+#[allow(clippy::too_many_arguments)]
+pub fn from_live_with_hooks(
+    engine: &ActivityEngine,
+    focused_app: Option<&str>,
+    allowlisted: bool,
+    paused: bool,
+    interrupt: InterruptLevel,
+    now_ms: u64,
+    last_judge: LastJudge,
+    hooks: crate::hook_health::HookHealth,
+) -> DebugSnapshot {
+    let presence = engine.presence();
+    DebugSnapshot {
+        focused_app: focused_app
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_string),
+        allowlisted,
+        interrupt,
+        incoming_events: engine.incoming_events(),
+        batch_events: engine.open_batch_events(),
+        presence,
+        paused,
+        gates: active_gates(
+            engine,
+            allowlisted,
+            paused,
+            interrupt,
+            presence,
+            now_ms,
+            hooks,
+        ),
         last_judge,
     }
 }
@@ -258,8 +305,9 @@ fn active_gates(
     interrupt: InterruptLevel,
     presence: Presence,
     now_ms: u64,
+    hooks: crate::hook_health::HookHealth,
 ) -> Vec<&'static str> {
-    let mut gates = Vec::new();
+    let mut gates = hooks.debug_gates();
     if paused || engine.paused() {
         gates.push("paused");
     }
@@ -430,7 +478,7 @@ mod tests {
         interrupt: InterruptLevel,
         now_ms: u64,
     ) -> DebugSnapshot {
-        from_live(
+        from_live_with_hooks(
             engine,
             focused_app,
             allowlisted,
@@ -438,6 +486,7 @@ mod tests {
             interrupt,
             now_ms,
             LastJudge::NoneYet,
+            crate::hook_health::HookHealth::ok(),
         )
     }
 
@@ -608,7 +657,7 @@ mod tests {
     fn last_judge_records_spoke_quiet_and_error() {
         let mut engine = fresh_engine();
         focus(&mut engine, 0, "dev.zed.Zed", true);
-        let spoke = from_live(
+        let spoke = from_live_with_hooks(
             &engine,
             Some("Zed"),
             true,
@@ -619,6 +668,7 @@ mod tests {
                 reason: "stuck on the error title".into(),
                 stamp: "14:02:11".into(),
             },
+            crate::hook_health::HookHealth::ok(),
         );
         assert!(matches!(spoke.last_judge, LastJudge::Spoke { .. }));
         assert_eq!(
@@ -626,7 +676,7 @@ mod tests {
             "spoke · stuck on the error title · 14:02:11"
         );
 
-        let quiet = from_live(
+        let quiet = from_live_with_hooks(
             &engine,
             Some("Zed"),
             true,
@@ -637,13 +687,14 @@ mod tests {
                 reason: "reading".into(),
                 stamp: "14:02:12".into(),
             },
+            crate::hook_health::HookHealth::ok(),
         );
         assert_eq!(
             view_model(&quiet).judge,
             "stayed quiet · reading · 14:02:12"
         );
 
-        let err = from_live(
+        let err = from_live_with_hooks(
             &engine,
             Some("Zed"),
             true,
@@ -654,6 +705,7 @@ mod tests {
                 reason: "sidecar timeout".into(),
                 stamp: "14:02:13".into(),
             },
+            crate::hook_health::HookHealth::ok(),
         );
         assert_eq!(view_model(&err).judge, "error · sidecar timeout · 14:02:13");
     }
@@ -728,5 +780,42 @@ mod tests {
         assert!(!lower.contains("in front"));
         assert!(vm.focused.contains("watched"));
         assert_eq!(vm.judge, "stayed quiet · reading · 14:02:11");
+    }
+
+    #[test]
+    fn gates_include_hid_tap_off_and_ax_off() {
+        let mut engine = fresh_engine();
+        focus(&mut engine, 0, "dev.zed.Zed", true);
+        let mut hooks = crate::hook_health::HookHealth::ok();
+        hooks.hid_tap_active = false;
+        hooks.input_monitoring_granted = false;
+        let hid = from_live_with_hooks(
+            &engine,
+            Some("Zed"),
+            true,
+            false,
+            InterruptLevel::AlsoWhenStuck,
+            0,
+            LastJudge::NoneYet,
+            hooks,
+        );
+        assert!(hid.gates.contains(&"hid_tap_off"));
+        assert_eq!(view_model(&hid).gate, "hid_tap_off");
+
+        hooks.hid_tap_active = true;
+        hooks.accessibility_trusted = false;
+        let ax = from_live_with_hooks(
+            &engine,
+            Some("Zed"),
+            true,
+            false,
+            InterruptLevel::AlsoWhenStuck,
+            0,
+            LastJudge::NoneYet,
+            hooks,
+        );
+        assert!(ax.gates.contains(&"ax_off"));
+        assert!(!ax.gates.contains(&"hid_tap_off"));
+        assert_eq!(view_model(&ax).gate, "ax_off");
     }
 }

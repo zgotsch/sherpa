@@ -424,6 +424,128 @@ else
   fail "hid_tap::install() left no log"
 fi
 
+note ""
+note "## OS hook banner, Debug gates, live retry"
+for i in $(seq 1 25); do
+  STATUS="$(sherpa_status)"
+  HOOK_GATES_WAIT="$(printf '%s' "$STATUS" | json_get "['debug']['gates']")"
+  HID_TAP_WAIT="$(printf '%s' "$STATUS" | json_get "['hid_tap']")"
+  if truthy "$HID_TAP_WAIT" || [[ "$HOOK_GATES_WAIT" == *"hid_tap_off"* ]]; then
+    break
+  fi
+  sleep 0.2
+done
+HID_TAP_LIVE="$(printf '%s' "$STATUS" | json_get "['hid_tap']")"
+HID_GRANTED="$(printf '%s' "$STATUS" | json_get "['tcc']['input_monitoring_granted']")"
+HOOK_BANNER="$(printf '%s' "$STATUS" | json_get "['hooks']['banner']")"
+HOOK_GATES="$(printf '%s' "$STATUS" | json_get "['debug']['gates']")"
+note "hid_tap=$HID_TAP_LIVE granted=$HID_GRANTED banner=$HOOK_BANNER gates=$HOOK_GATES"
+
+if truthy "$HID_GRANTED" && ! truthy "$HID_TAP_LIVE"; then
+  note "Input Monitoring granted but tap inactive — waiting for live retry"
+  sleep 2
+  STATUS="$(sherpa_status)"
+  HID_TAP_LIVE="$(printf '%s' "$STATUS" | json_get "['hid_tap']")"
+  HOOK_BANNER="$(printf '%s' "$STATUS" | json_get "['hooks']['banner']")"
+  HOOK_GATES="$(printf '%s' "$STATUS" | json_get "['debug']['gates']")"
+  if truthy "$HID_TAP_LIVE"; then
+    pass "HID tap installed after live retry without restart"
+    unmocked "hid_tap::retry_if_needed on the UI run loop after Input Monitoring grant"
+  else
+    fail "Input Monitoring granted but hid_tap stayed inactive after retry wait"
+  fi
+fi
+
+set +e
+python3 - "$STATUS" <<'PY' | tee -a "$REPORT"
+import json, sys
+status = json.loads(sys.argv[1])
+hooks = status.get("hooks") or {}
+gates = (status.get("debug") or {}).get("gates") or []
+hid = bool(status.get("hid_tap"))
+ax = bool((status.get("tcc") or {}).get("accessibility"))
+screen = bool((status.get("tcc") or {}).get("screen_recording"))
+banner = hooks.get("banner")
+hid_dead = bool(hooks.get("hid_dead"))
+ax_dead = bool(hooks.get("ax_dead"))
+fail = 0
+
+def ok(msg):
+    print(f"PASS  {msg}")
+
+def bad(msg):
+    global fail
+    fail = 1
+    print(f"FAIL  {msg}")
+
+if hid_dead != (not hid):
+    bad(f"hooks.hid_dead={hid_dead} disagrees with hid_tap={hid}")
+else:
+    ok(f"live hid_tap::tap_active()={hid} matches hooks.hid_dead")
+
+if hid:
+    if "hid_tap_off" in gates:
+        bad(f"debug gates still show hid_tap_off while tap is active: {gates}")
+    else:
+        ok("debug gate hid_tap_off cleared while HID tap is active")
+    if banner in ("input_missing", "input_mismatch", "combined") and screen:
+        bad(f"portrait banner {banner} stayed up while HID tap is active")
+    else:
+        ok("portrait HID banner cleared while HID tap is active")
+else:
+    if "hid_tap_off" not in gates:
+        bad(f"debug gates missing hid_tap_off while tap inactive: {gates}")
+    else:
+        ok("debug gate hid_tap_off explains inactive HID tap")
+    if screen:
+        if banner not in ("input_missing", "input_mismatch", "combined"):
+            bad(f"portrait banner {banner!r} missing while HID tap inactive")
+        else:
+            ok(f"portrait banner {banner} surfaced while HID tap inactive")
+    else:
+        if banner not in ("screen_missing", "screen_mismatch"):
+            bad(f"Screen Recording blocked but hooks.banner={banner!r}")
+        else:
+            ok(f"Screen Recording banner {banner} keeps priority over HID")
+
+if ax:
+    if ax_dead and int(hooks.get("watched_pid") or 0) > 0:
+        # Observer may still be attaching; gate must explain a dead observer.
+        if "ax_off" not in gates:
+            bad(f"Accessibility trusted but observer dead without ax_off: {gates}")
+        else:
+            ok("debug gate ax_off explains Accessibility observer attach failure")
+    elif not ax_dead:
+        if "ax_off" in gates:
+            bad(f"debug gates still show ax_off while Accessibility is live: {gates}")
+        else:
+            ok("debug gate ax_off cleared while Accessibility is live")
+        if screen and hid and banner in ("accessibility_missing", "accessibility_mismatch", "combined"):
+            bad(f"portrait banner {banner} stayed up while Accessibility is live")
+        elif screen and hid:
+            ok("portrait Accessibility banner cleared while Accessibility is live")
+else:
+    if "ax_off" not in gates:
+        bad(f"debug gates missing ax_off while Accessibility is off: {gates}")
+    else:
+        ok("debug gate ax_off explains Accessibility off")
+    if screen and hid:
+        if banner not in ("accessibility_missing", "accessibility_mismatch"):
+            bad(f"portrait banner {banner!r} missing while Accessibility is off")
+        else:
+            ok(f"portrait banner {banner} surfaced while Accessibility is off")
+
+print(f"UNMOCKED  live HookHealth from hid_tap::tap_active / AX trust (banner={banner} gates={gates})")
+sys.exit(fail)
+PY
+HOOK_RC=${PIPESTATUS[0]}
+set -e
+if [[ "$HOOK_RC" -eq 0 ]]; then
+  unmocked "portrait banner and Debug gates follow live hid_tap / Accessibility state"
+else
+  fail "live hook banner / Debug gates did not match hid_tap / Accessibility"
+fi
+
 if truthy "$INSTALL_LIVE"; then
   pass "status.install_live=true"
 else

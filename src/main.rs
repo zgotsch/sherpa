@@ -11,6 +11,7 @@ mod coach;
 mod debug;
 mod e2e_control;
 mod hid_tap;
+mod hook_health;
 mod edit_splice;
 mod editor_bridge;
 #[cfg(target_os = "macos")]
@@ -215,6 +216,7 @@ fn placeholder_state() -> State {
         debug: debug::DebugSnapshot::default(),
         debug_expanded: true,
         debug_preview: false,
+        hook_banner_preview: None,
     }
 }
 
@@ -281,6 +283,7 @@ fn main() {
             ("network", ui::scene_network),
             ("capture", ui::scene_capture),
             ("debug", ui::scene_debug),
+            ("os-hook", ui::scene_os_hook),
         ],
         fonts: theme::FONTS,
         families: theme::FAMILIES,
@@ -329,6 +332,7 @@ fn main() {
             debug: debug::DebugSnapshot::default(),
             debug_expanded: true,
             debug_preview: false,
+            hook_banner_preview: None,
         }
     })
     // Right ⌥ press/release reaches on_key for hold-to-talk.
@@ -367,6 +371,7 @@ fn main() {
         hotkeys::install_global_monitor();
         hid_tap::install();
         activity::install_live();
+        hook_health::spawn_retry_poll();
         handle.set_always_on_top(always_on_top);
         portrait::place_startup(handle, &app_for_ready, window_position);
         if let Ok(mut slot) = window_for_ready.lock() {

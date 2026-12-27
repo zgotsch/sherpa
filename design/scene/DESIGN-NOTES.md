@@ -61,6 +61,7 @@ Every element in `index.tsx` carries a `data-story` attribute naming the story n
 | Element | Story | Tier | Note |
 |---|---|---|---|
 | Seven states: Idle, Watching, Thinking, Listening, Paused, Needs Screen Recording, Fix Screen Recording | 1, 2, 3, 8 | Titlebar | Fix Screen Recording is the build's mismatch state, missing from r2 |
+| Input Monitoring / Accessibility amber banner when Screen Recording is already on | 1 | Portrait | One banner; combined grants open Apps & Access |
 | "Open System Settings" + "Recheck" under the two blocked states | 1 | Always visible while blocked | |
 
 ### Settings (`settings`, `-apps`, `-access`, `-input`, `-window`; r1 sidebar, five sections)
