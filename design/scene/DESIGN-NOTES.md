@@ -7,7 +7,7 @@ Every element in `index.tsx` carries a `data-story` attribute naming the story n
 ## Rules applied
 - All copy in a new or revised mock is written with `sherpa-ui-copy`.
 - Only "Sherpa". Peer copy: useful tool for any experience level — no condescending product phrasing. No task manager: "Your place" is one editable line.
-- Colour is a signal: amber = you (your turns, a live mic, and "needs permission", which is your action); blue = Sherpa (its turns, line refs, the ring, selected states). Everything else is neutral. No red/green in the diff.
+- Colour is a signal: amber = you (your turns and a live mic); blue = Sherpa (its turns, line refs, the ring, selected states); red = a blocking OS hook Sherpa cannot run without. Everything else is neutral. No red/green in the diff.
 - **Dashed key chip = build shortcut.** The chips label shortcuts that ship in the build: `↵` Show line, `esc` Dismiss / Decline, `⌘↵` Allow, hold `Right ⌥` to talk (stored default). Each still that shows one carries "Dashed keys label the build shortcuts." The ladder's 1/2/3 and ⌘⇧A from r2 are gone.
 - Icons are only kept where a story needs the symbol (see "Icons").
 - Dark is primary. One light portrait (`portrait-light.png`). Inter stands in for SF Pro (Linux box); the detector's "overused font" flag is accepted for that reason.
@@ -60,9 +60,9 @@ Every element in `index.tsx` carries a `data-story` attribute naming the story n
 ### Status (`status`)
 | Element | Story | Tier | Note |
 |---|---|---|---|
-| Seven states: Idle, Watching, Thinking, Listening, Paused, Needs Screen Recording, Fix Screen Recording | 1, 2, 3, 8 | Titlebar | Fix Screen Recording is the build's mismatch state, missing from r2 |
-| Input Monitoring / Accessibility amber banner when Screen Recording is already on | 1 | Portrait | One banner; combined grants open Apps & Access |
-| "Open System Settings" + "Recheck" under the two blocked states | 1 | Always visible while blocked | |
+| Seven states: Idle, Watching, Thinking, Listening, Paused, Needs Screen Recording, Fix Screen Recording | 1, 2, 3, 8 | Titlebar / banner | Screen Recording missing or mismatched uses the same top banner as the other hooks |
+| Red blocking banner under the titlebar for Screen Recording, Input Monitoring, and Accessibility | 1 | Portrait | Full width; pushes place and thread down; error icon; combined IM+AX opens Apps & Access |
+| "Open System Settings" on the banner while a required hook is blocked | 1 | Always visible while blocked | |
 
 ### Settings (`settings`, `-apps`, `-access`, `-input`, `-window`; r1 sidebar, five sections)
 | Element | Story | Tier | Note |
@@ -87,7 +87,8 @@ Every element in `index.tsx` carries a `data-story` attribute naming the story n
 - **Chevron right** — "N earlier" expands. **Chevron down** (12px) — "Show less" collapses history. **Chevron down** (10px) — the tag opens a menu.
 - **Check** — the current level in the menu; "done" on Show line; Screen Recording allowed.
 - **✕** — remove an allowed app. **+** — add the frontmost app.
-- **Status marks** (own set, none copied from Linear): hollow dot = idle; filled blue dot = watching; dot with halo = thinking; three bars = a live mic; pause bars = paused; amber ! = blocked.
+- **Status marks** (own set, none copied from Linear): hollow dot = idle; filled blue dot = watching; dot with halo = thinking; three bars = a live mic; pause bars = paused.
+- **Error icon** — Lucide CircleAlert at the leading edge of the blocking banner, sized to the 13px banner text.
 - Dropped from r2: dashed/half/arc Linear status glyphs, the pencil, route-line nodes, nav icons.
 
 ## Space decisions

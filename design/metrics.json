@@ -94,7 +94,8 @@
       "settings-access-ax-off",
       "settings-access-mismatch",
       "portrait-debug",
-      "portrait-os-hook"
+      "portrait-os-hook",
+      "portrait-screen-recording"
     ],
     "advisory_surfaces": [
       "portrait-paused",
@@ -181,7 +182,11 @@
       ],
       "portrait-os-hook": [
         372,
-        455
+        463
+      ],
+      "portrait-screen-recording": [
+        372,
+        463
       ]
     },
     "color_roles": {

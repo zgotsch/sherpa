@@ -70,6 +70,8 @@ const keys = [
   "sherpa",
   "sherpa-soft",
   "sherpa-ring",
+  "error",
+  "error-soft",
 ];
 
 const palette = {};

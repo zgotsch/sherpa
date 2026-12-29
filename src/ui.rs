@@ -15,13 +15,12 @@
 use std::sync::{Arc, Mutex, OnceLock};
 
 use rune::{
-    AppHandle, ChromeInsets, Color, Cx, El, Icon, TextEdit, WindowHandle, col, el, icon, row, text,
-    text_input,
+    AppHandle, ChromeInsets, Color, Cx, El, Icon, TextEdit, Tx, WindowHandle, col, el, icon, row,
+    text, text_input,
 };
 
 use crate::theme::{self, ty};
 
-use crate::capture;
 use crate::coach::ControlFlags;
 use crate::editor_bridge;
 use crate::interactions::{self, ComposerMode, InteractionState, OpenCard, SpeakTag};
@@ -135,6 +134,72 @@ pub fn live_titlebar() -> Option<LiveTitlebar> {
     *live_titlebar_slot()
         .lock()
         .unwrap_or_else(|e| e.into_inner())
+}
+
+/// Laid-out portrait rects `[x, y, w, h]` from the last live frame.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct LivePortraitLayout {
+    pub titlebar: Option<[f32; 4]>,
+    pub banner: Option<[f32; 4]>,
+    pub place: Option<[f32; 4]>,
+    pub banner_visible: bool,
+    pub inset_leading: f32,
+    pub inset_height: f32,
+}
+
+static LIVE_LAYOUT: OnceLock<Mutex<LivePortraitLayout>> = OnceLock::new();
+
+fn live_layout_slot() -> &'static Mutex<LivePortraitLayout> {
+    LIVE_LAYOUT.get_or_init(|| Mutex::new(LivePortraitLayout::default()))
+}
+
+fn record_layout_chrome(insets: ChromeInsets, banner_visible: bool) {
+    let mut slot = live_layout_slot()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    slot.inset_leading = insets.leading;
+    slot.inset_height = insets.height;
+    slot.banner_visible = banner_visible;
+    if !banner_visible {
+        slot.banner = None;
+    }
+}
+
+fn record_titlebar_layout(rect: [f32; 4]) {
+    live_layout_slot()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .titlebar = Some(rect);
+}
+
+fn record_banner_layout(rect: [f32; 4]) {
+    let mut slot = live_layout_slot()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    slot.banner = Some(rect);
+    slot.banner_visible = true;
+}
+
+fn record_place_layout(rect: [f32; 4]) {
+    live_layout_slot()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .place = Some(rect);
+}
+
+/// Last measured portrait layout (titlebar, hook banner, place row).
+pub fn live_layout() -> LivePortraitLayout {
+    *live_layout_slot()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+}
+
+/// Pure stack used by tests: healthy hooks take no banner space.
+#[cfg(test)]
+pub fn portrait_stack(titlebar_h: f32, banner_h: f32) -> (f32, f32, f32) {
+    let banner_y = titlebar_h;
+    let place_y = titlebar_h + banner_h.max(0.0);
+    (banner_y, place_y, banner_h.max(0.0))
 }
 
 fn record_live_history(s: &State) {
@@ -342,6 +407,34 @@ impl PrivacyStatus {
     }
 }
 
+/// Titlebar status. Screen Recording blocking lives on the top banner, so the
+/// titlebar keeps Watching / Idle / Thinking / Paused / Listening.
+fn titlebar_status(s: &State) -> (&'static str, String) {
+    if s.ix.listening {
+        return ("listening", "Listening".to_string());
+    }
+    if s.paused || s.privacy == PrivacyStatus::Paused {
+        return ("paused", PrivacyStatus::Paused.label(None));
+    }
+    if s.privacy == PrivacyStatus::Sending {
+        return (
+            s.privacy.mark_key(),
+            PrivacyStatus::Sending.label(s.last_frontmost.as_deref()),
+        );
+    }
+    if s.last_frontmost.is_some() {
+        (
+            PrivacyStatus::Watching.mark_key(),
+            PrivacyStatus::Watching.label(s.last_frontmost.as_deref()),
+        )
+    } else {
+        (
+            PrivacyStatus::Idle.mark_key(),
+            PrivacyStatus::Idle.label(None),
+        )
+    }
+}
+
 /// Who spoke a history turn (derived from body prefix — not stored separately).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum HistoryWho {
@@ -484,7 +577,7 @@ pub struct State {
     pub debug_expanded: bool,
     /// Fidelity `--scene debug` paints the strip without flipping prefs.
     pub debug_preview: bool,
-    /// Fidelity `--scene os-hook` paints the Input Monitoring banner.
+    /// Fidelity `--scene os-hook` / `screen-recording` paints the blocking banner.
     pub hook_banner_preview: Option<crate::hook_health::HookBanner>,
 }
 
@@ -1073,14 +1166,7 @@ fn dotted_underline(width: f32, color: Color) -> El {
 fn titlebar(s: &State, dark: bool, insets: ChromeInsets) -> El {
     let t = theme::get(dark);
     // Stageshow Window: title after traffic lights; toolbar = status + Pause + Settings.
-    let (mark, label) = if s.ix.listening {
-        ("listening", "Listening".to_string())
-    } else {
-        (
-            s.privacy.mark_key(),
-            s.privacy.label(s.last_frontmost.as_deref()),
-        )
-    };
+    let (mark, label) = titlebar_status(s);
     let pause_label = if s.paused { "Resume" } else { "Pause" };
     let paint_lights = theme::fidelity_chrome();
     // Live: ChromeInsets.leading is the trailing edge of the traffic lights, so
@@ -1089,6 +1175,7 @@ fn titlebar(s: &State, dark: bool, insets: ChromeInsets) -> El {
     let leading = titlebar_leading(paint_lights, insets);
     record_live_titlebar(paint_lights, insets);
     let mut bar = row()
+        .key("portrait-titlebar")
         .w_full()
         .h(insets.height.max(TITLEBAR_H))
         .pl(leading)
@@ -1096,7 +1183,11 @@ fn titlebar(s: &State, dark: bool, insets: ChromeInsets) -> El {
         .center_y()
         .fill(t.panel)
         .border_sides([0.0, 0.0, 1.0, 0.0], t.hair)
-        .window_drag();
+        .window_drag()
+        .on_layout_any(|rect, tx: &mut Tx| {
+            record_titlebar_layout(rect);
+            tx.live_only();
+        });
     if paint_lights {
         // pl(13)+lights(52)+pr(14) ≈ 79pt to title, matching the large-light mock.
         bar = bar.child(fidelity_traffic_lights().pr(14.0));
@@ -1147,12 +1238,17 @@ fn place_row(s: &State, dark: bool) -> El {
     let place_chars = s.place_edit.text.chars().count().max(1) as f32;
     let place_w = (place_chars * 7.2).clamp(48.0, 280.0);
     row()
+        .key("place-row")
         .w_full()
         .h(32.0)
         .px(14.0)
         .gap(8.0)
         .center_y()
         .border_sides([0.0, 0.0, 1.0, 0.0], t.hair)
+        .on_layout_any(|rect, tx: &mut Tx| {
+            record_place_layout(rect);
+            tx.live_only();
+        })
         .child(
             // Mock: shrink-wrap + dotted underline; ink follows theme (light must stay visible).
             col()
@@ -1877,19 +1973,8 @@ fn composer(s: &State, dark: bool) -> El {
     }
 }
 
-fn permission_actions(dark: bool, _mismatch: bool) -> El {
-    row()
-        .w_full()
-        .px(14.0)
-        .gap(8.0)
-        .flex_wrap()
-        .child(action_chip("Open System Settings", dark, |_| {
-            capture::open_screen_recording_settings();
-        }))
-}
-
 fn visible_hook_banner(s: &State) -> Option<crate::hook_health::HookBanner> {
-    if s.paused || s.privacy.permission_blocked() {
+    if s.paused {
         return None;
     }
     if let Some(preview) = s.hook_banner_preview {
@@ -1898,31 +1983,60 @@ fn visible_hook_banner(s: &State) -> Option<crate::hook_health::HookBanner> {
     if crate::hook_health::scene_snap() {
         return None;
     }
-    crate::hook_health::HookHealth::live().im_ax_banner()
+    crate::hook_health::HookHealth::live().portrait_banner()
+}
+
+/// Lucide CircleAlert — error mark sized to the banner body (13pt).
+static ERROR_ICON: Icon = Icon {
+    name: "circle-alert",
+    view: 24.0,
+    body: concat!(
+        r#"<circle cx="12" cy="12" r="10" fill="none" stroke="currentColor" stroke-width="1.75"/>"#,
+        r#"<path d="M12 8v4" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round"/>"#,
+        r#"<path d="M12 16h.01" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round"/>"#,
+    ),
+};
+
+fn error_glyph(color: Color) -> El {
+    icon(&ERROR_ICON, 13.0)
+        .color(color)
+        .icon_stroke_scale(1.0)
 }
 
 fn hook_banner_panel(banner: crate::hook_health::HookBanner, dark: bool) -> El {
     let t = theme::get(dark);
     let action = banner.action;
     col()
+        .key("hook-banner")
         .w_full()
-        .child(
-            el()
-                .w_full()
-                .px(14.0)
-                .py(10.0)
-                .child(body_copy(banner.hint, t.you)),
-        )
+        .fill(t.error_soft)
+        .border_sides([0.0, 0.0, 1.0, 0.0], t.hair)
+        .on_layout_any(|rect, tx: &mut Tx| {
+            record_banner_layout(rect);
+            tx.live_only();
+        })
         .child(
             row()
                 .w_full()
                 .px(14.0)
+                .pt(10.0)
+                .gap(8.0)
+                .child(error_glyph(t.error))
+                .child(body_copy(banner.hint, t.error).grow(1.0).min_w(0.0)),
+        )
+        .child(
+            row()
+                .w_full()
+                .pl(35.0)
+                .pr(14.0)
+                .pb(8.0)
                 .gap(8.0)
                 .flex_wrap()
                 .child(action_chip(action.label(), dark, move |s| {
                     crate::hook_health::apply_banner_action(action, &s.settings);
                 })),
         )
+        .label(banner.hint)
 }
 
 /// Headless `--scene edit-request` still: write-with-permission card (not Applied).
@@ -2100,6 +2214,13 @@ pub fn scene_os_hook(s: &mut State) {
     s.hook_banner_preview = Some(crate::hook_health::HookBanner::input_missing());
 }
 
+/// Headless `--scene screen-recording` still: Screen Recording banner on the populated portrait.
+pub fn scene_screen_recording(s: &mut State) {
+    scene_populated(s);
+    s.privacy = PrivacyStatus::NeedsPermission;
+    s.hook_banner_preview = Some(crate::hook_health::HookBanner::screen_missing());
+}
+
 /// Headless `--scene populated` still: mock thread density (history + open Mistake).
 pub fn scene_populated(s: &mut State) {
     s.privacy = PrivacyStatus::Watching;
@@ -2189,28 +2310,15 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     let t = theme::get(dark);
     let insets = cx.chrome_insets();
     record_live_history(s);
+    let banner = visible_hook_banner(s);
+    record_layout_chrome(insets, banner.is_some());
 
-    let mut body = col().w_full().grow(1.0).child(place_row(s, dark));
-
-    if s.privacy.permission_blocked() {
-        if s.notice.is_none() {
-            let hint = if s.privacy == PrivacyStatus::PermissionMismatch {
-                capture::PERMISSION_HINT_MISMATCH
-            } else {
-                capture::PERMISSION_HINT_MISSING
-            };
-            body = body.child(
-                el().w_full().px(14.0).py(10.0).child(body_copy(hint, t.t1)),
-            );
-        }
-        body = body.child(permission_actions(
-            dark,
-            s.privacy == PrivacyStatus::PermissionMismatch,
-        ));
-    } else if let Some(banner) = visible_hook_banner(s) {
+    // Banner sits directly under the titlebar and pushes place / thread / composer down.
+    let mut body = col().w_full().grow(1.0);
+    if let Some(banner) = banner {
         body = body.child(hook_banner_panel(banner, dark));
     }
-
+    body = body.child(place_row(s, dark));
     body = body.child(thread_panel(s, dark));
     if debug_chrome_visible(s) {
         body = body.child(debug_strip(s, dark));
@@ -2520,7 +2628,7 @@ mod tests {
     }
 
     #[test]
-    fn os_hook_banner_copy_is_amber_permission_and_never_frontmost() {
+    fn os_hook_banner_copy_is_blocking_error_and_never_frontmost() {
         let banner = crate::hook_health::HookBanner::input_missing();
         assert_eq!(
             banner.hint,
@@ -2533,17 +2641,52 @@ mod tests {
         assert!(!blob.contains("frontmost"));
         assert!(!blob.contains("in front"));
         let mut s = sample_state();
-        s.privacy = PrivacyStatus::Watching;
+        scene_populated(&mut s);
         s.hook_banner_preview = Some(banner);
         assert_eq!(
             visible_hook_banner(&s).map(|b| b.kind),
             Some(crate::hook_health::BannerKind::InputMissing)
         );
-        s.privacy = PrivacyStatus::NeedsPermission;
-        assert!(
-            visible_hook_banner(&s).is_none(),
-            "Screen Recording keeps the existing portrait path"
+        scene_screen_recording(&mut s);
+        assert_eq!(
+            visible_hook_banner(&s).map(|b| b.kind),
+            Some(crate::hook_health::BannerKind::ScreenMissing)
         );
+        let (mark, label) = titlebar_status(&s);
+        assert_eq!(mark, "watching");
+        assert_eq!(label, "Watching Zed");
+        assert!(!label.contains("Screen Recording"));
+    }
+
+    #[test]
+    fn healthy_hooks_give_the_banner_zero_height() {
+        let (banner_y, place_y, banner_h) = portrait_stack(TITLEBAR_H, 0.0);
+        assert_eq!(banner_h, 0.0);
+        assert_eq!(banner_y, TITLEBAR_H);
+        assert_eq!(place_y, TITLEBAR_H);
+        let mut s = sample_state();
+        scene_populated(&mut s);
+        assert!(visible_hook_banner(&s).is_none());
+    }
+
+    #[test]
+    fn blocked_banner_sits_under_the_titlebar_and_pushes_place_down() {
+        let banner_h = 72.0;
+        let (banner_y, place_y, h) = portrait_stack(TITLEBAR_H, banner_h);
+        assert_eq!(h, banner_h);
+        assert_eq!(banner_y, TITLEBAR_H);
+        assert!(banner_y < place_y);
+        assert_eq!(place_y, TITLEBAR_H + banner_h);
+        let mut s = sample_state();
+        scene_os_hook(&mut s);
+        assert!(visible_hook_banner(&s).is_some());
+        scene_screen_recording(&mut s);
+        assert_eq!(
+            visible_hook_banner(&s).map(|b| b.kind),
+            Some(crate::hook_health::BannerKind::ScreenMissing)
+        );
+        let (_, label) = titlebar_status(&s);
+        assert_eq!(label, "Watching Zed");
     }
 
     #[test]
@@ -2551,8 +2694,8 @@ mod tests {
         assert!(!FIRST_RUN_COPY.is_empty());
         assert!(!FIRST_RUN_COPY.to_ascii_lowercase().contains("principal"));
         assert!(IDLE_COPY.len() > 40);
-        assert!(capture::PERMISSION_HINT_MISSING.len() > 40);
-        assert!(capture::PERMISSION_HINT_MISMATCH.len() > 40);
+        assert!(crate::capture::PERMISSION_HINT_MISSING.len() > 40);
+        assert!(crate::capture::PERMISSION_HINT_MISMATCH.len() > 40);
     }
 
     #[test]

@@ -551,6 +551,101 @@ else
   fail "live hook banner / Debug gates did not match hid_tap / Accessibility"
 fi
 
+note ""
+note "## Live hook banner layout"
+LAYOUT_STATUS=""
+for i in $(seq 1 40); do
+  LAYOUT_STATUS="$(sherpa_status || true)"
+  if python3 -c 'import json,sys; d=json.loads(sys.argv[1]); lay=d.get("layout") or {}; raise SystemExit(0 if lay.get("titlebar") and lay.get("place") else 1)' "$LAYOUT_STATUS" 2>/dev/null; then
+    break
+  fi
+  sleep 0.15
+done
+echo "$LAYOUT_STATUS" >"$EVIDENCE/sherpa-status-layout.json"
+set +e
+python3 - "$LAYOUT_STATUS" <<'PY' | tee -a "$REPORT"
+import json, sys
+status = json.loads(sys.argv[1])
+layout = status.get("layout") or {}
+hooks = status.get("hooks") or {}
+banner_kind = hooks.get("banner")
+titlebar = layout.get("titlebar") or {}
+place = layout.get("place") or {}
+banner = layout.get("banner")
+visible = bool(layout.get("banner_visible"))
+inset_leading = float(layout.get("inset_leading") or 0)
+inset_height = float(layout.get("inset_height") or 0)
+fail = 0
+
+def ok(msg):
+    print(f"PASS  {msg}")
+
+def bad(msg):
+    global fail
+    fail = 1
+    print(f"FAIL  {msg}")
+
+if not titlebar or not place:
+    bad(f"live layout missing titlebar/place: {layout}")
+    sys.exit(1)
+
+tb_y = float(titlebar["y"]); tb_h = float(titlebar["h"]); tb_w = float(titlebar["w"])
+pl_y = float(place["y"]); pl_w = float(place["w"])
+print(f"layout titlebar={titlebar} banner={banner} place={place} visible={visible} inset_leading={inset_leading} inset_height={inset_height} hooks.banner={banner_kind}")
+
+if inset_height > 0 and abs(tb_h - inset_height) > 1.5 and tb_h < 37:
+    bad(f"titlebar height {tb_h} does not cover ChromeInsets.height={inset_height}")
+else:
+    ok(f"titlebar sits in the app-drawn band h={tb_h} inset_height={inset_height}")
+
+if banner_kind:
+    if not visible or not banner:
+        bad(f"hooks.banner={banner_kind} but live layout has no banner rect")
+    else:
+        b_x = float(banner["x"]); b_y = float(banner["y"]); b_w = float(banner["w"]); b_h = float(banner["h"])
+        if b_h <= 0:
+            bad(f"blocked banner height is {b_h}, expected real layout space")
+        else:
+            ok(f"blocked banner takes layout height {b_h}")
+        if b_y + 0.75 < tb_y + tb_h:
+            bad(f"banner y={b_y} overlaps titlebar bottom {tb_y + tb_h}")
+        else:
+            ok(f"banner y={b_y} sits directly under titlebar bottom {tb_y + tb_h}")
+        if pl_y + 0.75 < b_y + b_h:
+            bad(f"place y={pl_y} was not pushed below banner bottom {b_y + b_h}")
+        else:
+            ok(f"place y={pl_y} is pushed down by banner bottom {b_y + b_h}")
+        if abs(b_w - tb_w) > 1.5 or abs(b_x) > 1.5:
+            bad(f"banner is not full width: x={b_x} w={b_w} titlebar_w={tb_w}")
+        else:
+            ok(f"banner is full width w={b_w}")
+        if inset_leading > 0 and b_y + 0.75 < inset_height:
+            bad(f"banner y={b_y} does not clear titlebar/traffic-light band inset_height={inset_height}")
+        else:
+            ok("banner clears the titlebar band and traffic lights")
+else:
+    if visible or banner:
+        bad(f"healthy hooks still show banner layout visible={visible} banner={banner}")
+    else:
+        ok("healthy hooks hide the banner")
+    if abs(pl_y - (tb_y + tb_h)) > 1.5:
+        bad(f"healthy place y={pl_y} is not directly under titlebar bottom {tb_y + tb_h}")
+    else:
+        ok(f"healthy place y={pl_y} sits directly under titlebar with zero banner height")
+    if abs(pl_w - tb_w) > 1.5:
+        bad(f"place width {pl_w} != titlebar width {tb_w}")
+
+print(f"UNMOCKED  live portrait layout titlebar/banner/place from on_layout (banner={banner_kind} visible={visible})")
+sys.exit(fail)
+PY
+LAYOUT_RC=${PIPESTATUS[0]}
+set -e
+if [[ "$LAYOUT_RC" -eq 0 ]]; then
+  unmocked "live portrait banner layout positions from the real Sherpa window"
+else
+  fail "live portrait banner layout positions did not match push-down / healthy collapse"
+fi
+
 if truthy "$INSTALL_LIVE"; then
   pass "status.install_live=true"
 else

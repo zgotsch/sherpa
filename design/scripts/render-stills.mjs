@@ -43,6 +43,7 @@ const shots = [
   { name: "portrait-capture", select: '[data-still="portrait-capture"]', width: 420 },
   { name: "portrait-debug", select: '[data-still="portrait-debug"]', width: 420 },
   { name: "portrait-os-hook", select: '[data-still="portrait-os-hook"]', width: 420 },
+  { name: "portrait-screen-recording", select: '[data-still="portrait-screen-recording"]', width: 420 },
   // Settings stages are 720×630 around fixed 672×560 SETTINGS_SIZE windows.
   { name: "settings", select: '[data-still="settings"]', width: 760 },
   { name: "settings-input", select: '[data-still="settings-input"]', width: 760 },
