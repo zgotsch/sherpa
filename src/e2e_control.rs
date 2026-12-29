@@ -268,7 +268,7 @@ fn release_hook_retry() -> String {
     crate::hid_tap::hold_retry(false);
     crate::hook_health::retry_live_hooks();
     if let Some(ctx) = ctx() {
-        ctx.handle.update(|_, _| {});
+        ctx.handle.update_urgent(|_, _| {});
     }
     json!({
         "ok": true,
@@ -282,7 +282,7 @@ fn drop_hid_tap() -> String {
         return err_json("control context missing");
     };
     let disabled = crate::hid_tap::disable_live_tap();
-    ctx.handle.update(|_, _| {});
+    ctx.handle.update_urgent(|_, _| {});
     json!({
         "ok": true,
         "disabled": disabled,

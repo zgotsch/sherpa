@@ -554,26 +554,38 @@ fi
 note ""
 note "## Live hook banner layout"
 wait_layout_status() {
-  local dest="$1" want="$2" i status
-  for i in $(seq 1 50); do
+  local dest="$1" want="$2" i status tmp
+  tmp="$(mktemp)"
+  for i in $(seq 1 80); do
     status="$(sherpa_status || true)"
-    if python3 -c 'import json,sys
-d=json.loads(sys.argv[1]); lay=d.get("layout") or {}; hooks=d.get("hooks") or {}
-want=sys.argv[2]
-ready=bool(lay.get("titlebar") and lay.get("place"))
-banner=hooks.get("banner")
-visible=bool(lay.get("banner_visible"))
-if want=="blocked":
+    printf '%s' "$status" >"$tmp"
+    if python3 - "$tmp" "$want" <<'PY'
+import json, sys
+raw = open(sys.argv[1]).read().strip()
+if not raw:
+    raise SystemExit(1)
+d = json.loads(raw)
+lay = d.get("layout") or {}
+hooks = d.get("hooks") or {}
+want = sys.argv[2]
+ready = bool(lay.get("titlebar") and lay.get("place"))
+banner = hooks.get("banner")
+visible = bool(lay.get("banner_visible"))
+if want == "blocked":
     ready = ready and bool(banner) and visible and bool(lay.get("banner"))
-elif want=="healthy":
+elif want == "healthy":
     ready = ready and (not banner) and (not visible)
-raise SystemExit(0 if ready else 1)' "$status" "$want" 2>/dev/null; then
+raise SystemExit(0 if ready else 1)
+PY
+    then
       printf '%s' "$status" >"$dest"
+      rm -f "$tmp"
       return 0
     fi
-    sleep 0.05
+    sleep 0.1
   done
   printf '%s' "${status:-}" >"$dest"
+  rm -f "$tmp"
   return 1
 }
 
@@ -709,6 +721,19 @@ if wait_layout_status "$BLOCKED_LAYOUT" blocked; then
   fi
 else
   fail "blocked hook banner layout was never observed after disabling the live HID tap"
+  python3 - "$BLOCKED_LAYOUT" <<'PY' | tee -a "$REPORT"
+import json, sys
+raw = open(sys.argv[1]).read().strip()
+print(f"blocked wait last status: {raw[:2000]}")
+if raw:
+    d = json.loads(raw)
+    print(f"blocked wait hid_tap={d.get('hid_tap')} hooks={d.get('hooks')} layout={d.get('layout')}")
+PY
+  if grep -q "portrait hook banner" "$SHERPA_LOG"; then
+    note "Sherpa log painted a hook banner during the blocked wait"
+  else
+    note "Sherpa log never painted a hook banner during the blocked wait"
+  fi
 fi
 
 if [[ "$BLOCKED_SEEN" -ne 1 ]]; then

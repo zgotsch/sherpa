@@ -281,7 +281,7 @@ pub fn spawn_retry_poll() {
                     crate::activity::request_ax_retry();
                 }
                 if let Some(handle) = crate::ui::portrait_app_handle() {
-                    handle.update(move |_, _| {
+                    handle.update_urgent(move |_, _| {
                         if need_hid {
                             crate::hid_tap::retry_if_needed();
                         }

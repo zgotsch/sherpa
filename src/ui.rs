@@ -2313,6 +2313,17 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     record_live_history(s);
     let banner = visible_hook_banner(s);
     record_layout_chrome(insets, banner.is_some());
+    {
+        static LAST_BANNER: Mutex<Option<&'static str>> = Mutex::new(None);
+        let wire = banner.map(|b| b.kind.wire());
+        let mut last = LAST_BANNER.lock().unwrap_or_else(|e| e.into_inner());
+        if *last != wire {
+            if let Some(kind) = wire {
+                eprintln!("sherpa: portrait hook banner {kind}");
+            }
+            *last = wire;
+        }
+    }
 
     // Banner sits directly under the titlebar and pushes place / thread / composer down.
     let mut body = col().w_full().grow(1.0);
