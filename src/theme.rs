@@ -40,6 +40,8 @@ pub struct Colors {
     pub sherpa: Color,
     pub sherpa_soft: Color,
     pub sherpa_ring: Color,
+    pub error: Color,
+    pub error_soft: Color,
     // Compat aliases used while surfaces migrate off Rune tok field names.
     pub text: Color,
     pub text_secondary: Color,
@@ -75,6 +77,8 @@ fn load(dark: bool) -> Colors {
         sherpa: c("sherpa"),
         sherpa_soft: c("sherpa_soft"),
         sherpa_ring: c("sherpa_ring"),
+        error: c("error"),
+        error_soft: c("error_soft"),
         text: t1,
         text_secondary: t2,
         card: panel,
@@ -161,6 +165,9 @@ mod tests {
         assert_hex(t.you, "#e3a94fff");
         assert_hex(t.sherpa, "#7c8cf2ff");
         assert_hex(t.sherpa_ring, "#3a4170ff");
+        assert_hex(t.error, "#ff6b6bff");
+        assert_ne!(t.error.hex().to_ascii_lowercase(), t.sherpa.hex().to_ascii_lowercase());
+        assert_ne!(t.error.hex().to_ascii_lowercase(), t.you.hex().to_ascii_lowercase());
     }
 
     #[test]
@@ -172,6 +179,27 @@ mod tests {
         assert_hex(t.t3, "#6a6e76ff");
         assert_hex(t.you, "#9a5e0aff");
         assert_hex(t.sherpa, "#4f5fd0ff");
+        assert_hex(t.error, "#b42318ff");
+        assert_ne!(t.error.hex().to_ascii_lowercase(), t.sherpa.hex().to_ascii_lowercase());
+        assert_ne!(t.error.hex().to_ascii_lowercase(), t.you.hex().to_ascii_lowercase());
+    }
+
+    fn contrast_ratio(a: Color, b: Color) -> f32 {
+        let (l1, l2) = (a.luminance(), b.luminance());
+        let (hi, lo) = if l1 > l2 { (l1, l2) } else { (l2, l1) };
+        (hi + 0.05) / (lo + 0.05)
+    }
+
+    #[test]
+    fn error_tokens_keep_readable_contrast() {
+        for dark in [true, false] {
+            let t = get(dark);
+            assert!(
+                contrast_ratio(t.error, t.bg) >= 4.5,
+                "error on bg dark={dark} ratio={}",
+                contrast_ratio(t.error, t.bg)
+            );
+        }
     }
 
     #[test]

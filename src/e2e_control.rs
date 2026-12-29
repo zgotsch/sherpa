@@ -151,6 +151,8 @@ fn dispatch(line: &str) -> String {
             set_interrupt(level)
         }
         "quit" => quit_app(),
+        "drop_hid_tap" => drop_hid_tap(),
+        "release_hook_retry" => release_hook_retry(),
         other => err_json(&format!("unknown command {other}")),
     }
 }
@@ -181,6 +183,7 @@ fn status_json() -> String {
         "history": history_bodies,
         "inset": ui::live_titlebar().map(|c| c.inset),
         "title_x": ui::live_titlebar().map(|c| c.title_x),
+        "layout": layout_status_json(),
         "visible": ctx.handle.is_visible(),
         "window_position": window_position_wire(crate::prefs::current().window_position),
         "always_on_top": crate::prefs::current().always_on_top,
@@ -213,6 +216,25 @@ fn interrupt_wire(level: crate::prefs::InterruptLevel) -> &'static str {
     }
 }
 
+fn rect_json(rect: Option<[f32; 4]>) -> Value {
+    match rect {
+        Some([x, y, w, h]) => json!({ "x": x, "y": y, "w": w, "h": h }),
+        None => Value::Null,
+    }
+}
+
+fn layout_status_json() -> Value {
+    let layout = ui::live_layout();
+    json!({
+        "titlebar": rect_json(layout.titlebar),
+        "banner": rect_json(layout.banner),
+        "place": rect_json(layout.place),
+        "banner_visible": layout.banner_visible,
+        "inset_leading": layout.inset_leading,
+        "inset_height": layout.inset_height,
+    })
+}
+
 fn hook_status_json() -> Value {
     let health = crate::hook_health::HookHealth::live();
     let banner = health.portrait_banner();
@@ -240,6 +262,42 @@ fn accessibility_trusted() -> bool {
     {
         false
     }
+}
+
+fn release_hook_retry() -> String {
+    crate::hid_tap::hold_retry(false);
+    if let Some(ctx) = ctx() {
+        // CGEventTap must be reinstalled on the UI/main run loop.
+        ctx.handle.update_urgent(|_, _| {
+            crate::hook_health::retry_live_hooks();
+        });
+        let deadline = std::time::Instant::now() + Duration::from_secs(2);
+        while std::time::Instant::now() < deadline && !crate::hid_tap::tap_active() {
+            thread::sleep(Duration::from_millis(20));
+        }
+    }
+    json!({
+        "ok": true,
+        "hid_tap": crate::hid_tap::tap_active(),
+    })
+    .to_string()
+}
+
+fn drop_hid_tap() -> String {
+    let Some(ctx) = ctx() else {
+        return err_json("control context missing");
+    };
+    let disabled = crate::hid_tap::disable_live_tap();
+    ctx.handle.update_urgent(|_, _| {});
+    json!({
+        "ok": true,
+        "disabled": disabled,
+        "hid_tap": crate::hid_tap::tap_active(),
+        "banner": crate::hook_health::HookHealth::live()
+            .portrait_banner()
+            .map(|b| b.kind.wire()),
+    })
+    .to_string()
 }
 
 fn set_paused(paused: bool) -> String {

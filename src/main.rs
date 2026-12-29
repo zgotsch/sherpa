@@ -284,6 +284,7 @@ fn main() {
             ("capture", ui::scene_capture),
             ("debug", ui::scene_debug),
             ("os-hook", ui::scene_os_hook),
+            ("screen-recording", ui::scene_screen_recording),
         ],
         fonts: theme::FONTS,
         families: theme::FAMILIES,

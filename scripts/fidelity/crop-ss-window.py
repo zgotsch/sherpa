@@ -29,7 +29,8 @@ PORTRAIT_H = {
     "portrait-network.png": 375,
     "portrait-capture.png": 375,
     "portrait-debug.png": 516,
-    "portrait-os-hook.png": 455,
+    "portrait-os-hook.png": 463,
+    "portrait-screen-recording.png": 463,
 }
 
 # Full Settings window (SETTINGS_SIZE). Do not shrink to pane content.

@@ -126,5 +126,5 @@ stageshow/                  Product demo (Stageshow kit + scene)
 
 - Images only from allowlisted editor windows — **not** full desktop.
 - Pause = hard stop on capture, network, speech, and new comments.
-- Status pill: Idle / Watching `{app}` / Thinking / Needs Screen Recording / Paused.
+- Status pill: Idle / Watching `{app}` / Thinking / Paused. Missing Screen Recording, Input Monitoring, or Accessibility uses the top portrait banner.
 - Quiet **your place** line (inferred or user-told; empty fine) + plain conversation history — not a task manager.

@@ -80,8 +80,8 @@ impl HookHealth {
         gates
     }
 
-    /// Compact portrait banner. Screen Recording keeps its existing titlebar
-    /// path; Input Monitoring outranks Accessibility; both missing combine.
+    /// Compact portrait banner. Screen Recording outranks Input Monitoring and
+    /// Accessibility; both of those missing combine.
     pub fn portrait_banner(self) -> Option<HookBanner> {
         if self.screen_blocked() {
             return Some(match self.screen {
@@ -114,7 +114,7 @@ impl HookHealth {
     }
 }
 
-/// One portrait banner: amber copy plus a single fix action.
+/// One portrait banner: blocking-error copy plus a single fix action.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct HookBanner {
     pub kind: BannerKind,
@@ -281,7 +281,7 @@ pub fn spawn_retry_poll() {
                     crate::activity::request_ax_retry();
                 }
                 if let Some(handle) = crate::ui::portrait_app_handle() {
-                    handle.update(move |_, _| {
+                    handle.update_urgent(move |_, _| {
                         if need_hid {
                             crate::hid_tap::retry_if_needed();
                         }
@@ -516,6 +516,51 @@ mod pbt {
         assert_eq!(gates.contains(&"ax_off"), h.ax_dead());
         if h.hid_dead() && h.ax_dead() {
             assert_eq!(gates, vec!["hid_tap_off", "ax_off"]);
+        }
+    }
+
+    #[hegel::test(test_cases = 48)]
+    fn banner_layout_is_zero_when_healthy_and_pushes_when_blocked(tc: TestCase) {
+        let h = draw_health(&tc);
+        let banner = h.portrait_banner();
+        let titlebar_h = 38.0;
+        let banner_h = if banner.is_some() {
+            tc.draw(gs::floats::<f32>().min_value(48.0).max_value(120.0))
+        } else {
+            0.0
+        };
+        let (banner_y, place_y, laid_h) = crate::ui::portrait_stack(titlebar_h, banner_h);
+        assert_eq!(laid_h, banner_h);
+        assert_eq!(banner_y, titlebar_h);
+        if banner.is_none() {
+            assert!(!h.screen_blocked());
+            assert!(!h.hid_dead());
+            assert!(!h.ax_dead());
+            assert_eq!(banner_h, 0.0);
+            assert_eq!(place_y, titlebar_h);
+        } else {
+            assert!(banner_h > 0.0);
+            assert!(banner_y < place_y);
+            assert_eq!(place_y, titlebar_h + banner_h);
+            if h.screen_blocked() {
+                assert!(matches!(
+                    banner.map(|b| b.kind),
+                    Some(BannerKind::ScreenMissing | BannerKind::ScreenMismatch)
+                ));
+            } else if h.hid_dead() && h.ax_dead() {
+                assert_eq!(banner.map(|b| b.kind), Some(BannerKind::Combined));
+            } else if h.hid_dead() {
+                assert!(matches!(
+                    banner.map(|b| b.kind),
+                    Some(BannerKind::InputMissing | BannerKind::InputMismatch)
+                ));
+            } else {
+                assert!(h.ax_dead());
+                assert!(matches!(
+                    banner.map(|b| b.kind),
+                    Some(BannerKind::AccessibilityMissing | BannerKind::AccessibilityMismatch)
+                ));
+            }
         }
     }
 

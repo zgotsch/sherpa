@@ -30,7 +30,11 @@
     "sherpa-soft-dark": "#7C8CF229",
     "sherpa-soft-light": "#4F5FD01C",
     "sherpa-ring-dark": "#3A4170FF",
-    "sherpa-ring-light": "#BAC1EEFF"
+    "sherpa-ring-light": "#BAC1EEFF",
+    "error-dark": "#FF6B6BFF",
+    "error-light": "#B42318FF",
+    "error-soft-dark": "#FF6B6B29",
+    "error-soft-light": "#B423181F"
   },
   "dark": {
     "bg": "bg-dark",
@@ -45,7 +49,9 @@
     "you_soft": "you-soft-dark",
     "sherpa": "sherpa-dark",
     "sherpa_soft": "sherpa-soft-dark",
-    "sherpa_ring": "sherpa-ring-dark"
+    "sherpa_ring": "sherpa-ring-dark",
+    "error": "error-dark",
+    "error_soft": "error-soft-dark"
   },
   "light": {
     "bg": "bg-light",
@@ -60,7 +66,9 @@
     "you_soft": "you-soft-light",
     "sherpa": "sherpa-light",
     "sherpa_soft": "sherpa-soft-light",
-    "sherpa_ring": "sherpa-ring-light"
+    "sherpa_ring": "sherpa-ring-light",
+    "error": "error-light",
+    "error_soft": "error-soft-light"
   },
   "numbers": {
     "portrait_w": 372,

@@ -1,6 +1,6 @@
 # Screen Recording permission
 
-Sherpa preflights Screen Recording before capture. Missing permission shows Needs Screen Recording; Settings-on/preflight-off shows the mismatch repair path. CLI flags expose headless checks for packaging and dogfood.
+Sherpa preflights Screen Recording before capture. Missing or mismatched Screen Recording uses the same top portrait banner as Input Monitoring and Accessibility. CLI flags expose headless checks for packaging and dogfood.
 
 ## Sub-features
 
