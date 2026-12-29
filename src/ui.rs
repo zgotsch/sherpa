@@ -1980,7 +1980,8 @@ fn visible_hook_banner(s: &State) -> Option<crate::hook_health::HookBanner> {
     if let Some(preview) = s.hook_banner_preview {
         return Some(preview);
     }
-    if crate::hook_health::scene_snap() {
+    if cfg!(test) || crate::hook_health::scene_snap() {
+        // Unit tests never install the live tap; `--scene` stills ignore host TCC.
         return None;
     }
     crate::hook_health::HookHealth::live().portrait_banner()
