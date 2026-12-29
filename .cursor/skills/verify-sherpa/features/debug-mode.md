@@ -24,5 +24,6 @@ Opt-in live pipeline strip. Off by default: Settings → General → Debug, or `
 
 - `cargo test` does not paint the strip. Live proof is `status.debug` from the real binary.
 - Interrupt on the strip and `status.debug` is the current Settings value, even if the decide loop is between turns.
+- `hid_tap_off` / `ax_off` on the strip and `status.debug.gates` follow live `HookHealth` (same source as the portrait banner), even if the decide loop is between turns.
 - Env override does not persist. The Settings toggle stays at the SQLite value.
 - Copy says focused, never frontmost.

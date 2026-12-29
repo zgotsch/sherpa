@@ -2234,7 +2234,7 @@ fn debug_strip(s: &State, dark: bool) -> El {
     let snap = if s.debug_preview {
         s.debug.clone()
     } else {
-        crate::debug::with_interrupt(s.debug.clone(), prefs::interrupt_level())
+        crate::debug::with_live_overlays(s.debug.clone())
     };
     let vm = crate::debug::view_model(&snap);
     let expanded = s.debug_expanded;

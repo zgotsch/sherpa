@@ -430,7 +430,12 @@ for i in $(seq 1 25); do
   STATUS="$(sherpa_status)"
   HOOK_GATES_WAIT="$(printf '%s' "$STATUS" | json_get "['debug']['gates']")"
   HID_TAP_WAIT="$(printf '%s' "$STATUS" | json_get "['hid_tap']")"
-  if truthy "$HID_TAP_WAIT" || [[ "$HOOK_GATES_WAIT" == *"hid_tap_off"* ]]; then
+  # Wait until Debug gates agree with the live tap. A stale published snapshot
+  # used to keep hid_tap_off after the portrait banner had already cleared.
+  if truthy "$HID_TAP_WAIT" && [[ "$HOOK_GATES_WAIT" != *"hid_tap_off"* ]]; then
+    break
+  fi
+  if ! truthy "$HID_TAP_WAIT" && [[ "$HOOK_GATES_WAIT" == *"hid_tap_off"* ]]; then
     break
   fi
   sleep 0.2

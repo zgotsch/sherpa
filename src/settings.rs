@@ -308,6 +308,7 @@ fn refresh_access(s: &mut SettingsState) {
     }
     apply_speech_status(s, crate::stt::speech_permission());
     apply_input_monitor_status(s, crate::input_monitor::granted());
+    crate::hook_health::retry_live_hooks();
 }
 
 fn apply_speech_status(s: &mut SettingsState, perm: crate::stt::MicPermission) {

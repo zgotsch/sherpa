@@ -182,9 +182,33 @@ pub fn with_interrupt(mut snapshot: DebugSnapshot, interrupt: InterruptLevel) ->
     snapshot
 }
 
-/// Last published snapshot with the current Settings interrupt applied.
+/// Overlay live hook gates onto a published snapshot.
+/// The decide loop can sleep up to 30s, so `hid_tap_off` / `ax_off` must follow
+/// the same `HookHealth` the portrait banner reads, not the last published turn.
+pub fn with_hooks(
+    mut snapshot: DebugSnapshot,
+    hooks: crate::hook_health::HookHealth,
+) -> DebugSnapshot {
+    snapshot
+        .gates
+        .retain(|gate| *gate != "hid_tap_off" && *gate != "ax_off");
+    let mut gates = hooks.debug_gates();
+    gates.append(&mut snapshot.gates);
+    snapshot.gates = gates;
+    snapshot
+}
+
+/// Published snapshot with the current Settings interrupt and live hook health.
+pub fn with_live_overlays(snapshot: DebugSnapshot) -> DebugSnapshot {
+    with_hooks(
+        with_interrupt(snapshot, prefs::interrupt_level()),
+        crate::hook_health::HookHealth::live(),
+    )
+}
+
+/// Last published snapshot with live interrupt and live hook gates applied.
 pub fn live_snapshot() -> DebugSnapshot {
-    with_interrupt(current(), prefs::interrupt_level())
+    with_live_overlays(current())
 }
 
 pub fn publish(snapshot: DebugSnapshot) {
@@ -768,6 +792,75 @@ mod tests {
     }
 
     #[test]
+    fn stale_hid_tap_off_clears_when_live_hook_health_is_active() {
+        let mut engine = fresh_engine();
+        focus(&mut engine, 0, "dev.zed.Zed", true);
+        let mut dead = crate::hook_health::HookHealth::ok();
+        dead.hid_tap_active = false;
+        dead.input_monitoring_granted = true;
+        let stale = from_live_with_hooks(
+            &engine,
+            Some("Zed"),
+            true,
+            false,
+            InterruptLevel::AlsoWhenStuck,
+            0,
+            LastJudge::NoneYet,
+            dead,
+        );
+        // Decide-loop snapshot from before the tap came up. Banner already
+        // reads live health; Debug used to keep this stale gate.
+        assert!(stale.gates.contains(&"hid_tap_off"));
+        assert!(dead.im_ax_banner().is_some());
+
+        let live = crate::hook_health::HookHealth::ok();
+        assert!(live.im_ax_banner().is_none());
+        assert!(live.debug_gates().is_empty());
+
+        let shown = with_hooks(stale, live);
+        assert!(
+            !shown.gates.contains(&"hid_tap_off"),
+            "Debug gates must follow live HookHealth, not the last published snapshot: {:?}",
+            shown.gates
+        );
+        assert_eq!(view_model(&shown).gate, "none");
+        assert_eq!(
+            shown.gates.contains(&"hid_tap_off"),
+            live.debug_gates().contains(&"hid_tap_off")
+        );
+        assert_eq!(
+            shown.gates.contains(&"ax_off"),
+            live.debug_gates().contains(&"ax_off")
+        );
+    }
+
+    #[test]
+    fn live_hook_health_adds_hid_tap_off_even_if_published_snapshot_was_healthy() {
+        let mut engine = fresh_engine();
+        focus(&mut engine, 0, "dev.zed.Zed", true);
+        let healthy = live(
+            &engine,
+            Some("Zed"),
+            true,
+            false,
+            InterruptLevel::AlsoWhenStuck,
+            0,
+        );
+        assert!(!healthy.gates.contains(&"hid_tap_off"));
+
+        let mut dead = crate::hook_health::HookHealth::ok();
+        dead.hid_tap_active = false;
+        dead.input_monitoring_granted = false;
+        let shown = with_hooks(healthy, dead);
+        assert!(shown.gates.contains(&"hid_tap_off"));
+        assert!(dead.im_ax_banner().is_some());
+        assert_eq!(
+            shown.gates.contains(&"hid_tap_off"),
+            dead.debug_gates().contains(&"hid_tap_off")
+        );
+    }
+
+    #[test]
     fn view_copy_never_says_frontmost() {
         let snap = scene_snapshot();
         let vm = view_model(&snap);
@@ -817,5 +910,88 @@ mod tests {
         assert!(ax.gates.contains(&"ax_off"));
         assert!(!ax.gates.contains(&"hid_tap_off"));
         assert_eq!(view_model(&ax).gate, "ax_off");
+    }
+}
+
+#[cfg(test)]
+mod pbt {
+    use super::*;
+    use crate::activity::event::ActivityEvent;
+    use crate::activity::{ActivityConfig, ActivityEngine};
+    use crate::capture::ScreenPermissionState;
+    use crate::prefs::InterruptLevel;
+    use hegel::TestCase;
+    use hegel::generators as gs;
+
+    fn draw_health(tc: &TestCase) -> crate::hook_health::HookHealth {
+        let screen = match tc.draw(gs::sampled_from(vec![0u8, 1, 2])) {
+            0 => ScreenPermissionState::Granted,
+            1 => ScreenPermissionState::Missing,
+            _ => ScreenPermissionState::SettingsOnPreflightOff,
+        };
+        crate::hook_health::HookHealth {
+            screen,
+            input_monitoring_granted: tc.draw(gs::booleans()),
+            hid_tap_active: tc.draw(gs::booleans()),
+            accessibility_trusted: tc.draw(gs::booleans()),
+            ax_observer_attached: tc.draw(gs::booleans()),
+            watched_pid: if tc.draw(gs::booleans()) { 7 } else { 0 },
+        }
+    }
+
+    #[hegel::test(test_cases = 48)]
+    fn overlaid_debug_gates_match_banner_hook_health(tc: TestCase) {
+        let mut engine = ActivityEngine::new(ActivityConfig::default());
+        engine
+            .ingest(
+                0,
+                ActivityEvent::Focus {
+                    bundle_id: "dev.zed.Zed".into(),
+                    title: Some("main.rs".into()),
+                    pid: Some(1),
+                    allowlisted: true,
+                },
+                None,
+            )
+            .unwrap_or_else(|e| panic!("{e}"));
+        let published_hooks = draw_health(&tc);
+        let live_hooks = draw_health(&tc);
+        let stale = from_live_with_hooks(
+            &engine,
+            Some("Zed"),
+            true,
+            false,
+            InterruptLevel::AlsoWhenStuck,
+            0,
+            LastJudge::NoneYet,
+            published_hooks,
+        );
+        let shown = with_hooks(stale, live_hooks);
+        assert_eq!(
+            shown.gates.contains(&"hid_tap_off"),
+            live_hooks.hid_dead(),
+            "published={:?} live_hid_dead={}",
+            shown.gates,
+            live_hooks.hid_dead()
+        );
+        assert_eq!(shown.gates.contains(&"ax_off"), live_hooks.ax_dead());
+        // Banner and Debug share hid_dead / ax_dead. Screen Recording can hide
+        // the IM/AX banner without clearing Debug hook gates.
+        if !live_hooks.screen_blocked() && !live_hooks.hid_dead() {
+            assert!(!matches!(
+                live_hooks.portrait_banner().map(|b| b.kind),
+                Some(
+                    crate::hook_health::BannerKind::InputMissing
+                        | crate::hook_health::BannerKind::InputMismatch
+                        | crate::hook_health::BannerKind::Combined
+                )
+            ));
+        }
+        if !live_hooks.screen_blocked()
+            && live_hooks.hid_dead()
+            && live_hooks.portrait_banner().is_some()
+        {
+            assert!(shown.gates.contains(&"hid_tap_off"));
+        }
     }
 }
