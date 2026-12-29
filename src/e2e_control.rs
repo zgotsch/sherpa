@@ -151,6 +151,8 @@ fn dispatch(line: &str) -> String {
             set_interrupt(level)
         }
         "quit" => quit_app(),
+        "drop_hid_tap" => drop_hid_tap(),
+        "release_hook_retry" => release_hook_retry(),
         other => err_json(&format!("unknown command {other}")),
     }
 }
@@ -260,6 +262,36 @@ fn accessibility_trusted() -> bool {
     {
         false
     }
+}
+
+fn release_hook_retry() -> String {
+    crate::hid_tap::hold_retry(false);
+    crate::hook_health::retry_live_hooks();
+    if let Some(ctx) = ctx() {
+        ctx.handle.update(|_, _| {});
+    }
+    json!({
+        "ok": true,
+        "hid_tap": crate::hid_tap::tap_active(),
+    })
+    .to_string()
+}
+
+fn drop_hid_tap() -> String {
+    let Some(ctx) = ctx() else {
+        return err_json("control context missing");
+    };
+    let disabled = crate::hid_tap::disable_live_tap();
+    ctx.handle.update(|_, _| {});
+    json!({
+        "ok": true,
+        "disabled": disabled,
+        "hid_tap": crate::hid_tap::tap_active(),
+        "banner": crate::hook_health::HookHealth::live()
+            .portrait_banner()
+            .map(|b| b.kind.wire()),
+    })
+    .to_string()
 }
 
 fn set_paused(paused: bool) -> String {

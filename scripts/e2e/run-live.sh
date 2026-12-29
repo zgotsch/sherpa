@@ -553,19 +553,37 @@ fi
 
 note ""
 note "## Live hook banner layout"
-LAYOUT_STATUS=""
-for i in $(seq 1 40); do
-  LAYOUT_STATUS="$(sherpa_status || true)"
-  if python3 -c 'import json,sys; d=json.loads(sys.argv[1]); lay=d.get("layout") or {}; raise SystemExit(0 if lay.get("titlebar") and lay.get("place") else 1)' "$LAYOUT_STATUS" 2>/dev/null; then
-    break
-  fi
-  sleep 0.15
-done
-echo "$LAYOUT_STATUS" >"$EVIDENCE/sherpa-status-layout.json"
-set +e
-python3 - "$LAYOUT_STATUS" <<'PY' | tee -a "$REPORT"
+wait_layout_status() {
+  local dest="$1" want="$2" i status
+  for i in $(seq 1 50); do
+    status="$(sherpa_status || true)"
+    if python3 -c 'import json,sys
+d=json.loads(sys.argv[1]); lay=d.get("layout") or {}; hooks=d.get("hooks") or {}
+want=sys.argv[2]
+ready=bool(lay.get("titlebar") and lay.get("place"))
+banner=hooks.get("banner")
+visible=bool(lay.get("banner_visible"))
+if want=="blocked":
+    ready = ready and bool(banner) and visible and bool(lay.get("banner"))
+elif want=="healthy":
+    ready = ready and (not banner) and (not visible)
+raise SystemExit(0 if ready else 1)' "$status" "$want" 2>/dev/null; then
+      printf '%s' "$status" >"$dest"
+      return 0
+    fi
+    sleep 0.05
+  done
+  printf '%s' "${status:-}" >"$dest"
+  return 1
+}
+
+assert_layout() {
+  local status_file="$1" mode="$2" healthy_place_y="${3:-}"
+  python3 - "$status_file" "$mode" "$healthy_place_y" <<'PY'
 import json, sys
-status = json.loads(sys.argv[1])
+status = json.loads(open(sys.argv[1]).read())
+mode = sys.argv[2]
+healthy_place_y = sys.argv[3]
 layout = status.get("layout") or {}
 hooks = status.get("hooks") or {}
 banner_kind = hooks.get("banner")
@@ -591,59 +609,138 @@ if not titlebar or not place:
 
 tb_y = float(titlebar["y"]); tb_h = float(titlebar["h"]); tb_w = float(titlebar["w"])
 pl_y = float(place["y"]); pl_w = float(place["w"])
-print(f"layout titlebar={titlebar} banner={banner} place={place} visible={visible} inset_leading={inset_leading} inset_height={inset_height} hooks.banner={banner_kind}")
+print(f"layout mode={mode} titlebar={titlebar} banner={banner} place={place} visible={visible} inset_leading={inset_leading} inset_height={inset_height} hooks.banner={banner_kind} hid_tap={status.get('hid_tap')}")
 
 if inset_height > 0 and abs(tb_h - inset_height) > 1.5 and tb_h < 37:
     bad(f"titlebar height {tb_h} does not cover ChromeInsets.height={inset_height}")
 else:
     ok(f"titlebar sits in the app-drawn band h={tb_h} inset_height={inset_height}")
 
-if banner_kind:
+if mode == "blocked":
+    if not banner_kind:
+        bad("blocked layout check ran without hooks.banner")
     if not visible or not banner:
         bad(f"hooks.banner={banner_kind} but live layout has no banner rect")
+        sys.exit(1)
+    b_x = float(banner["x"]); b_y = float(banner["y"]); b_w = float(banner["w"]); b_h = float(banner["h"])
+    if b_h <= 0:
+        bad(f"blocked banner height is {b_h}, expected real layout space")
     else:
-        b_x = float(banner["x"]); b_y = float(banner["y"]); b_w = float(banner["w"]); b_h = float(banner["h"])
-        if b_h <= 0:
-            bad(f"blocked banner height is {b_h}, expected real layout space")
+        ok(f"blocked banner takes layout height {b_h}")
+    if abs(b_y - (tb_y + tb_h)) > 1.5:
+        bad(f"banner y={b_y} is not directly under titlebar bottom {tb_y + tb_h}")
+    else:
+        ok(f"banner y={b_y} sits directly under titlebar bottom {tb_y + tb_h}")
+    if abs(pl_y - (b_y + b_h)) > 1.5:
+        bad(f"place y={pl_y} is not directly below banner bottom {b_y + b_h}")
+    else:
+        ok(f"place y={pl_y} is pushed down by banner height {b_h}")
+    if healthy_place_y:
+        delta = pl_y - float(healthy_place_y)
+        if abs(delta - b_h) > 1.5:
+            bad(f"place shifted by {delta}, expected banner height {b_h} from healthy y={healthy_place_y}")
         else:
-            ok(f"blocked banner takes layout height {b_h}")
-        if b_y + 0.75 < tb_y + tb_h:
-            bad(f"banner y={b_y} overlaps titlebar bottom {tb_y + tb_h}")
-        else:
-            ok(f"banner y={b_y} sits directly under titlebar bottom {tb_y + tb_h}")
-        if pl_y + 0.75 < b_y + b_h:
-            bad(f"place y={pl_y} was not pushed below banner bottom {b_y + b_h}")
-        else:
-            ok(f"place y={pl_y} is pushed down by banner bottom {b_y + b_h}")
-        if abs(b_w - tb_w) > 1.5 or abs(b_x) > 1.5:
-            bad(f"banner is not full width: x={b_x} w={b_w} titlebar_w={tb_w}")
-        else:
-            ok(f"banner is full width w={b_w}")
-        if inset_leading > 0 and b_y + 0.75 < inset_height:
-            bad(f"banner y={b_y} does not clear titlebar/traffic-light band inset_height={inset_height}")
-        else:
-            ok("banner clears the titlebar band and traffic lights")
+            ok(f"place shifted down by banner height {b_h} from healthy y={healthy_place_y}")
+    if abs(b_w - tb_w) > 1.5 or abs(b_x) > 1.5:
+        bad(f"banner is not full width: x={b_x} w={b_w} titlebar_w={tb_w}")
+    else:
+        ok(f"banner is full width w={b_w}")
+    if inset_leading > 0 and b_y + 0.75 < inset_height:
+        bad(f"banner y={b_y} does not clear titlebar/traffic-light band inset_height={inset_height}")
+    else:
+        ok("banner clears the titlebar band and traffic lights")
+    if status.get("hid_tap"):
+        bad("blocked layout still reports hid_tap active")
+    else:
+        ok("HookHealth sees the disabled HID tap")
 else:
-    if visible or banner:
-        bad(f"healthy hooks still show banner layout visible={visible} banner={banner}")
+    if banner_kind or visible or banner:
+        bad(f"healthy hooks still show banner layout visible={visible} banner={banner} kind={banner_kind}")
     else:
         ok("healthy hooks hide the banner")
     if abs(pl_y - (tb_y + tb_h)) > 1.5:
         bad(f"healthy place y={pl_y} is not directly under titlebar bottom {tb_y + tb_h}")
     else:
         ok(f"healthy place y={pl_y} sits directly under titlebar with zero banner height")
+    if healthy_place_y and abs(pl_y - float(healthy_place_y)) > 1.5:
+        bad(f"place y={pl_y} did not return to healthy y={healthy_place_y}")
+    elif healthy_place_y:
+        ok(f"place moved back up to healthy y={healthy_place_y}")
     if abs(pl_w - tb_w) > 1.5:
         bad(f"place width {pl_w} != titlebar width {tb_w}")
 
-print(f"UNMOCKED  live portrait layout titlebar/banner/place from on_layout (banner={banner_kind} visible={visible})")
+print(f"UNMOCKED  live portrait layout titlebar/banner/place from on_layout (mode={mode} banner={banner_kind} visible={visible})")
 sys.exit(fail)
 PY
-LAYOUT_RC=${PIPESTATUS[0]}
-set -e
-if [[ "$LAYOUT_RC" -eq 0 ]]; then
-  unmocked "live portrait banner layout positions from the real Sherpa window"
+}
+
+HEALTHY_BEFORE="$EVIDENCE/sherpa-status-layout-healthy-before.json"
+BLOCKED_LAYOUT="$EVIDENCE/sherpa-status-layout-blocked.json"
+HEALTHY_AFTER="$EVIDENCE/sherpa-status-layout-healthy-after.json"
+BLOCKED_SEEN=0
+
+if wait_layout_status "$HEALTHY_BEFORE" healthy; then
+  HEALTHY_PLACE_Y="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["layout"]["place"]["y"])' "$HEALTHY_BEFORE")"
+  set +e
+  assert_layout "$HEALTHY_BEFORE" healthy | tee -a "$REPORT"
+  HEALTHY_RC=${PIPESTATUS[0]}
+  set -e
+  if [[ "$HEALTHY_RC" -ne 0 ]]; then
+    fail "healthy portrait layout before drop did not collapse the banner"
+  fi
 else
-  fail "live portrait banner layout positions did not match push-down / healthy collapse"
+  HEALTHY_PLACE_Y=""
+  note "hooks were already blocked at layout start; drop is still required to prove restore"
+fi
+
+DROP_REPLY="$(sock "$CONTROL_SOCK" '{"cmd":"drop_hid_tap"}' || true)"
+note "drop_hid_tap reply=$DROP_REPLY"
+if wait_layout_status "$BLOCKED_LAYOUT" blocked; then
+  BLOCKED_SEEN=1
+  set +e
+  assert_layout "$BLOCKED_LAYOUT" blocked "$HEALTHY_PLACE_Y" | tee -a "$REPORT"
+  BLOCKED_RC=${PIPESTATUS[0]}
+  set -e
+  if [[ "$BLOCKED_RC" -eq 0 ]]; then
+    pass "blocked HID tap pushed portrait content down by the live banner height"
+    unmocked "disabled live HID tap drove HookHealth banner and on_layout push-down"
+  else
+    fail "blocked portrait layout did not sit under the titlebar and push place down"
+  fi
+else
+  fail "blocked hook banner layout was never observed after disabling the live HID tap"
+fi
+
+if [[ "$BLOCKED_SEEN" -ne 1 ]]; then
+  fail "live E2E never entered a blocked-hook layout state"
+fi
+
+note "releasing production HID retry to restore the tap"
+sock "$CONTROL_SOCK" '{"cmd":"release_hook_retry"}' >/dev/null || true
+RESTORED=0
+for i in $(seq 1 40); do
+  STATUS="$(sherpa_status || true)"
+  HID_NOW="$(printf '%s' "$STATUS" | json_get "['hid_tap']")"
+  BANNER_NOW="$(printf '%s' "$STATUS" | json_get "['hooks']['banner']")"
+  if truthy "$HID_NOW" && [[ "$BANNER_NOW" == "None" || "$BANNER_NOW" == "null" || -z "$BANNER_NOW" ]]; then
+    RESTORED=1
+    break
+  fi
+  sleep 0.1
+done
+if [[ "$RESTORED" -eq 1 ]] && wait_layout_status "$HEALTHY_AFTER" healthy; then
+  set +e
+  assert_layout "$HEALTHY_AFTER" healthy "$HEALTHY_PLACE_Y" | tee -a "$REPORT"
+  RESTORE_RC=${PIPESTATUS[0]}
+  set -e
+  if [[ "$RESTORE_RC" -eq 0 ]]; then
+    pass "production retry restored the HID tap and the banner cleared"
+    unmocked "hid_tap::retry_if_needed restored the tap; banner height returned to zero"
+  else
+    fail "HID tap restored but banner layout did not clear"
+  fi
+else
+  fail "production retry did not restore the HID tap and clear the banner"
 fi
 
 if truthy "$INSTALL_LIVE"; then

@@ -12,7 +12,7 @@ The live suite launches the real `sherpa` binary with OS hooks on, drives a real
 - `history-toggle` — seed populated history, then toggle collapsed → expanded → collapsed.
 - `debug-live` — `SHERPA_DEBUG=1` status.debug tracks real testing-editor events, off-list, Pause, and judge.
 - `os-hook-health` — live `hid_tap::tap_active()` / Accessibility state drives portrait banner + `hid_tap_off` / `ax_off`; banner and gates clear when the hook is active. Failed HID install retries on the UI run loop after Input Monitoring is granted.
-- `os-hook-layout` — live `status.layout` measures titlebar / banner / place rects: a blocked banner sits under the titlebar, is full width, and pushes place down; healthy hooks give the banner zero height.
+- `os-hook-layout` — live E2E disables the real HID tap, measures `status.layout` while `HookHealth` is blocked (banner under the titlebar, place shifted by the banner height), then waits for production retry to restore the tap and confirms the banner clears. The suite fails if the blocked state is never observed.
 - `portrait-frame` — after a live move, CoreGraphics origin+size stay put across editor refocus (`raise_without_focus`), hide/show, Always on top, and still jump when Settings changes Window position.
 
 ## How to get to it (user POV)
