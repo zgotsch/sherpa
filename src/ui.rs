@@ -2052,9 +2052,13 @@ fn hook_banner_panel(banner: crate::hook_health::HookBanner, dark: bool) -> El {
                 .gap(4.0)
                 .center_y()
                 .flex_wrap()
-                .child(action_chip(action.label(), dark, move |s| {
-                    crate::hook_health::apply_banner_action(action, &s.settings);
-                })),
+                .child(
+                    // Mock `.p3 button` centers the 12px label in the 24pt chip.
+                    action_chip(action.label(), dark, move |s| {
+                        crate::hook_health::apply_banner_action(action, &s.settings);
+                    })
+                    .center_y(),
+                ),
         )
         .label(banner.hint)
 }
