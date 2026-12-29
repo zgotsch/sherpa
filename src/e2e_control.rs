@@ -266,9 +266,15 @@ fn accessibility_trusted() -> bool {
 
 fn release_hook_retry() -> String {
     crate::hid_tap::hold_retry(false);
-    crate::hook_health::retry_live_hooks();
     if let Some(ctx) = ctx() {
-        ctx.handle.update_urgent(|_, _| {});
+        // CGEventTap must be reinstalled on the UI/main run loop.
+        ctx.handle.update_urgent(|_, _| {
+            crate::hook_health::retry_live_hooks();
+        });
+        let deadline = std::time::Instant::now() + Duration::from_secs(2);
+        while std::time::Instant::now() < deadline && !crate::hid_tap::tap_active() {
+            thread::sleep(Duration::from_millis(20));
+        }
     }
     json!({
         "ok": true,
