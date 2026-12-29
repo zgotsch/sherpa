@@ -553,6 +553,15 @@ fi
 
 note ""
 note "## Live hook banner layout"
+# History checks hide the portrait. Layout only updates while the window is shown.
+sock "$CONTROL_SOCK" '{"cmd":"show"}' >/dev/null || true
+for i in $(seq 1 40); do
+  VISIBLE_NOW="$(sherpa_status | json_get "['visible']" 2>/dev/null || true)"
+  if truthy "$VISIBLE_NOW"; then
+    break
+  fi
+  sleep 0.1
+done
 wait_layout_status() {
   local dest="$1" want="$2" i status tmp
   tmp="$(mktemp)"
@@ -767,6 +776,7 @@ if [[ "$RESTORED" -eq 1 ]] && wait_layout_status "$HEALTHY_AFTER" healthy; then
 else
   fail "production retry did not restore the HID tap and clear the banner"
 fi
+sock "$CONTROL_SOCK" '{"cmd":"hide"}' >/dev/null || true
 
 if truthy "$INSTALL_LIVE"; then
   pass "status.install_live=true"
