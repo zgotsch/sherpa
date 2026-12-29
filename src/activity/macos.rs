@@ -22,6 +22,9 @@ use super::wake;
 
 static INSTALLED: AtomicBool = AtomicBool::new(false);
 static WATCH_PID: AtomicI32 = AtomicI32::new(0);
+static OBSERVER_ATTACHED: AtomicBool = AtomicBool::new(false);
+static AX_RETRY: AtomicBool = AtomicBool::new(false);
+static AX_FAIL_LOGGED: AtomicBool = AtomicBool::new(false);
 
 #[link(name = "ApplicationServices", kind = "framework")]
 unsafe extern "C" {
@@ -88,6 +91,16 @@ pub fn watched_pid() -> i32 {
     WATCH_PID.load(Ordering::Relaxed)
 }
 
+pub fn observer_attached() -> bool {
+    OBSERVER_ATTACHED.load(Ordering::SeqCst)
+}
+
+/// Ask the AX loop to reattach after Accessibility becomes trusted.
+pub fn request_ax_retry() {
+    AX_RETRY.store(true, Ordering::SeqCst);
+    wake::notify(Wake::Ax);
+}
+
 #[cfg(test)]
 pub fn reset_watched_pid() {
     WATCH_PID.store(0, Ordering::Relaxed);
@@ -131,19 +144,26 @@ fn run_ax_loop() {
     let mut observer: CFTypeRef = ptr::null();
     loop {
         let pid = WATCH_PID.load(Ordering::Relaxed);
+        let retry = AX_RETRY.swap(false, Ordering::SeqCst);
         if pid > 0 && pid != attached_pid {
             detach_observer(observer);
             observer = attach_observer(pid);
             attached_pid = pid;
-            if observer.is_null() {
-                eprintln!("sherpa: AX attach pid={pid} observer=none");
-            } else {
-                eprintln!("sherpa: AX attach pid={pid} observer=ok");
-            }
+            note_ax_attach(pid, observer);
             emit_ax_snapshot(pid);
+        } else if pid > 0 && observer.is_null() && retry {
+            // Previous attach failed (Accessibility off). Retry after a grant
+            // without treating the pid as a permanent dead-end.
+            observer = attach_observer(pid);
+            attached_pid = pid;
+            note_ax_attach(pid, observer);
+            if !observer.is_null() {
+                emit_ax_snapshot(pid);
+            }
         } else if pid <= 0 && attached_pid != 0 {
             detach_observer(observer);
             observer = ptr::null();
+            OBSERVER_ATTACHED.store(false, Ordering::SeqCst);
             eprintln!("sherpa: AX detach pid={attached_pid}");
             attached_pid = 0;
         }
@@ -154,6 +174,19 @@ fn run_ax_loop() {
                 false,
             );
         }
+    }
+}
+
+fn note_ax_attach(pid: i32, observer: CFTypeRef) {
+    if observer.is_null() {
+        OBSERVER_ATTACHED.store(false, Ordering::SeqCst);
+        if !AX_FAIL_LOGGED.swap(true, Ordering::SeqCst) {
+            eprintln!("sherpa: AX attach pid={pid} observer=none");
+        }
+    } else {
+        OBSERVER_ATTACHED.store(true, Ordering::SeqCst);
+        AX_FAIL_LOGGED.store(false, Ordering::SeqCst);
+        eprintln!("sherpa: AX attach pid={pid} observer=ok");
     }
 }
 

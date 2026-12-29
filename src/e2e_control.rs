@@ -172,6 +172,7 @@ fn status_json() -> String {
         "paused": ctx.flags.paused(),
         "install_live": crate::activity::live_installed(),
         "hid_tap": crate::hid_tap::tap_active(),
+        "ax_observer": crate::activity::observer_attached(),
         "watched_pid": crate::activity::watched_editor_pid(),
         "activity_rows": crate::store::activity_buffer_len(),
         "activity": crate::store::activity_buffer_snapshot(),
@@ -190,7 +191,10 @@ fn status_json() -> String {
             "accessibility": accessibility_trusted(),
             "screen_recording": crate::capture::screen_recording_granted(),
             "input_monitoring": crate::hid_tap::tap_active(),
+            "input_monitoring_granted": crate::input_monitor::granted(),
+            "hid_tap": crate::hid_tap::tap_active(),
         },
+        "hooks": hook_status_json(),
         "allowlist": crate::capture::allowlist::current()
             .into_iter()
             .map(|a| a.bundle_id)
@@ -207,6 +211,24 @@ fn interrupt_wire(level: crate::prefs::InterruptLevel) -> &'static str {
         crate::prefs::InterruptLevel::AlsoWhenStuck => "also_when_stuck",
         crate::prefs::InterruptLevel::AlsoWhenIErr => "also_when_i_err",
     }
+}
+
+fn hook_status_json() -> Value {
+    let health = crate::hook_health::HookHealth::live();
+    let banner = health.portrait_banner();
+    json!({
+        "hid_tap": health.hid_tap_active,
+        "input_monitoring": health.input_monitoring_granted,
+        "accessibility": health.accessibility_trusted,
+        "ax_observer": health.ax_observer_attached,
+        "watched_pid": health.watched_pid,
+        "hid_dead": health.hid_dead(),
+        "ax_dead": health.ax_dead(),
+        "banner": banner.map(|b| b.kind.wire()),
+        "banner_hint": banner.map(|b| b.hint),
+        "banner_action": banner.map(|b| b.action.label()),
+        "debug_gates": health.debug_gates(),
+    })
 }
 
 fn accessibility_trusted() -> bool {
@@ -352,7 +374,9 @@ fn nudge_portrait(value: &Value) -> String {
 
 fn settings_bridge() -> Option<crate::settings::SettingsBridge> {
     let ctx = ctx()?;
-    let slot = Arc::new(std::sync::Mutex::new(None::<crate::settings::SettingsBridge>));
+    let slot = Arc::new(std::sync::Mutex::new(
+        None::<crate::settings::SettingsBridge>,
+    ));
     let slot_ui = Arc::clone(&slot);
     ctx.handle.update(move |s, _| {
         *slot_ui.lock().unwrap_or_else(|e| e.into_inner()) = Some(s.settings.clone());

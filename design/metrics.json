@@ -93,7 +93,8 @@
       "settings-access",
       "settings-access-ax-off",
       "settings-access-mismatch",
-      "portrait-debug"
+      "portrait-debug",
+      "portrait-os-hook"
     ],
     "advisory_surfaces": [
       "portrait-paused",
@@ -177,6 +178,10 @@
       "portrait-debug": [
         372,
         516
+      ],
+      "portrait-os-hook": [
+        372,
+        455
       ]
     },
     "color_roles": {

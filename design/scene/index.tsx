@@ -40,7 +40,7 @@ function Mark({ k }: { k: string }) {
   )
 }
 
-type Mode = 'default' | 'edit' | 'applied' | 'listening' | 'show' | 'paused' | 'missing-key' | 'network' | 'capture' | 'expanded' | 'debug'
+type Mode = 'default' | 'edit' | 'applied' | 'listening' | 'show' | 'paused' | 'missing-key' | 'network' | 'capture' | 'expanded' | 'debug' | 'os-hook'
 function Portrait({ mode = 'default' }: { mode?: Mode }) {
   const earlier = R2_HISTORY.slice(0, -1)
   const expanded = mode === 'expanded'
@@ -67,6 +67,12 @@ function Portrait({ mode = 'default' }: { mode?: Mode }) {
         <div className="p-place" data-story="6">
           <span className="p-placetext">{PLACE}</span>
         </div>
+        {mode === 'os-hook' && (
+          <div className="p-hook" data-story="1">
+            <p className="p-hook-copy">Turn on Input Monitoring for Sherpa in System Settings → Privacy & Security.</p>
+            <div className="p-hook-acts"><button className="p-act">Open System Settings</button></div>
+          </div>
+        )}
         <div className="p-thread" data-story="10">
           {expanded ? (
             <button className="p-row p-earlier" data-story="10"><span className="p-chev">{ic(ChevronDown, 12)}</span>Show less</button>
@@ -78,7 +84,7 @@ function Portrait({ mode = 'default' }: { mode?: Mode }) {
           ))}
           {(mode === 'edit' || mode === 'applied') && <div className="p-row" data-who="you"><span className="p-who">You</span><span className="p-etext">Can you fix that?</span></div>}
           {notice && <p className="p-notice" data-story="1">{notice}</p>}
-          {(mode === 'default' || mode === 'expanded' || mode === 'edit' || mode === 'applied' || mode === 'listening' || mode === 'show' || mode === 'paused' || mode === 'debug') && (
+          {(mode === 'default' || mode === 'expanded' || mode === 'edit' || mode === 'applied' || mode === 'listening' || mode === 'show' || mode === 'paused' || mode === 'debug' || mode === 'os-hook') && (
           <div className="p-open" data-story={mode === 'edit' || mode === 'applied' ? '9' : '4,5'}>
             {mode === 'edit' ? (
               <>
@@ -272,6 +278,7 @@ export default function R3() {
       <section id="portrait-network" data-still="portrait-network"><Stage {...mk('dark')} width={420} height={430}>{() => <Portrait mode="network" />}</Stage></section>
       <section id="portrait-capture" data-still="portrait-capture"><Stage {...mk('dark')} width={420} height={430}>{() => <Portrait mode="capture" />}</Stage></section>
       <section id="portrait-debug" data-still="portrait-debug"><Stage {...mk('dark')} width={420} height={560}>{() => <Portrait mode="debug" />}</Stage></section>
+      <section id="portrait-os-hook" data-still="portrait-os-hook"><Stage {...mk('dark')} width={420} height={510}>{() => <Portrait mode="os-hook" />}</Stage></section>
       <section id="ring" data-still="ring"><Stage {...mk('dark')} width={900} height={376}>{() => <Ring />}</Stage></section>
       <section id="status" data-still="status"><Stage {...mk('dark')} width={520} height={380}>{() => <Status />}</Stage></section>
       <section id="settings" data-still="settings"><Stage {...mk('dark')} width={720} height={630}>{() => <Replies />}</Stage></section>

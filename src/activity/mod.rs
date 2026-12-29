@@ -88,6 +88,26 @@ pub fn watched_editor_pid() -> i32 {
     }
 }
 
+/// True when the live AXObserver is attached to the watched editor.
+pub fn observer_attached() -> bool {
+    #[cfg(target_os = "macos")]
+    {
+        macos::observer_attached()
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        false
+    }
+}
+
+/// Retry AXObserver attach after Accessibility is granted.
+pub fn request_ax_retry() {
+    #[cfg(target_os = "macos")]
+    {
+        macos::request_ax_retry();
+    }
+}
+
 /// Returns true when the watched editor pid changed and the loop was notified.
 pub fn watch_editor_pid(pid: i32) -> bool {
     #[cfg(target_os = "macos")]

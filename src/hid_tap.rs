@@ -3,12 +3,19 @@
 //! Samples never include typed characters. Secure Event Input drops the sample.
 //! `cfg(test)` builds do not install a live tap. `SHERPA_TEST_MODE` is isolation
 //! only and still installs the real tap in the live binary.
+//!
+//! A failed `CGEventTap::new` is not a permanent dead-end: the UI/main run loop
+//! retries once Input Monitoring is granted. An already-active tap is never
+//! installed twice.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use crate::activity::event::HidSample;
 
 static TAP_ACTIVE: AtomicBool = AtomicBool::new(false);
+static INSTALLING: AtomicBool = AtomicBool::new(false);
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+static FAIL_LOGGED: AtomicBool = AtomicBool::new(false);
 
 /// True when the session CGEventTap is listening.
 pub fn tap_active() -> bool {
@@ -20,18 +27,59 @@ pub(crate) fn set_tap_active(active: bool) {
     TAP_ACTIVE.store(active, Ordering::SeqCst);
 }
 
+/// Retry only after a grant appears and the tap is still down.
+pub fn should_retry_install(active: bool, granted: bool) -> bool {
+    !active && granted
+}
+
 /// Install the shared session tap (shortcuts + activity HID). No-op in unit tests.
 pub fn install() {
+    try_install(false);
+}
+
+/// Reinstall on the UI/main run loop when the tap is down and Input Monitoring
+/// is granted. Safe to call often: no-ops while active or already installing.
+pub fn retry_if_needed() {
+    if !should_retry_install(tap_active(), crate::input_monitor::granted()) {
+        return;
+    }
+    try_install(true);
+}
+
+fn try_install(retry: bool) {
     if cfg!(test) {
+        return;
+    }
+    if tap_active() {
+        return;
+    }
+    if INSTALLING.swap(true, Ordering::SeqCst) {
         return;
     }
     #[cfg(target_os = "macos")]
     {
-        static INSTALLED: AtomicBool = AtomicBool::new(false);
-        if INSTALLED.swap(true, Ordering::SeqCst) {
-            return;
-        }
-        macos::install();
+        macos::install(retry);
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = retry;
+        set_tap_active(false);
+    }
+    INSTALLING.store(false, Ordering::SeqCst);
+}
+
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+pub(crate) fn note_install_ok() {
+    set_tap_active(true);
+    FAIL_LOGGED.store(false, Ordering::SeqCst);
+    eprintln!("sherpa: HID tap installed");
+}
+
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+pub(crate) fn note_install_failed(reason: &str) {
+    set_tap_active(false);
+    if !FAIL_LOGGED.swap(true, Ordering::SeqCst) {
+        eprintln!("{reason}");
     }
 }
 
@@ -44,6 +92,88 @@ pub fn sample_from_key(keycode: u16, command: bool) -> HidSample {
         return HidSample::delete();
     }
     HidSample::key()
+}
+
+/// In-process install gate used by unit tests (live tap stays off under cfg(test)).
+#[cfg(test)]
+#[derive(Debug, Default)]
+pub struct InstallGate {
+    active: bool,
+    installing: bool,
+    attempts: u32,
+}
+
+#[cfg(test)]
+impl InstallGate {
+    pub fn begin(&mut self) -> bool {
+        if self.active || self.installing {
+            return false;
+        }
+        self.installing = true;
+        self.attempts += 1;
+        true
+    }
+
+    pub fn finish_ok(&mut self) {
+        self.installing = false;
+        self.active = true;
+    }
+
+    pub fn finish_fail(&mut self) {
+        self.installing = false;
+        self.active = false;
+    }
+
+    pub fn active(&self) -> bool {
+        self.active
+    }
+
+    pub fn attempts(&self) -> u32 {
+        self.attempts
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn failed_install_is_not_a_permanent_dead_end() {
+        let mut gate = InstallGate::default();
+        assert!(gate.begin());
+        gate.finish_fail();
+        assert!(!gate.active());
+        assert!(gate.begin(), "retry after failure must be allowed");
+        gate.finish_ok();
+        assert!(gate.active());
+        assert_eq!(gate.attempts(), 2);
+    }
+
+    #[test]
+    fn active_tap_is_not_installed_twice() {
+        let mut gate = InstallGate::default();
+        assert!(gate.begin());
+        gate.finish_ok();
+        assert!(!gate.begin());
+        assert_eq!(gate.attempts(), 1);
+    }
+
+    #[test]
+    fn overlapping_install_is_rejected() {
+        let mut gate = InstallGate::default();
+        assert!(gate.begin());
+        assert!(!gate.begin());
+        gate.finish_fail();
+        assert!(gate.begin());
+    }
+
+    #[test]
+    fn retry_waits_for_grant_and_stops_once_active() {
+        assert!(!should_retry_install(false, false));
+        assert!(should_retry_install(false, true));
+        assert!(!should_retry_install(true, true));
+        assert!(!should_retry_install(true, false));
+    }
 }
 
 #[cfg(target_os = "macos")]
@@ -63,7 +193,7 @@ mod macos {
 
     static LAST_PTR_MS: AtomicU64 = AtomicU64::new(0);
 
-    pub fn install() {
+    pub fn install(retry: bool) {
         let tap = CGEventTap::new(
             CGEventTapLocation::Session,
             CGEventTapPlacement::HeadInsertEventTap,
@@ -119,15 +249,14 @@ mod macos {
                     CFRunLoop::get_current().add_source(&source, unsafe { kCFRunLoopCommonModes });
                     tap.enable();
                     std::mem::forget((tap, source));
-                    crate::hid_tap::set_tap_active(true);
-                    eprintln!("sherpa: HID tap installed");
+                    crate::hid_tap::note_install_ok();
                 } else {
-                    eprintln!("sherpa: HID tap run-loop source failed");
+                    crate::hid_tap::note_install_failed("sherpa: HID tap run-loop source failed");
                 }
             }
             Err(_) => {
-                crate::hid_tap::set_tap_active(false);
-                eprintln!("sherpa: HID tap needs Input Monitoring");
+                let _ = retry;
+                crate::hid_tap::note_install_failed("sherpa: HID tap needs Input Monitoring");
             }
         }
     }
