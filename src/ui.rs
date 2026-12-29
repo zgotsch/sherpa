@@ -1999,10 +1999,23 @@ static ERROR_ICON: Icon = Icon {
 };
 
 fn error_glyph(color: Color) -> El {
-    icon(&ERROR_ICON, 13.0)
+    icon(&ERROR_ICON, HOOK_ICON)
         .color(color)
         .icon_stroke_scale(1.0)
 }
+
+/// Mock `.p-hook` / `.p-hook-acts` spacing. Action chip text lines up with the
+/// message because the chip's 6pt pad sits left of the message column.
+const HOOK_PAD_X: f32 = 14.0;
+const HOOK_PAD_TOP: f32 = 10.0;
+const HOOK_PAD_BOTTOM: f32 = 8.0;
+const HOOK_ICON: f32 = 13.0;
+const HOOK_ICON_GAP: f32 = 8.0;
+const HOOK_ICON_MT: f32 = 3.0;
+const HOOK_ACTION_GAP: f32 = 8.0;
+const HOOK_ACTION_CHIP_PAD: f32 = 6.0;
+const HOOK_MESSAGE_X: f32 = HOOK_PAD_X + HOOK_ICON + HOOK_ICON_GAP;
+const HOOK_ACTION_X: f32 = HOOK_MESSAGE_X - HOOK_ACTION_CHIP_PAD;
 
 fn hook_banner_panel(banner: crate::hook_health::HookBanner, dark: bool) -> El {
     let t = theme::get(dark);
@@ -2019,19 +2032,25 @@ fn hook_banner_panel(banner: crate::hook_health::HookBanner, dark: bool) -> El {
         .child(
             row()
                 .w_full()
-                .px(14.0)
-                .pt(10.0)
-                .gap(8.0)
-                .child(error_glyph(t.error))
+                .px(HOOK_PAD_X)
+                .pt(HOOK_PAD_TOP)
+                .gap(HOOK_ICON_GAP)
+                .items_start()
+                .child(error_glyph(t.error).mt(HOOK_ICON_MT))
                 .child(body_copy(banner.hint, t.error).grow(1.0).min_w(0.0)),
         )
         .child(
+            // Mock `.p-hook-acts { margin: 8px 0 0 15px }` plus 14pt banner pad.
+            // Pull the chip left by its pad so "Open System Settings" shares the
+            // message text's left edge, with a clear gap above the action.
             row()
                 .w_full()
-                .pl(35.0)
-                .pr(14.0)
-                .pb(8.0)
-                .gap(8.0)
+                .pl(HOOK_ACTION_X)
+                .pr(HOOK_PAD_X)
+                .pt(HOOK_ACTION_GAP)
+                .pb(HOOK_PAD_BOTTOM)
+                .gap(4.0)
+                .center_y()
                 .flex_wrap()
                 .child(action_chip(action.label(), dark, move |s| {
                     crate::hook_health::apply_banner_action(action, &s.settings);
@@ -2679,6 +2698,18 @@ mod tests {
         let mut s = sample_state();
         scene_populated(&mut s);
         assert!(visible_hook_banner(&s).is_none());
+    }
+
+    #[test]
+    fn hook_banner_action_matches_mock_gap_and_message_alignment() {
+        assert_eq!(HOOK_MESSAGE_X, 35.0);
+        assert_eq!(HOOK_ACTION_X, 29.0);
+        assert_eq!(HOOK_ACTION_CHIP_PAD, 6.0);
+        assert_eq!(HOOK_ACTION_X + HOOK_ACTION_CHIP_PAD, HOOK_MESSAGE_X);
+        assert_eq!(HOOK_ACTION_GAP, 8.0);
+        assert_eq!(HOOK_PAD_TOP, 10.0);
+        assert_eq!(HOOK_PAD_BOTTOM, 8.0);
+        assert_eq!(HOOK_ICON_MT, 3.0);
     }
 
     #[test]
